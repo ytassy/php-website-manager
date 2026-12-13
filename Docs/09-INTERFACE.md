@@ -159,6 +159,7 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 | Conflit | Liste des collisions, choix Remplacer / Ignorer / Renommer / Appliquer à tous. |
 | Permissions | Octal, symbolique, presets, avertissements. |
 | Compresser | Nom du ZIP, destination, nombre d'entrées, taille estimée. |
+| Sources distantes | Types IMAP/Drive/Search Console, avertissements de tâche. |
 | Extraire ici / dans un dossier du même nom | Deux actions distinctes ; avertissement zip slip. |
 | Compresser avec cryptage | Modale de mot de passe + confirmation, ZIP AES-256. |
 | Extraire ici l’archive cryptée | Modale de mot de passe, extraction ici. |

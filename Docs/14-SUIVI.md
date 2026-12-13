@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.6.0 |
-| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications) |
-| Lot en cours | Aucun ; prochaine étape : lot 7 |
-| Prochain jalon | Lot 7 — sources distantes |
+| Version | 0.7.0 |
+| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications), 7 (sources distantes) |
+| Lot en cours | Aucun ; prochaine étape : lot 8 |
+| Prochain jalon | Lot 8 — restauration |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -25,8 +25,8 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 4 — Éditeur et ZIP | Terminé | Éditeur CodeMirror multi-onglets en fenêtre flottante, écriture atomique, ZIP/dézip sécurisés. |
 | 5 — Moteur sauvegarde | Terminé | Groupes, sources fichiers/base, archive AES, manifeste, sidecar, tâches, URL/CLI, UI, rétention. |
 | 6 — S3 et notifications | Terminé | Upload S3, sidecar, rétention, tests, canaux Telegram/Discord/Slack. |
-| 7 — Sources distantes | À faire | Prochain lot ; reste Q14, Q15. |
-| 8 — Restauration | À faire | Reste Q7, Q8. |
+| 7 — Sources distantes | Terminé | IMAP, Drive, Search Console, miroirs et UI des sources. |
+| 8 — Restauration | À faire | Prochain lot ; reste Q7, Q8. |
 | 9 — Durcissement et release | À faire | Dépend de tous les lots. |
 
 Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services).
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services). Les connecteurs distants sont testables avec credentials réels, non fournies ici.
 
 Commandes vérifiées :
 
@@ -196,15 +196,25 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - LocalStack S3 disponible dans le profil Docker `s3` (MinIO n’est plus publié sur Docker Hub).
 - Tests S3 avec serveur simulé ; notifications non configurées par défaut.
 
-## 12. Prochaines actions
+## 12. Lot 7 livré
 
-1. Démarrer le lot 7 : sources IMAP, Drive et Search Console.
+- Source IMAP incrémentale : miroir `.eml`, index UIDVALIDITY/UID, conservation
+  des messages supprimés.
+- Source Google Drive : compte de service ou OAuth, exports Docs/Sheets/Slides,
+  miroir incrémental, fichiers supprimés conservés.
+- Source Search Console : fenêtre, dimensions, pagination, CSV/JSONL et résumé.
+- UI : types de sources et avertissements dans les tâches.
+- Les sources distantes indisponibles produisent une sauvegarde partielle.
+
+## 13. Prochaines actions
+
+1. Démarrer le lot 8 : restauration des fichiers et des bases.
 2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
 3. Conserver Q7, Q8, Q14, Q15, Q36 pour les lots concernés.
 4. Ajouter les tests d’intégration Docker à la CI si les services externes
    deviennent nécessaires.
 
-## 13. Règles de suivi
+## 14. Règles de suivi
 
 - Un lot n'est `Terminé` que lorsque ses critères d'acceptation et la
   Definition of Done sont satisfaits.

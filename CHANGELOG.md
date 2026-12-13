@@ -4,6 +4,23 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.7.0] — 2026-12-13
+
+### Ajouté
+
+- Source IMAP incrémentale avec miroir `.eml`, index UIDVALIDITY/UID et
+  conservation des messages supprimés.
+- Source Google Drive : compte de service ou OAuth, exports Docs/Sheets/Slides,
+  miroir incrémental.
+- Source Google Search Console : fenêtre, dimensions, pagination, CSV/JSONL et
+  résumé.
+- Affichage des types de sources et des avertissements dans l’interface.
+
+### Notes
+
+- Les connecteurs distants nécessitent des credentials réels pour être testés
+  en conditions de production.
+
 ## [0.6.0] — 2026-12-13
 
 ### Ajouté

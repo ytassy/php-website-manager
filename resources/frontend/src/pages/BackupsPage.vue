@@ -31,8 +31,8 @@
           </div>
           <ul class="backup-sources">
             <li v-for="source in group.sources" :key="source.id">
-              <i :class="source.type === 'database' ? 'bi bi-database' : 'bi bi-folder2'" aria-hidden="true" />
-              {{ source.label }} <span class="text-muted">({{ source.type === 'database' ? 'base' : 'fichiers' }})</span>
+              <i :class="sourceIcon(source.type)" aria-hidden="true" />
+              {{ source.label }} <span class="text-muted">({{ sourceTypeLabel(source.type) }})</span>
             </li>
           </ul>
           <div class="backup-group__footer">
@@ -115,6 +115,12 @@
         </div>
         <p class="text-muted small mb-2">Phase : {{ store.currentJob.phase || '—' }}</p>
         <div v-if="store.currentJob.error" class="alert alert-danger py-2">{{ store.currentJob.error }}</div>
+        <div v-if="store.currentJob.warnings?.length" class="alert alert-warning py-2">
+          <strong>Avertissements :</strong>
+          <ul class="mb-0">
+            <li v-for="(warning, index) in store.currentJob.warnings" :key="index">{{ warning }}</li>
+          </ul>
+        </div>
 
         <div v-if="store.currentJob.status === 'pending'" class="backup-pending">
           <p class="mb-2">La tâche est en attente d’exécution.</p>
@@ -250,6 +256,14 @@ async function testNotification(name) {
   } finally {
     testingChannel.value = null;
   }
+}
+
+function sourceTypeLabel(type) {
+  return { dir: 'fichiers', database: 'base', imap: 'IMAP', google_drive: 'Drive', google_search_console: 'Search Console' }[type] || type;
+}
+
+function sourceIcon(type) {
+  return { dir: 'bi bi-folder2', database: 'bi bi-database', imap: 'bi bi-envelope', google_drive: 'bi bi-google', google_search_console: 'bi bi-graph-up' }[type] || 'bi bi-box';
 }
 
 function channelLabel(name) {

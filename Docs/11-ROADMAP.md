@@ -222,6 +222,8 @@ alertantes.
 
 ## 10. Lot 7 — Sources distantes
 
+**Statut** : livré le 2026-12-13 (IMAP, Drive, GSC, UI/avertissements).
+
 **Objectif** : couvrir IMAP, Drive et Search Console.
 
 **Livrables**

@@ -61,8 +61,22 @@ final class BackupArchiveBuilder
                         $report = $this->addDirectory($zip, $source, $encryption['password']);
                     } elseif ($type === 'database') {
                         $report = $this->addDatabase($zip, $source, $encryption['password']);
+                    } elseif ($type === 'imap') {
+                        $sync = (new ImapSource())->sync($source, $this->config->dataDir() . DIRECTORY_SEPARATOR . 'mirrors' . DIRECTORY_SEPARATOR . 'mail');
+                        $report = $this->addDirectory($zip, ['path' => $sync['mirror'], 'archive_path' => $archivePath], $encryption['password']);
+                        $report['warnings'] = array_merge($report['warnings'] ?? [], $sync['warnings'] ?? []);
+                    } elseif ($type === 'google_drive') {
+                        $sync = (new DriveSource())->sync($source, $this->config->dataDir() . DIRECTORY_SEPARATOR . 'mirrors' . DIRECTORY_SEPARATOR . 'drive');
+                        $report = $this->addDirectory($zip, ['path' => $sync['mirror'], 'archive_path' => $archivePath], $encryption['password']);
+                        $report['warnings'] = array_merge($report['warnings'] ?? [], $sync['warnings'] ?? []);
+                    } elseif ($type === 'google_search_console') {
+                        $destination = $this->tmpDir . DIRECTORY_SEPARATOR . 'gsc-' . $id;
+                        $sync = (new GscSource())->fetch($source, $destination);
+                        $report = $this->addDirectory($zip, ['path' => $sync['path'], 'archive_path' => $archivePath], $encryption['password']);
+                        $report['rows'] = $sync['rows'] ?? 0;
+                        $report['warnings'] = array_merge($report['warnings'] ?? [], $sync['warnings'] ?? []);
                     } else {
-                        throw new BackupException('Source non prise en charge avant le lot 7 : ' . $type . '.');
+                        throw new BackupException('Type de source inconnu : ' . $type . '.');
                     }
                     $sourceReports[] = ['type' => $type, 'id' => $id, 'label' => $label, 'archive_path' => $archivePath] + $report;
                     $totalFiles += (int) ($report['file_count'] ?? 0);

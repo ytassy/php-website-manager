@@ -20,6 +20,8 @@
         "ext-pdo": "*",
         "ext-session": "*",
         "aws/aws-sdk-php": "^3.0",
+        "directorytree/imapengine": "^1.24",
+        "google/apiclient": "^2.19",
         "symfony/mailer": "^7.4"
     },
     "require-dev": {
@@ -37,6 +39,10 @@
         }
     },
     "scripts": {
+        "pre-autoload-dump": [
+            "Google\\Task\\Composer::cleanup",
+            "Aws\\Script\\Composer\\Composer::removeUnusedServices"
+        ],
         "test": "phpunit",
         "stan": "phpstan analyse --no-progress",
         "check": [
@@ -49,5 +55,15 @@
         "platform": {
             "php": "8.3.0"
         }
+    },
+    "extra": {
+        "google/apiclient-services": [
+            "Drive",
+            "SearchConsole",
+            "Webmasters"
+        ],
+        "aws/aws-sdk-php": [
+            "S3"
+        ]
     }
 }
