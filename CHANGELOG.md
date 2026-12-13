@@ -18,6 +18,10 @@ projet utilise un versionnement sémantique.
   multiple et dépôt de dossiers.
 - Glisser-déposer interne et externe, favoris personnels ; blocage total
   d’un déplacement vers un dossier sélectionné ou son contenu.
+- Indicateur visuel de cible pendant le survol (arborescence, dossiers,
+  fil d’Ariane, zone centrale).
+- Arborescence redimensionnable par glisser, largeur mémorisée, accessible au
+  clavier et réinitialisable par double-clic.
 - Fichiers cachés affichés par défaut ; grille compacte ; navigateur plein
   largeur et pleine hauteur.
 - API : opérations fichiers, upload multipart, favoris.

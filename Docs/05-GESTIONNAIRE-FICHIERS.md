@@ -204,6 +204,9 @@ sur les grandes paginations, avec un cache de la page courante.
   l'un des dossiers sélectionnés (ou un descendant d'un dossier sélectionné),
   ou une racine en lecture seule. Le déplacement est alors bloqué en totalité,
   sans déplacement partiel.
+- Pendant le survol, la cible valide est signalée par un liseré/fond bleu :
+  nœuds de l'arborescence, dossiers de la grille, fil d'Ariane et zone centrale
+  vide.
 - Dépôt sur le dossier courant : sans effet (pas de déplacement inutile).
 - Déplacement entre racines : `rename` si même système de fichiers, sinon
   copie récursive contrôlée puis suppression après succès complet. En cas

@@ -35,6 +35,8 @@
   tableaux sont blancs.
 - La page Fichiers est en pleine largeur et en pleine hauteur, avec défilement
   interne de la zone des fichiers.
+- L'arborescence gauche est redimensionnable par glisser (200–560 px), avec
+  mémorisation locale de la largeur.
 - Les erreurs globales et les sessions expirées sont gérées par l'App.
 - Pied de page : version de l'application et lien vers le dépôt GitHub.
 

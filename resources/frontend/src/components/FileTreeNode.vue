@@ -1,6 +1,6 @@
 <template>
   <div class="file-tree-node">
-    <div :class="['file-tree-node__row', { 'is-current': isCurrent }]" @dragover.prevent @drop.stop.prevent="$emit('drop', entry)">
+    <div :class="['file-tree-node__row', { 'is-current': isCurrent, 'is-drop-target': isDropTarget }]" @dragover.prevent="$emit('drag-over', entry.path)" @dragleave="$emit('drag-over', null)" @drop.stop.prevent="$emit('drop', entry)">
       <button
         v-if="entry.has_children"
         type="button"
@@ -27,9 +27,12 @@
         :current-path="currentPath"
         :expanded="expanded"
         :tree="tree"
+        :drop-root="dropRoot"
+        :drop-path="dropPath"
         @navigate="$emit('navigate', $event)"
         @toggle="$emit('toggle', $event)"
         @drop="$emit('drop', $event)"
+        @drag-over="$emit('drag-over', $event)"
       />
       <div v-if="children.length === 0" class="file-tree-node__empty">Vide</div>
     </div>
@@ -48,11 +51,14 @@ const props = defineProps({
   currentPath: { type: String, default: '' },
   expanded: { type: Object, required: true },
   tree: { type: Object, required: true },
+  dropRoot: { type: String, default: null },
+  dropPath: { type: String, default: null },
 });
 
-defineEmits(['navigate', 'toggle', 'drop']);
+defineEmits(['navigate', 'toggle', 'drop', 'drag-over']);
 
 const isExpanded = computed(() => props.expanded.has(props.entry.path));
 const isCurrent = computed(() => props.currentRoot === props.root.id && props.currentPath === props.entry.path);
+const isDropTarget = computed(() => props.dropRoot === props.root.id && props.dropPath === props.entry.path);
 const children = computed(() => props.tree[`${props.root.id}:${props.entry.path}`] ?? []);
 </script>

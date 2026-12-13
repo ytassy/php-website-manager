@@ -1,5 +1,5 @@
 <template>
-  <div class="files-page" @dragover="onExternalDragOver" @drop="onExternalDrop" @dragleave="onExternalDragLeave">
+  <div class="files-page" :style="{ '--file-sidebar-width': `${sidebarWidth}px` }" @dragover="onExternalDragOver" @drop="onExternalDrop" @dragleave="onExternalDragLeave">
     <aside class="file-sidebar card">
       <div class="card-header">Dossiers</div>
       <div class="file-sidebar__body">
@@ -23,9 +23,10 @@
         <div v-for="root in roots" :key="root.id" class="file-root">
           <button
             type="button"
-            :class="['file-root__row', { 'is-current': rootId === root.id && path === '' }]"
+            :class="['file-root__row', { 'is-current': rootId === root.id && path === '', 'is-drop-target': dropTargetRoot === root.id && dropTargetPath === '' }]"
             @click="openRoot(root)"
-            @dragover.prevent
+            @dragover.prevent="setDropTarget(root.id, '')"
+            @dragleave="clearDropTarget(root.id, '')"
             @drop.stop.prevent="dropOnRoot($event, root)"
           >
             <i class="bi bi-hdd text-primary" aria-hidden="true" />
@@ -45,11 +46,29 @@
               @navigate="openEntryFromTree"
               @toggle="toggleFolder"
               @drop="dropOnTree"
+              @drag-over="(entryPath) => { if (entryPath === null) clearDropTarget(root.id, null); else setDropTarget(root.id, entryPath); }"
+              :drop-root="dropTargetRoot"
+              :drop-path="dropTargetPath"
             />
           </div>
         </div>
       </div>
     </aside>
+
+    <div
+      class="file-resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Ajuster la largeur de l’arborescence"
+      :aria-valuenow="Math.round(sidebarWidth)"
+      aria-valuemin="200"
+      aria-valuemax="560"
+      tabindex="0"
+      title="Glisser pour redimensionner · double-clic pour réinitialiser"
+      @pointerdown.prevent="startResize"
+      @keydown="onResizeKeydown"
+      @dblclick="resetSidebarWidth"
+    />
 
     <section class="file-browser card">
       <div class="file-toolbar">
@@ -65,9 +84,10 @@
               <span v-if="index > 0" class="file-breadcrumb__sep">/</span>
               <button
                 type="button"
-                class="file-breadcrumb__item"
+                :class="['file-breadcrumb__item', { 'is-drop-target': dropTargetRoot === rootId && dropTargetPath === crumb.path }]"
                 @click="openPath(crumb.path)"
-                @dragover.prevent
+                @dragover.prevent="setDropTarget(rootId, crumb.path)"
+                @dragleave="clearDropTarget(rootId, crumb.path)"
                 @drop.stop.prevent="dropOnFolder($event, crumb.path)"
               >
                 {{ crumb.name }}
@@ -140,8 +160,11 @@
       </div>
 
       <div
-        :class="['file-browser__body', { 'is-dragover': externalDragOver }]"
+        :class="['file-browser__body', { 'is-dragover': externalDragOver, 'is-drop-target': backgroundDrop }]"
         @click="onBodyClick"
+        @dragover.prevent="onCentralDragOver"
+        @dragleave="onCentralDragLeave"
+        @drop="onExternalDrop"
         @pointerdown="startMarquee"
         @contextmenu="onBodyContextMenu"
       >
@@ -162,7 +185,7 @@
             v-for="entry in files.entries"
             :key="entry.path"
             type="button"
-            :class="['file-card', { 'is-selected': selected.has(entry.path) }]"
+            :class="['file-card', { 'is-selected': selected.has(entry.path), 'is-drop-target': entry.type === 'dir' && dropTargetRoot === rootId && dropTargetPath === entry.path }]"
             :title="entry.name"
             :data-file-path="entry.path"
             :draggable="!files.readOnly"
@@ -171,7 +194,8 @@
             @contextmenu.prevent.stop="openContextMenu($event, entry)"
             @dragstart="startDrag($event, entry)"
             @dragend="endDrag"
-            @dragover.prevent
+            @dragover.prevent="entry.type === 'dir' ? setDropTarget(rootId, entry.path) : null"
+            @dragleave="entry.type === 'dir' ? clearDropTarget(rootId, entry.path) : null"
             @drop.stop.prevent="dropOnEntry($event, entry)"
           >
             <i v-if="selected.has(entry.path)" class="bi bi-check-circle-fill file-card__check" aria-hidden="true" />
@@ -189,7 +213,7 @@
             v-for="entry in files.entries"
             :key="entry.path"
             type="button"
-            :class="['file-list__row', { 'is-selected': selected.has(entry.path) }]"
+            :class="['file-list__row', { 'is-selected': selected.has(entry.path), 'is-drop-target': entry.type === 'dir' && dropTargetRoot === rootId && dropTargetPath === entry.path }]"
             :data-file-path="entry.path"
             :draggable="!files.readOnly"
             @click.stop="selectEntry(entry, $event)"
@@ -197,7 +221,8 @@
             @contextmenu.prevent.stop="openContextMenu($event, entry)"
             @dragstart="startDrag($event, entry)"
             @dragend="endDrag"
-            @dragover.prevent
+            @dragover.prevent="entry.type === 'dir' ? setDropTarget(rootId, entry.path) : null"
+            @dragleave="entry.type === 'dir' ? clearDropTarget(rootId, entry.path) : null"
             @drop.stop.prevent="dropOnEntry($event, entry)"
           >
             <span class="file-list__name"><i v-if="selected.has(entry.path)" class="bi bi-check-circle-fill me-1 text-primary" aria-hidden="true" /><i :class="['me-2', fileIcon(entry)]" aria-hidden="true" />{{ entry.name }}</span>
@@ -290,6 +315,10 @@ const total = ref(0);
 const page = ref(1);
 const preview = ref(null);
 const viewMode = ref(window.localStorage.getItem('wm.files.view') === 'list' ? 'list' : 'grid');
+const storedSidebarWidth = Number(window.localStorage.getItem('wm.files.sidebar-width'));
+const sidebarWidth = ref(Number.isFinite(storedSidebarWidth) && storedSidebarWidth > 0 ? clampSidebarWidth(storedSidebarWidth) : 280);
+let resizeStartX = 0;
+let resizeStartWidth = 280;
 const showHidden = ref(window.localStorage.getItem('wm.files.hidden') !== '0');
 const sort = ref(window.localStorage.getItem('wm.files.sort') || 'name');
 const direction = ref(window.localStorage.getItem('wm.files.direction') || 'asc');
@@ -305,6 +334,9 @@ const fileInput = ref(null);
 const folderInput = ref(null);
 const internalDrag = ref(false);
 const marquee = ref(null);
+const dropTargetRoot = ref(null);
+const dropTargetPath = ref(null);
+const backgroundDrop = ref(false);
 const marqueeMoved = ref(false);
 let marqueeAdditive = false;
 let suppressClick = false;
@@ -340,6 +372,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
   stopMarqueeListeners();
+  stopResize();
 });
 
 async function load() {
@@ -768,6 +801,82 @@ async function paginate() {
   await open(rootId.value, path.value, false, 1, false);
 }
 
+function clampSidebarWidth(value) {
+  return Math.max(200, Math.min(560, value));
+}
+
+function startResize(event) {
+  if (event.button !== 0) return;
+  resizeStartX = event.clientX;
+  resizeStartWidth = sidebarWidth.value;
+  document.body.classList.add('is-resizing');
+  window.addEventListener('pointermove', onResizeMove);
+  window.addEventListener('pointerup', endResize, { once: true });
+  window.addEventListener('pointercancel', endResize, { once: true });
+}
+
+function onResizeMove(event) {
+  sidebarWidth.value = clampSidebarWidth(resizeStartWidth + event.clientX - resizeStartX);
+}
+
+function endResize() {
+  stopResize();
+  window.localStorage.setItem('wm.files.sidebar-width', String(sidebarWidth.value));
+}
+
+function stopResize() {
+  document.body.classList.remove('is-resizing');
+  window.removeEventListener('pointermove', onResizeMove);
+  window.removeEventListener('pointerup', endResize);
+  window.removeEventListener('pointercancel', endResize);
+}
+
+function resetSidebarWidth() {
+  sidebarWidth.value = 280;
+  window.localStorage.setItem('wm.files.sidebar-width', '280');
+}
+
+function onResizeKeydown(event) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Home') sidebarWidth.value = 200;
+  else if (event.key === 'End') sidebarWidth.value = 560;
+  else sidebarWidth.value = clampSidebarWidth(sidebarWidth.value + (event.key === 'ArrowRight' ? 20 : -20));
+  window.localStorage.setItem('wm.files.sidebar-width', String(sidebarWidth.value));
+}
+
+function setDropTarget(root, path) {
+  dropTargetRoot.value = root;
+  dropTargetPath.value = path;
+  backgroundDrop.value = false;
+}
+
+function clearDropTarget(root, path) {
+  if (dropTargetRoot.value === root && (path === null || dropTargetPath.value === path)) {
+    dropTargetRoot.value = null;
+    dropTargetPath.value = null;
+  }
+}
+
+function onCentralDragOver(event) {
+  if (!internalDrag.value) return;
+  if (event.target.closest('.file-card, .file-list__row')) {
+    backgroundDrop.value = false;
+    return;
+  }
+  setDropTarget(rootId.value, path.value);
+  backgroundDrop.value = true;
+}
+
+function onCentralDragLeave(event) {
+  if (event.relatedTarget && event.currentTarget?.contains(event.relatedTarget)) return;
+  backgroundDrop.value = false;
+  if (dropTargetPath.value === path.value) {
+    dropTargetRoot.value = null;
+    dropTargetPath.value = null;
+  }
+}
+
 function startDrag(event, entry) {
   if (files.readOnly) return;
   if (!selected.has(entry.path)) {
@@ -783,9 +892,15 @@ function startDrag(event, entry) {
 function endDrag() {
   internalDrag.value = false;
   dragPaths.value = [];
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
 }
 
 async function dropOnEntry(event, entry) {
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
   if (internalDrag.value) {
     if (entry.type === 'dir') await movePaths(entry.path);
     return;
@@ -795,6 +910,9 @@ async function dropOnEntry(event, entry) {
 }
 
 async function dropOnFolder(event, destination) {
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
   if (internalDrag.value) {
     await movePaths(destination);
     return;
@@ -804,6 +922,9 @@ async function dropOnFolder(event, destination) {
 }
 
 async function dropOnRoot(event, root) {
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
   if (internalDrag.value) {
     await movePaths('');
     return;
@@ -813,6 +934,9 @@ async function dropOnRoot(event, root) {
 }
 
 async function dropOnTree(entry) {
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
   if (internalDrag.value) await movePaths(entry.path);
 }
 
