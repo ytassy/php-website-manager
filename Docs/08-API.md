@@ -292,6 +292,11 @@ files: fichiers[]
 | `backups.s3.test` | `{disk}` | Test de connexion S3. |
 | `backups.s3.archives` | `{disk,prefix}` | Liste des archives S3. |
 | `backups.notifications.test` | `{channel}` | Envoi d’un message de test. |
+| `restore.inspect` | `{archive}` | Manifeste, sources et état de l’archive. |
+| `restore.start` | `{group,archive,scope,allow_partial}` | Crée une session ; `SAFETY_BACKUP_REQUIRED` si nécessaire. |
+| `restore.step` | `{id}` | Exécute une étape et renvoie la session. |
+| `restore.get` / `restore.list` | `{id}` / `{}` | État / sessions. |
+| `restore.cancel` | `{id}` | Annule la session. |
 
 
 

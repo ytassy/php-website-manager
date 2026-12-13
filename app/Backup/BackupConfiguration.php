@@ -137,6 +137,17 @@ final class BackupConfiguration
         return ['enabled' => true, 'password' => $password, 'key_id' => $keyId];
     }
 
+    public function encryptionKeyById(string $keyId): string
+    {
+        $encryption = $this->backups['encryption'] ?? [];
+        $keys = is_array($encryption['keys'] ?? null) ? $encryption['keys'] : [];
+        $key = $keys[$keyId] ?? null;
+        if (!is_array($key) || !is_string($key['password'] ?? null) || $key['password'] === '') {
+            throw new BackupException('Clé d’archive introuvable : ' . $keyId . '.');
+        }
+        return $key['password'];
+    }
+
     public function keyForGroup(string $groupId): ?string
     {
         try {

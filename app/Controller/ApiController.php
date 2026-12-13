@@ -10,6 +10,7 @@ use WebsiteManager\Backup\BackupConfiguration;
 use WebsiteManager\Backup\BackupException;
 use WebsiteManager\Backup\BackupRunner;
 use WebsiteManager\Backup\NotificationService;
+use WebsiteManager\Backup\RestoreService;
 use WebsiteManager\Backup\S3Storage;
 use WebsiteManager\Auth\AccountException;
 use WebsiteManager\Context;
@@ -169,6 +170,15 @@ final class ApiController
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
             'backups.archives' => ['archives' => $this->backupsRunner()->archives()],
+            'restore.inspect' => $this->restore()->inspect($this->requiredString($body, 'archive', 255)),
+            'restore.start' => $this->restore()->start(
+                $body,
+                $this->context->auth->requireAccount()->id,
+            ),
+            'restore.step' => $this->restore()->step($this->requiredString($body, 'id', 36)),
+            'restore.get' => $this->restore()->get($this->requiredString($body, 'id', 36)),
+            'restore.list' => ['sessions' => $this->restore()->list(30)],
+            'restore.cancel' => $this->restore()->cancel($this->requiredString($body, 'id', 36)),
             'files.roots' => ['roots' => $this->files()->roots()],
             'files.tree' => $this->files()->tree(
                 $this->requiredString($body, 'root', 40),
@@ -455,6 +465,11 @@ final class ApiController
     private function backups(): BackupConfiguration
     {
         return new BackupConfiguration($this->context->config);
+    }
+
+    private function restore(): RestoreService
+    {
+        return new RestoreService($this->context->config, $this->backups());
     }
 
     private function backupsRunner(): BackupRunner

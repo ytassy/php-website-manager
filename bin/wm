@@ -29,7 +29,11 @@ function usage(): void
     echo "  user:password                Change le mot de passe d'un compte\n";
     echo "  user:list                    Liste les comptes\n";
     echo "  user:enable|user:disable     Active ou désactive un compte\n";
-    echo "  user:2fa                     Active/désactive la 2FA d'un compte\n\n";
+    echo "  user:2fa                     Active/désactive la 2FA d'un compte\n";
+    echo "  restore:files                Restaure des fichiers d'une archive\n";
+    echo "  restore:db                   Restaure une base d'une archive\n";
+    echo "  restore:resume               Reprend une session\n";
+    echo "  restore:list                 Liste les sessions\n\n";
     echo "Options user:create : --id= --email= --name= [--two-factor] [--password-stdin]\n";
     echo "Options user:password : --id= [--password-stdin] [--temporary]\n";
 }
@@ -134,6 +138,50 @@ if ($command === 'config:check') {
 }
 
 $config = config();
+Paths::ensure($config->dataDir(), $config->archiveDir());
+
+if (in_array($command, ['restore:files', 'restore:db', 'restore:resume', 'restore:list'], true)) {
+    $service = new \WebsiteManager\Backup\RestoreService($config, new \WebsiteManager\Backup\BackupConfiguration($config));
+    if ($command === 'restore:list') {
+        foreach ($service->list(50) as $session) {
+            printf("%s  %-14s %-10s %s\n", $session['id'], $session['group'], $session['phase'], $session['archive']['name'] ?? '');
+        }
+        exit(0);
+    }
+    try {
+        if ($command === 'restore:resume') {
+            $id = (string) ($options['id'] ?? '');
+            if ($id === '') fail('Option requise : --id=');
+            $session = $service->get($id);
+        } else {
+            $group = (string) ($options['group'] ?? '');
+            $archive = (string) ($options['archive'] ?? '');
+            $source = (string) ($options['source'] ?? '');
+            if ($group === '' || $archive === '' || $source === '') fail('Options requises : --group= --archive= --source=');
+            if (!isset($options['yes'])) fail('Ajoutez --yes pour confirmer cette opération destructive.');
+            $scope = $command === 'restore:files'
+                ? ['files' => ['source_id' => $source, 'target_root' => (string) ($options['target-root'] ?? ''), 'mode' => (string) ($options['mode'] ?? 'overwrite')]]
+                : ['database' => ['source_id' => $source]];
+            $session = $service->start([
+                'group' => $group,
+                'archive' => $archive,
+                'scope' => $scope,
+                'allow_partial' => isset($options['allow-partial']),
+                'skip_safety' => isset($options['skip-safety']),
+            ], 'cli');
+        }
+        $id = (string) $session['id'];
+        while (in_array($session['phase'], ['prepared', 'files', 'database'], true)) {
+            $session = $service->step($id);
+            echo $session['phase'], ' fichiers=', $session['progress']['files_done'] ?? 0, '/', $session['progress']['files_total'] ?? 0, ' tables=', $session['progress']['tables_done'] ?? 0, ' lignes=', $session['progress']['rows_done'] ?? 0, "\n";
+        }
+        echo json_encode($service->get($id), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+        exit(($session['phase'] ?? '') === 'failed' ? 1 : 0);
+    } catch (Throwable $error) {
+        fail('Restauration : ' . $error->getMessage());
+    }
+}
+
 $hasher = new PasswordHasher();
 $accounts = new AccountRepository($config->usersFile(), $hasher, $config->maxUsers());
 

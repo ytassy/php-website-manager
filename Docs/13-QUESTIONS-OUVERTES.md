@@ -84,11 +84,10 @@ Drive est hors périmètre v1.
 **Question** : restaurer toujours dans la base configurée du groupe, ou
 autoriser une autre base (dev, préproduction, autre serveur) ?
 
-**Recommandation** : uniquement la base configurée. Un remappage de nom de base
-est possible seulement avec `allow_database_rename=true` et confirmation. Pas
-de DSN arbitraire en requête.
+**Décision** : uniquement la base configurée du groupe ; pas de DSN ni de nom de
+base arbitraire en requête. Le remappage reste désactivé en v1.
 
-**Impact** : bloquant (lot 8).
+**Impact** : tranché (lot 8).
 
 ### Q8 — Mode de restauration des fichiers
 
@@ -96,11 +95,11 @@ de DSN arbitraire en requête.
 de sécurité ? Faut-il un mode « miroir » qui supprime les fichiers absents de
 l'archive ?
 
-**Recommandation** : `overwrite` en place par défaut, avec sauvegarde de
-sécurité obligatoire ; `alternate` pour inspection ; `mirror` en option
-avancée. Aucun mode destructif silencieux.
+**Décision** : `overwrite` en place par défaut avec sauvegarde de sécurité,
+ou `alternate` pour inspection ; `mirror` reste hors v1. Aucun mode destructif
+silencieux.
 
-**Impact** : important (lot 8).
+**Impact** : tranché (lot 8).
 
 ### Q9 — Sauvegarde de sécurité
 

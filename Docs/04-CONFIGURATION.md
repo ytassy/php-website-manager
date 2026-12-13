@@ -73,7 +73,7 @@ return [
 | `timezone` | string | `Europe/Paris` | Fuseau d'affichage et de nommage des archives. |
 | `dev` | bool | `false` | Mode développement. Jamais déduit automatiquement. |
 | `data_dir` | string | `dirname(__DIR__) . '/var'` | État privé. |
-| `archive_dir` | string | `data_dir . '/backups'` | Archives locales. |
+| `archive_dir` | string | `data_dir . '/backups'` | Archives locales. Chemin absolu, inscriptible, hors `public/`. Un montage externe est accepté (publication par copie + renommage si nécessaire). |
 | `log_level` | enum | `error` | `debug`, `info`, `warning`, `error`. |
 | `request_id_header` | string | `X-Request-Id` | En-tête de corrélation. |
 | `max_request_bytes` | int | `1048576` | Corps JSON maximal. |

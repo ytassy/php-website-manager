@@ -33,7 +33,10 @@
           <div class="card-body">
             <div class="dashboard-card__head">
               <span class="dashboard-card__icon"><i class="bi bi-shield-check" aria-hidden="true" /></span>
-              <RouterLink :to="{ name: 'backups' }" class="btn btn-sm btn-outline-primary">Ouvrir</RouterLink>
+              <div class="d-flex gap-2">
+                <RouterLink :to="{ name: 'backups' }" class="btn btn-sm btn-outline-primary">Ouvrir</RouterLink>
+                <RouterLink :to="{ name: 'restore' }" class="btn btn-sm btn-outline-secondary">Restaurer</RouterLink>
+              </div>
             </div>
             <h2 class="h5 mt-3">Sauvegardes locales</h2>
             <p class="text-muted mb-0">

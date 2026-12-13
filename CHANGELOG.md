@@ -4,6 +4,24 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.8.0] — 2026-12-13
+
+### Ajouté
+
+- Sessions de restauration JSON avec phases, verrous et reprise.
+- Restauration des fichiers : écrasement atomique, dossier alternatif,
+  protection zip-slip, permissions sans setuid et dates.
+- Restauration de base depuis le JSONL, recréation des tables, contraintes et
+  objets.
+- Sauvegarde de sécurité obligatoire avant toute action destructive.
+- Assistant `/restore`, sessions récentes et annulation.
+- CLI `restore:files`, `restore:db`, `restore:resume`, `restore:list`.
+- Aller-retour fichiers + base vérifié.
+
+### Note
+
+- La reprise DB table par table et la restauration depuis S3 restent hors de ce lot.
+
 ## [0.7.0] — 2026-12-13
 
 ### Ajouté

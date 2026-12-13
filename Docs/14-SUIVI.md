@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.7.0 |
-| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications), 7 (sources distantes) |
-| Lot en cours | Aucun ; prochaine étape : lot 8 |
-| Prochain jalon | Lot 8 — restauration |
+| Version | 0.8.0 |
+| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications), 7 (sources distantes), 8 (restauration) |
+| Lot en cours | Lot 8.1 — reprise DB fine (sur demande) ; S3 hors v1 |
+| Prochain jalon | Lot 8.1 puis lot 9 — durcissement et publication |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -26,8 +26,8 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 5 — Moteur sauvegarde | Terminé | Groupes, sources fichiers/base, archive AES, manifeste, sidecar, tâches, URL/CLI, UI, rétention. |
 | 6 — S3 et notifications | Terminé | Upload S3, sidecar, rétention, tests, canaux Telegram/Discord/Slack. |
 | 7 — Sources distantes | Terminé | IMAP, Drive, Search Console, miroirs et UI des sources. |
-| 8 — Restauration | À faire | Prochain lot ; reste Q7, Q8. |
-| 9 — Durcissement et release | À faire | Dépend de tous les lots. |
+| 8 — Restauration | Partiel | Local livré (fichiers, base, sessions, UI/CLI, sécurité). Reprise DB fine et S3 à compléter. |
+| 9 — Durcissement et release | À faire | Prochain lot ; dépend de tous les lots. |
 
 Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services). Les connecteurs distants sont testables avec credentials réels, non fournies ici.
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration). Aller-retour fichiers/base et sauvegarde de sécurité testés.
 
 Commandes vérifiées :
 
@@ -206,15 +206,27 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - UI : types de sources et avertissements dans les tâches.
 - Les sources distantes indisponibles produisent une sauvegarde partielle.
 
-## 13. Prochaines actions
+## 13. Lot 8 livré
 
-1. Démarrer le lot 8 : restauration des fichiers et des bases.
+- Sessions de restauration JSON, phases, verrous et reprise.
+- Restauration fichiers : écrasement atomique, dossier alternatif, contrôle
+  zip-slip, permissions et dates.
+- Restauration base à partir du JSONL, avec désactivation des contraintes et
+  recréation des tables ; reprise fine table par table encore à compléter.
+- Sauvegarde de sécurité obligatoire (archive du groupe de moins de 24 h).
+- Assistant `/restore`, sessions actives et annulation.
+- CLI `restore:files`, `restore:db`, `restore:resume`, `restore:list`.
+- Aller-retour fichiers + base vérifié.
+
+## 14. Prochaines actions
+
+1. Démarrer le lot 9 : durcissement, tests de charge et publication.
 2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
-3. Conserver Q7, Q8, Q14, Q15, Q36 pour les lots concernés.
+3. Conserver Q14, Q15, Q36 pour les lots concernés.
 4. Ajouter les tests d’intégration Docker à la CI si les services externes
    deviennent nécessaires.
 
-## 14. Règles de suivi
+## 15. Règles de suivi
 
 - Un lot n'est `Terminé` que lorsque ses critères d'acceptation et la
   Definition of Done sont satisfaits.

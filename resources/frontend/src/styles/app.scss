@@ -1851,3 +1851,39 @@ body.is-marquee {
     font-size: 0.7rem;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Restauration
+// ---------------------------------------------------------------------------
+
+.restore-page .card {
+  margin-bottom: 1rem;
+}
+
+.restore-archive-name {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+}
+
+.restore-sources {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+
+  i {
+    color: var(--wm-primary);
+    margin-right: 0.35rem;
+  }
+}
+
+.restore-config__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}

@@ -132,10 +132,7 @@ final class BackupArchiveBuilder
         $name = $this->archiveName($this->groupId);
         $final = $this->config->archiveDir() . DIRECTORY_SEPARATOR . $name;
         Paths::directory($this->config->archiveDir());
-        if (!@rename($archiveTmp, $final)) {
-            @unlink($archiveTmp);
-            throw new BackupException('Publication de l’archive impossible.');
-        }
+        $this->publishArchive($archiveTmp, $final);
         @chmod($final, 0600);
         $sidecar = [
             'format' => 'wm-backup-meta', 'format_version' => 1, 'archive' => $name,
@@ -237,7 +234,7 @@ final class BackupArchiveBuilder
             if (!$zip->addFile($file, $entry)) throw new BackupException('Ajout de l’export de base impossible.');
             $this->secureEntry($zip, $entry, $password);
         }
-        return ['file_count' => count(glob($dir . DIRECTORY_SEPARATOR . '*') ?: []), 'total_bytes' => (int) array_sum(array_map('filesize', glob($dir . DIRECTORY_SEPARATOR . '*') ?: [])), 'complete' => (bool) ($info['complete'] ?? false), 'warnings' => $info['warnings'] ?? []];
+        return ['file_count' => count(glob($dir . DIRECTORY_SEPARATOR . '*') ?: []), 'total_bytes' => (int) array_sum(array_map('filesize', glob($dir . DIRECTORY_SEPARATOR . '*') ?: [])), 'complete' => (bool) ($info['complete'] ?? false), 'tables' => (int) ($info['tables'] ?? 0), 'rows' => (int) ($info['rows'] ?? 0), 'warnings' => $info['warnings'] ?? []];
     }
 
     private function secureEntry(\ZipArchive $zip, string $entry, ?string $password): void
@@ -248,6 +245,28 @@ final class BackupArchiveBuilder
         if ($password !== null && !$zip->setEncryptionName($entry, \ZipArchive::EM_AES_256, $password)) {
             throw new BackupException('Chiffrement ZIP AES-256 impossible.');
         }
+    }
+
+    private function publishArchive(string $temporary, string $final): void
+    {
+        if (@rename($temporary, $final)) {
+            return;
+        }
+        // archive_dir peut être un montage sur un autre système de fichiers :
+        // copier d'abord dans un temporaire du dossier final, puis renommer.
+        $staging = $final . '.tmp.' . bin2hex(random_bytes(8));
+        if (!@copy($temporary, $staging)) {
+            @unlink($staging);
+            @unlink($temporary);
+            throw new BackupException('Publication de l’archive impossible.');
+        }
+        @chmod($staging, 0600);
+        if (!@rename($staging, $final)) {
+            @unlink($staging);
+            @unlink($temporary);
+            throw new BackupException('Publication de l’archive impossible.');
+        }
+        @unlink($temporary);
     }
 
     private function verify(string $path, string $manifestJson, string $sha256, ?string $password): void

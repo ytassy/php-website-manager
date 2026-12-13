@@ -20,6 +20,8 @@ return [
         'timezone' => 'Europe/Paris',
         'dev' => false,
         'data_dir' => dirname(__DIR__) . '/var',
+        // Dossier des archives ZIP. Chemin absolu, inscriptible, hors public/.
+        // Peut pointer vers un montage dédié (autre système de fichiers pris en charge).
         'archive_dir' => dirname(__DIR__) . '/var/backups',
         'log_level' => 'error',
         'dev_vite_origin' => 'http://localhost:3000',

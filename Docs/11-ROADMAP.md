@@ -248,6 +248,8 @@ alertantes.
 
 ## 11. Lot 8 — Restauration
 
+**Statut** : partiel au 2026-12-13 (local : fichiers + base, sessions, UI/CLI ; reprise DB fine et S3 restent à faire).
+
 **Objectif** : restaurer une base et des fichiers depuis l'UI, sans timeout.
 
 **Livrables**

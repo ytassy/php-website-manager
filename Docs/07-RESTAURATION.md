@@ -416,7 +416,12 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 - Permet de comparer avant de copier manuellement.
 - Aucune sauvegarde de sécurité requise, car aucune racine n'est modifiée.
 
-## 7. Restauration depuis S3
+## 7. Restauration depuis S3 — hors périmètre v1
+
+La restauration depuis S3 n’est pas implémentée en v1. Les archives S3 restent
+listables et téléchargeables via l’explorateur de sauvegardes ; la restauration
+intégrée utilise uniquement les archives locales.
+
 
 1. L'archive S3 est listée et sélectionnée.
 2. La session passe en phase `download`.

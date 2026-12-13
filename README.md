@@ -7,10 +7,10 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-> **Statut : développement.** Les lots 1 (socle), 2 (explorateur), 3
-> (opérations fichiers), 4 (éditeur/ZIP), 5 (sauvegardes locales), 6
-> (S3/notifications) et 7 (sources distantes) sont livrés. La restauration
-> arrive au lot suivant ; voir la feuille de route.
+> **Statut : développement.** Les lots 1 à 8 sont livrés en mode local, dont les
+> sauvegardes locales/S3, les sources distantes et la restauration
+> fichiers/base. La reprise DB table par table reste à compléter ; le
+> durcissement et la publication restent au lot 9.
 
 ## Fonctionnalités prévues
 
@@ -26,6 +26,8 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   AES-256 avec manifeste et sidecar, lancement UI/CLI/URL, historique et
   téléchargement, upload S3 et notifications Telegram/Discord/Slack ;
   sources IMAP, Google Drive et Search Console.
+- **Restauration** : archives locales, fichiers (écrasement ou dossier
+  alternatif), bases JSONL, sessions reprises et sauvegarde de sécurité.
 - **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.

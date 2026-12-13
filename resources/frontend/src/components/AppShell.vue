@@ -17,6 +17,9 @@
         <RouterLink class="app-nav__link" :to="{ name: 'backups' }">
           <i class="bi bi-cloud-arrow-up" aria-hidden="true" /> <span>Sauvegardes</span>
         </RouterLink>
+        <RouterLink class="app-nav__link" :to="{ name: 'restore' }">
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true" /> <span>Restauration</span>
+        </RouterLink>
         <RouterLink class="app-nav__link" :to="{ name: 'users' }">
           <i class="bi bi-people" aria-hidden="true" /> <span>Utilisateurs</span>
         </RouterLink>
