@@ -170,7 +170,7 @@ final class RestoreService
             if ($mode === 'alternate') Paths::directory($targetBase);
             $session['progress']['files_total'] = $archive->numFiles;
             $processed = 0;
-            for ($i = (int) $session['zip_cursor']; $i < $archive->numFiles && $processed < 100; $i++) {
+            for ($i = (int) $session['zip_cursor']; $i < $archive->numFiles && $processed < $this->filesPerStep(); $i++) {
                 $name = $archive->getNameIndex($i);
                 if (!is_string($name) || !str_starts_with($name, $prefix)) { $session['zip_cursor'] = $i + 1; continue; }
                 $relative = substr($name, strlen($prefix));
@@ -212,6 +212,41 @@ final class RestoreService
     /** @param array<string, mixed> $session */
     private function stepDatabase(array &$session): void
     {
+        if (!isset($session['db'])) {
+            $this->prepareDatabase($session);
+            return;
+        }
+        $source = $this->databaseSourceConfig($session['group'], (string) $session['scope']['database']['source_id']);
+        $pdo = $this->connect($source);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            $deadline = $this->deadline();
+            $tables = &$session['db']['tables'];
+            while ((int) $session['db']['table_index'] < count($tables) && microtime(true) < $deadline) {
+                $index = (int) $session['db']['table_index'];
+                $this->restoreTable($session, $pdo, $index, $deadline);
+                if (($tables[$index]['state'] ?? '') === 'done') {
+                    ++$session['db']['table_index'];
+                    ++$session['progress']['tables_done'];
+                    $this->save($session);
+                }
+            }
+            if ((int) $session['db']['table_index'] >= count($tables)) {
+                foreach (($session['db']['objects'] ?? []) as $object) {
+                    $sql = base64_decode((string) ($object['sql'] ?? ''), true);
+                    if (is_string($sql) && $sql !== '') $pdo->exec($sql);
+                }
+                $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+                $session['phase'] = 'done';
+            }
+        } finally {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+        }
+    }
+
+    /** @param array<string, mixed> $session */
+    private function prepareDatabase(array &$session): void
+    {
         $sourceId = (string) $session['scope']['database']['source_id'];
         $archive = $this->openZip($session['archive'], $this->backups->encryptionKeyById($session['archive']['key_id']));
         try {
@@ -219,52 +254,183 @@ final class RestoreService
             if ($source === null) throw new BackupException('Source base absente.');
             $base = rtrim((string) ($source['archive_path'] ?? ''), '/');
             $jsonl = $archive->getFromName($base . '/database.jsonl');
-            if (!is_string($jsonl)) throw new BackupException('JSONL de base absent.');
+            $indexJson = $archive->getFromName($base . '/restore-index.json');
             $info = $archive->getFromName($base . '/info.json');
-            $databaseInfo = is_string($info) ? json_decode($info, true) : null;
+            if (!is_string($jsonl) || !is_string($indexJson)) throw new BackupException('Export JSONL ou index de restauration absent.');
+            $databaseInfo = json_decode(is_string($info) ? $info : '', true);
             if (is_array($databaseInfo) && ($databaseInfo['complete'] ?? true) !== true) {
                 throw new BackupException('Export de base incomplet.');
             }
-            $config = $this->databaseSourceConfig($session['group'], $sourceId);
-            $pdo = $this->connect($config);
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-            $lines = preg_split('/\R/', $jsonl) ?: [];
-            $currentTable = null;
-            $columns = [];
-            $insert = null;
-            foreach ($lines as $line) {
-                if ($line === '') continue;
-                $record = json_decode($line, true);
+            $index = json_decode($indexJson, true);
+            if (!is_array($index) || ($index['format'] ?? '') !== 'wm-db-restore-index') throw new BackupException('Index de restauration invalide.');
+            if (!hash_equals((string) ($index['jsonl_sha256'] ?? ''), hash('sha256', $jsonl))) throw new BackupException('SHA-256 du JSONL invalide.');
+            $workdir = $session['workdir'] . DIRECTORY_SEPARATOR . 'database';
+            Paths::directory($workdir);
+            $jsonlPath = $workdir . DIRECTORY_SEPARATOR . 'database.jsonl';
+            AtomicFile::write($jsonlPath, $jsonl, 0600);
+            AtomicFile::write($workdir . DIRECTORY_SEPARATOR . 'restore-index.json', $indexJson, 0600);
+            $handle = fopen($jsonlPath, 'rb');
+            if ($handle === false) throw new BackupException('JSONL illisible.');
+            $tables = [];
+            $objects = [];
+            $offset = 0;
+            $current = null;
+            while (($line = fgets($handle)) !== false) {
+                $start = $offset;
+                $offset += strlen($line);
+                $record = json_decode(trim($line), true);
                 if (!is_array($record)) continue;
                 if (($record['type'] ?? '') === 'table') {
-                    $currentTable = (string) ($record['name'] ?? '');
-                    $columns = is_array($record['columns'] ?? null) ? $record['columns'] : [];
-                    $sql = base64_decode((string) ($record['sql'] ?? ''), true);
-                    if ($sql === false || $currentTable === '') throw new BackupException('Table de sauvegarde invalide.');
-                    $quoted = '`' . str_replace('`', '``', $currentTable) . '`';
-                    $pdo->exec('DROP TABLE IF EXISTS ' . $quoted);
-                    $pdo->exec($sql);
-                    $insert = $pdo->prepare('INSERT INTO ' . $quoted . ' (' . implode(',', array_map(static fn (string $c): string => '`' . str_replace('`', '``', $c) . '`', $columns)) . ') VALUES (' . implode(',', array_fill(0, count($columns), '?')) . ')');
-                    ++$session['progress']['tables_done'];
-                } elseif (($record['type'] ?? '') === 'row' && $insert !== null) {
+                    $current = count($tables);
+                    $tables[] = [
+                        'name' => (string) ($record['name'] ?? ''),
+                        'columns' => is_array($record['columns'] ?? null) ? $record['columns'] : [],
+                        'sql' => (string) ($record['sql'] ?? ''),
+                        'header_offset' => $start,
+                        'rows_offset' => $offset,
+                        'row_count' => 0,
+                        'rows_done' => 0,
+                        'state' => 'pending',
+                    ];
+                } elseif (($record['type'] ?? '') === 'row' && $current !== null) {
+                    ++$tables[$current]['row_count'];
+                } elseif (($record['type'] ?? '') === 'object') {
+                    $objects[] = ['sql' => (string) ($record['sql'] ?? '')];
+                }
+            }
+            fclose($handle);
+            $session['db'] = ['jsonl' => $jsonlPath, 'tables' => $tables, 'objects' => $objects, 'table_index' => 0];
+            $session['progress']['tables_total'] = count($tables);
+        } finally {
+            $archive->close();
+        }
+    }
+
+    /** @param array<string, mixed> $session */
+    private function restoreTable(array &$session, PDO $pdo, int $index, float $deadline): void
+    {
+        $table = &$session['db']['tables'][$index];
+        $name = (string) ($table['name'] ?? '');
+        $quoted = '`' . str_replace('`', '``', $name) . '`';
+        if (($table['state'] ?? 'pending') === 'pending') {
+            $sql = base64_decode((string) ($table['sql'] ?? ''), true);
+            if (!is_string($sql) || $name === '') throw new BackupException('Définition de table invalide.');
+            $pdo->exec('DROP TABLE IF EXISTS ' . $quoted);
+            $pdo->exec($sql);
+            $table['state'] = 'loading';
+            $table['rows_done'] = 0;
+            $this->save($session);
+        }
+        $columns = is_array($table['columns'] ?? null) ? $table['columns'] : [];
+        $count = (int) $pdo->query('SELECT COUNT(*) FROM ' . $quoted)->fetchColumn();
+        if ($count > (int) $table['rows_done']) {
+            // Le COUNT cible est la source de vérité : un commit peut précéder
+            // l'écriture de la session.
+            $table['rows_done'] = $count;
+        }
+        if ((int) $table['rows_done'] >= (int) $table['row_count']) {
+            if ($count !== (int) $table['row_count']) throw new BackupException('Nombre de lignes incohérent pour la table ' . $name . '.');
+            $table['state'] = 'done';
+            $this->save($session);
+            return;
+        }
+        $handle = fopen((string) $session['db']['jsonl'], 'rb');
+        if ($handle === false) throw new BackupException('JSONL illisible.');
+        try {
+            if (fseek($handle, (int) $table['rows_offset']) !== 0) throw new BackupException('Offset JSONL invalide.');
+            $columnSql = implode(',', array_map(static fn (string $column): string => '`' . str_replace('`', '``', $column) . '`', $columns));
+            $placeholder = '(' . implode(',', array_fill(0, max(1, count($columns)), '?')) . ')';
+            $insert = $pdo->prepare('INSERT INTO ' . $quoted . ' (' . $columnSql . ') VALUES ' . $placeholder);
+            $skip = (int) $table['rows_done'];
+            $batch = [];
+            $doneThisStep = 0;
+            while (!feof($handle) && microtime(true) < $deadline) {
+                $line = fgets($handle);
+                if ($line === false) break;
+                $record = json_decode(trim($line), true);
+                if (!is_array($record)) continue;
+                if (($record['type'] ?? '') === 'row') {
+                    if ($skip > 0) { --$skip; continue; }
                     $values = [];
                     foreach (($record['values'] ?? []) as $value) {
                         if (is_array($value) && isset($value['base64'])) $values[] = base64_decode((string) $value['base64'], true);
                         else $values[] = $value;
                     }
-                    $pdo->beginTransaction();
-                    try { $insert->execute($values); $pdo->commit(); } catch (\Throwable $e) { $pdo->rollBack(); throw $e; }
-                    ++$session['progress']['rows_done'];
-                } elseif (($record['type'] ?? '') === 'object') {
-                    $sql = base64_decode((string) ($record['sql'] ?? ''), true);
-                    if (is_string($sql) && $sql !== '') $pdo->exec($sql);
+                    $batch[] = $values;
+                    ++$doneThisStep;
+                    if (count($batch) >= $this->batchRows()) {
+                        $this->insertBatch($pdo, $insert, $batch);
+                        $table['rows_done'] += count($batch);
+                        $session['progress']['rows_done'] += count($batch);
+                        $batch = [];
+                        $this->save($session);
+                    }
+                } elseif (($record['type'] ?? '') === 'table' || ($record['type'] ?? '') === 'end') {
+                    break;
                 }
             }
-            $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
-            $session['phase'] = 'done';
+            if ($batch !== []) {
+                $this->insertBatch($pdo, $insert, $batch);
+                $table['rows_done'] += count($batch);
+                $session['progress']['rows_done'] += count($batch);
+            }
+            $this->save($session);
+            $count = (int) $pdo->query('SELECT COUNT(*) FROM ' . $quoted)->fetchColumn();
+            if ($count === (int) $table['row_count']) {
+                $table['state'] = 'done';
+                $this->save($session);
+            }
         } finally {
-            $archive->close();
+            fclose($handle);
         }
+    }
+
+    /** @param list<list<mixed>> $batch
+     *  @param \PDOStatement $insert
+     */
+    private function insertBatch(PDO $pdo, \PDOStatement $insert, array $batch): void
+    {
+        if ($batch === []) return;
+        $pdo->beginTransaction();
+        try {
+            foreach ($batch as $values) $insert->execute($values);
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            $pdo->rollBack();
+            throw $error;
+        }
+    }
+
+    private function deadline(): float
+    {
+        $all = $this->config->all();
+        $restore = is_array($all['restore'] ?? null) ? $all['restore'] : [];
+        $step = (int) ($restore['step_seconds'] ?? 8);
+        $step = max(1, min(30, $step));
+        $margin = (int) ($restore['time_margin_seconds'] ?? 20);
+        $margin = max(0, min(120, $margin));
+        // max_execution_time peut être absent, vide, false ou 0 selon
+        // l'hébergement. Dans ce cas on conserve le budget court configuré.
+        $max = (int) ini_get('max_execution_time');
+        if ($max < 0) $max = 0;
+        if ($max > 0) {
+            $step = min($step, max(1, $max - $margin));
+        }
+        return microtime(true) + $step;
+    }
+
+    private function batchRows(): int
+    {
+        $all = $this->config->all();
+        $restore = is_array($all['restore'] ?? null) ? $all['restore'] : [];
+        return max(25, min(1000, (int) ($restore['batch_rows'] ?? 200)));
+    }
+
+    private function filesPerStep(): int
+    {
+        $all = $this->config->all();
+        $restore = is_array($all['restore'] ?? null) ? $all['restore'] : [];
+        return max(10, min(1000, (int) ($restore['files_per_step'] ?? 100)));
     }
 
     /** @return array<string, mixed> */

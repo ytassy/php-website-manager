@@ -14,7 +14,7 @@ personnelle, ni note de travail interne.
 | Élément | Valeur |
 | --- | --- |
 | Version | 0.8.0 |
-| Statut | Lots 1 à 8 livrés (restauration locale ; reprise DB fine à compléter) |
+| Statut | Lots 1 à 8 livrés (restauration locale ; S3 hors v1) |
 | Périmètre | Conception et développement par lots |
 | Dernière mise à jour | 2026-12-13 |
 

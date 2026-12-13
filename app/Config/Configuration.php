@@ -17,7 +17,7 @@ use WebsiteManager\Support\Version;
 final class Configuration
 {
     private const TOP_LEVEL_KEYS = [
-        'schema', 'app', 'security', 'mail', 'file_manager', 'backups', 's3', 'notifications',
+        'schema', 'app', 'security', 'mail', 'file_manager', 'backups', 's3', 'notifications', 'restore',
     ];
 
     private const APP_KEYS = [

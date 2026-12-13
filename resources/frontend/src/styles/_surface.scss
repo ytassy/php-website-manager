@@ -1,0 +1,37 @@
+// ---------------------------------------------------------------------------
+// Correctifs de surface
+// ---------------------------------------------------------------------------
+
+.card {
+  --bs-card-bg: #fff;
+  --bs-card-cap-bg: #fff;
+  --bs-card-border-color: var(--wm-border);
+  background-color: #fff;
+  overflow: hidden;
+}
+
+.card-body,
+.card-header,
+.card-footer {
+  background-color: #fff;
+}
+
+.card-header {
+  border-bottom-color: var(--wm-border);
+}
+
+.card-footer {
+  border-top-color: var(--wm-border);
+}
+
+.form-control,
+.form-select,
+.form-check-input {
+  background-color: #fff;
+}
+
+.table {
+  --bs-table-bg: #fff;
+  --bs-table-hover-bg: #f1f3fa;
+  background-color: #fff;
+}

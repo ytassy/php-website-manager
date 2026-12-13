@@ -111,6 +111,7 @@ final class DatabaseDumper
                     'sql' => base64_encode($createSql), 'engine' => $engine,
                 ];
                 $this->writeJson($jsonl, $tableRecord);
+                $rowsOffset = ftell($jsonl);
                 fwrite($sql, "\n-- Table {$name}\n" . $createSql . ";\n");
                 $select = $pdo->query('SELECT * FROM ' . $quoted);
                 $rowCount = 0;
@@ -148,7 +149,7 @@ final class DatabaseDumper
                     fwrite($sql, 'INSERT INTO ' . $quoted . ' (' . implode(',', array_map(static fn (string $c): string => '`' . str_replace('`', '``', $c) . '`', $columns)) . ') VALUES ' . implode(',', $batch) . ";\n");
                 }
                 $endOffset = ftell($jsonl);
-                $tables[] = ['name' => $name, 'columns' => $columns, 'row_count' => $rowCount, 'header_offset' => $startOffset, 'rows_offset' => $startOffset, 'end_offset' => $endOffset];
+                $tables[] = ['name' => $name, 'columns' => $columns, 'row_count' => $rowCount, 'header_offset' => $startOffset, 'rows_offset' => $rowsOffset, 'end_offset' => $endOffset];
             }
             foreach ($views as $view) {
                 $quoted = $this->quoteIdentifier($pdo, $view);

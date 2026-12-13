@@ -10,8 +10,8 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Phase | Développement |
 | Version | 0.8.0 |
 | Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications), 7 (sources distantes), 8 (restauration) |
-| Lot en cours | Lot 8.1 — reprise DB fine (sur demande) ; S3 hors v1 |
-| Prochain jalon | Lot 8.1 puis lot 9 — durcissement et publication |
+| Lot en cours | Aucun ; S3 hors v1 |
+| Prochain jalon | Lot 9 — durcissement et publication |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -26,7 +26,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 5 — Moteur sauvegarde | Terminé | Groupes, sources fichiers/base, archive AES, manifeste, sidecar, tâches, URL/CLI, UI, rétention. |
 | 6 — S3 et notifications | Terminé | Upload S3, sidecar, rétention, tests, canaux Telegram/Discord/Slack. |
 | 7 — Sources distantes | Terminé | IMAP, Drive, Search Console, miroirs et UI des sources. |
-| 8 — Restauration | Partiel | Local livré (fichiers, base, sessions, UI/CLI, sécurité). Reprise DB fine et S3 à compléter. |
+| 8 — Restauration | Terminé (local) | Fichiers, base progressive avec budget de temps, sessions, UI/CLI, sécurité. S3 hors v1. |
 | 9 — Durcissement et release | À faire | Prochain lot ; dépend de tous les lots. |
 
 Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
@@ -211,8 +211,8 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - Sessions de restauration JSON, phases, verrous et reprise.
 - Restauration fichiers : écrasement atomique, dossier alternatif, contrôle
   zip-slip, permissions et dates.
-- Restauration base à partir du JSONL, avec désactivation des contraintes et
-  recréation des tables ; reprise fine table par table encore à compléter.
+- Restauration base progressive depuis le JSONL : reprise table par table,
+  budget de temps (`max_execution_time` moins marge), comptage cible.
 - Sauvegarde de sécurité obligatoire (archive du groupe de moins de 24 h).
 - Assistant `/restore`, sessions actives et annulation.
 - CLI `restore:files`, `restore:db`, `restore:resume`, `restore:list`.

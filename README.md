@@ -9,7 +9,7 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 
 > **Statut : développement.** Les lots 1 à 8 sont livrés en mode local, dont les
 > sauvegardes locales/S3, les sources distantes et la restauration
-> fichiers/base. La reprise DB table par table reste à compléter ; le
+> fichiers/base progressive. La restauration depuis S3 est hors v1 ; le
 > durcissement et la publication restent au lot 9.
 
 ## Fonctionnalités prévues

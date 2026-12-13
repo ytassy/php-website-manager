@@ -1,0 +1,80 @@
+// ---------------------------------------------------------------------------
+// Authentification
+// ---------------------------------------------------------------------------
+
+.auth-layout {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+  background:
+    radial-gradient(circle at 15% 15%, rgb(213 217 243 / 55%), transparent 34%),
+    radial-gradient(circle at 85% 85%, rgb(19 183 190 / 13%), transparent 30%),
+    var(--wm-bg);
+}
+
+.auth-card {
+  width: min(460px, 100%);
+  padding: 2.25rem 2rem 2rem;
+  background: var(--wm-surface);
+  border: 1px solid var(--wm-border);
+  border-radius: 0.9rem;
+  box-shadow: 0 20px 50px rgb(30 37 80 / 10%);
+  text-align: center;
+}
+
+.auth-card__logo {
+  width: min(340px, 100%);
+  height: auto;
+  margin: 0 auto 1.25rem;
+  display: block;
+}
+
+.auth-card__title {
+  margin: 0;
+  color: var(--wm-primary);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.auth-card__subtitle {
+  margin: 0.35rem 0 1.35rem;
+  color: var(--wm-muted);
+  font-size: 0.9rem;
+}
+
+.auth-form {
+  text-align: left;
+}
+
+.auth-hint {
+  margin: 1.5rem 0 0;
+  color: var(--wm-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.auth-footer {
+  margin-top: 1.25rem;
+  color: var(--wm-muted);
+  font-size: 0.75rem;
+}
+
+.two-factor-code {
+  font-size: 1.5rem;
+  letter-spacing: 0.35em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.two-factor-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+
+  .btn-link {
+    padding: 0.25rem;
+    font-size: 0.85rem;
+  }
+}

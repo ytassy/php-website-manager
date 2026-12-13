@@ -647,3 +647,23 @@ Le champ `schema` permet des évolutions. Au démarrage :
 
 Les migrations de configuration sont documentées dans `UPGRADE.md` et
 n'écrivent jamais automatiquement dans le fichier de l'utilisateur.
+
+### 3.8 `restore`
+
+```php
+'restore' => [
+    // Budget doux par appel restore.step.
+    'step_seconds' => 8,
+    // Marge sous max_execution_time ; 30 s - 20 s = 10 s.
+    'time_margin_seconds' => 20,
+    'batch_rows' => 200,
+    'files_per_step' => 100,
+    'session_hours' => 24,
+    'safety_backup_hours' => 24,
+],
+```
+
+Le budget ne repose pas sur `set_time_limit`. Si `max_execution_time` est
+absent, vide, `false` ou `0` (cas fréquent en mutualisé), le worker utilise
+`step_seconds`. Sinon il prend `min(step_seconds, max_execution_time -
+time_margin_seconds)`, avec un plancher d'une seconde.

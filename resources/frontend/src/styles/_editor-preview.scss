@@ -1,0 +1,21 @@
+// ---------------------------------------------------------------------------
+// Éditeur / aperçu plein écran (hors du conteneur .app-main)
+// ---------------------------------------------------------------------------
+
+.wm-modal-backdrop--full {
+  padding: 0;
+}
+
+.wm-modal--full {
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100vh;
+  max-height: none !important;
+  border-radius: 0;
+}
+
+.wm-modal--full .wm-modal__body {
+  max-height: none !important;
+  flex: 1;
+  overflow: auto;
+}

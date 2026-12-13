@@ -11,8 +11,9 @@ projet utilise un versionnement sémantique.
 - Sessions de restauration JSON avec phases, verrous et reprise.
 - Restauration des fichiers : écrasement atomique, dossier alternatif,
   protection zip-slip, permissions sans setuid et dates.
-- Restauration de base depuis le JSONL, recréation des tables, contraintes et
-  objets.
+- Restauration de base progressive depuis le JSONL : table par table, lots de
+  lignes, reprise après interruption et budget de temps adapté à
+  `max_execution_time`.
 - Sauvegarde de sécurité obligatoire avant toute action destructive.
 - Assistant `/restore`, sessions récentes et annulation.
 - CLI `restore:files`, `restore:db`, `restore:resume`, `restore:list`.
@@ -20,7 +21,7 @@ projet utilise un versionnement sémantique.
 
 ### Note
 
-- La reprise DB table par table et la restauration depuis S3 restent hors de ce lot.
+- La restauration depuis S3 reste explicitement hors v1.
 
 ## [0.7.0] — 2026-12-13
 

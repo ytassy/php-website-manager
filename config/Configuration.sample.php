@@ -86,6 +86,24 @@ return [
     ],
 
     /*
+     * Paramètres de la restauration locale. Ce budget est un garde-fou :
+     * le code ne dépend pas de set_time_limit et retombe sur step_seconds
+     * quand max_execution_time est absent, vide ou 0 (hébergement mutualisé).
+     */
+    'restore' => [
+        // Durée de travail visée par appel restore.step.
+        'step_seconds' => 8,
+        // Marge conservée sous max_execution_time (ex. 30 s - 20 s = 10 s).
+        'time_margin_seconds' => 20,
+        // Lignes par transaction et fichiers par étape.
+        'batch_rows' => 200,
+        'files_per_step' => 100,
+        // Durée de vie d'une session et fraîcheur de la sauvegarde de sécurité.
+        'session_hours' => 24,
+        'safety_backup_hours' => 24,
+    ],
+
+    /*
      * Sauvegardes locales.
      *
      * Un groupe produit une archive ZIP, chiffrée si encryption.enabled=true.

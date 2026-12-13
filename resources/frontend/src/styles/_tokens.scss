@@ -1,0 +1,89 @@
+// Palette issue de Docs/15-BRANDISATION.md.
+$primary: #252d78;
+$secondary: #2382b0;
+$info: #13b7be;
+$success: #198754;
+$warning: #b58100;
+$danger: #b02a37;
+$body-color: #1e2550;
+$body-bg: #f7f8fc;
+$link-color: #1b6a8f;
+$link-hover-color: #0f5e78;
+$border-radius: 0.45rem;
+$border-color: #dee2e6;
+$font-family-sans-serif: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+$font-monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+@import "bootstrap/scss/bootstrap";
+
+:root {
+  --wm-primary: #252d78;
+  --wm-primary-deep: #1e2550;
+  --wm-lavender: #d5d9f3;
+  --wm-teal: #13b7be;
+  --wm-link: #1b6a8f;
+  --wm-surface: #ffffff;
+  --wm-bg: #f7f8fc;
+  --wm-border: #dee2e6;
+  --wm-muted: #6c757d;
+  --wm-header-height: 58px;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  background: var(--wm-bg);
+  color: var(--wm-primary-deep);
+  font-size: 14px;
+}
+
+code {
+  color: var(--wm-link);
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 2000;
+  padding: 0.5rem 1rem;
+  background: var(--wm-primary);
+  color: #fff;
+  border-radius: 0 0 0.4rem 0;
+
+  &:focus {
+    left: 0;
+  }
+}
+
+.boot-loading {
+  display: grid;
+  place-items: center;
+  gap: 1rem;
+  min-height: 100vh;
+  padding: 2rem;
+
+  p {
+    margin: 0;
+    color: var(--wm-muted);
+  }
+
+  img {
+    max-width: min(340px, 80vw);
+    height: auto;
+  }
+}
+
+.boot-error {
+  max-width: 760px;
+  margin: 2rem auto;
+  padding: 1rem 1.25rem;
+  border: 1px solid #f1b0b7;
+  border-radius: 0.5rem;
+  background: #f8d7da;
+  color: #842029;
+}
