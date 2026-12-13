@@ -24,7 +24,7 @@ npm run build
 rsync -a --exclude='.git' --exclude='node_modules' --exclude='var/*' \
   app bin public resources vendor "$destination/"
 cp config/Configuration.sample.php "$destination/config/"
-cp README.md INSTALL.md SECURITY.md CONTRIBUTING.md CHANGELOG.md LICENSE composer.json composer.lock "$destination/"
+cp README.md INSTALL.md DEPLOYMENT.md SECURITY.md CONTRIBUTING.md CHANGELOG.md LICENSE composer.json composer.lock "$destination/"
 cp -a Docs "$destination/Docs"
 chmod +x "$destination/bin/wm"
 chmod 700 "$destination/config" "$destination/var"

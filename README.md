@@ -53,6 +53,7 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 ## Installation
 
 - [`INSTALL.md`](INSTALL.md) — installation production et mutualisé.
+- [`DEPLOYMENT.md`](DEPLOYMENT.md) — paquet, release et mise à jour.
 - [`SECURITY.md`](SECURITY.md) — sécurité et signalement.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — développement et tests.
 

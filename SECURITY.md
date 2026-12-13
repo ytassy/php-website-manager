@@ -36,6 +36,12 @@ La branche `main` et la dernière release sont maintenues.
 - Journal d’audit et journaux applicatifs sans secrets.
 - `composer audit` et `npm audit --omit=dev` en CI.
 
+## Paquet et déploiement
+
+La procédure de build et de mise à jour est décrite dans
+[`DEPLOYMENT.md`](DEPLOYMENT.md). Un paquet de release ne contient ni
+`config/Configuration.php`, ni `config/users.json`, ni `var/`, ni secrets.
+
 ## Limites connues
 
 - Pas de restauration depuis S3 en v1.

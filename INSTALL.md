@@ -12,6 +12,11 @@
 - `public/assets/` est fourni dans la release.
 - HTTPS obligatoire en production.
 
+## Construire le paquet
+
+Voir [`DEPLOYMENT.md`](DEPLOYMENT.md) pour le build local, le tag GitHub et
+la mise à jour.
+
 ## Installation depuis une release
 
 1. Décompresser la release hors de la racine web.
