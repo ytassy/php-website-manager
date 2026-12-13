@@ -6,6 +6,8 @@ export const useBackupsStore = defineStore('backups', {
     groups: [],
     jobs: [],
     archives: [],
+    services: { s3: [], notifications: {} },
+    s3Archives: {},
     currentJob: null,
     loading: false,
     error: '',
@@ -15,14 +17,19 @@ export const useBackupsStore = defineStore('backups', {
       this.loading = true;
       this.error = '';
       try {
-        const [groups, jobs, archives] = await Promise.all([
+        const [groups, jobs, archives, services] = await Promise.all([
           api('backups.groups', {}, { silent: true }),
           api('backups.jobs', {}, { silent: true }),
           api('backups.archives', {}, { silent: true }),
+          api('backups.services', {}, { silent: true }),
         ]);
         this.groups = Array.isArray(groups.groups) ? groups.groups : [];
         this.jobs = Array.isArray(jobs.jobs) ? jobs.jobs : [];
         this.archives = Array.isArray(archives.archives) ? archives.archives : [];
+        this.services = {
+          s3: Array.isArray(services.s3) ? services.s3 : [],
+          notifications: services.notifications && typeof services.notifications === 'object' ? services.notifications : {},
+        };
       } catch (error) {
         this.error = error?.message || 'Les sauvegardes n’ont pas pu être chargées.';
       } finally {
@@ -42,6 +49,17 @@ export const useBackupsStore = defineStore('backups', {
       if (index >= 0) this.jobs[index] = job;
       else this.jobs.unshift(job);
       return job;
+    },
+    async testS3(disk) {
+      return await api('backups.s3.test', { disk }, { silent: true });
+    },
+    async listS3(disk, prefix = '') {
+      const data = await api('backups.s3.archives', { disk, prefix }, { silent: true });
+      this.s3Archives[disk] = Array.isArray(data.archives) ? data.archives : [];
+      return this.s3Archives[disk];
+    },
+    async testNotification(channel) {
+      return await api('backups.notifications.test', { channel }, { silent: true });
     },
     async refresh() {
       await this.load();

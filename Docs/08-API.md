@@ -288,6 +288,10 @@ files: fichiers[]
 | `backups.job` | `{id}` | État complet et journal (sans secret). |
 
 | `backups.archives` | `{}` | Archives locales (nom, taille, date, groupe, chiffrement). |
+| `backups.services` | `{}` | Disques S3 et canaux de notification, sans secret. |
+| `backups.s3.test` | `{disk}` | Test de connexion S3. |
+| `backups.s3.archives` | `{disk,prefix}` | Liste des archives S3. |
+| `backups.notifications.test` | `{channel}` | Envoi d’un message de test. |
 
 
 

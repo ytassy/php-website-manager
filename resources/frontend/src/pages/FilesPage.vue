@@ -18,7 +18,6 @@
           </button>
         </div>
 
-        <div class="file-section-title"><i class="bi bi-hdd" aria-hidden="true" /> Racines</div>
         <div v-if="roots.length === 0" class="text-muted small p-2">Aucune racine n’est configurée.</div>
         <div v-for="root in roots" :key="root.id" class="file-root">
           <button

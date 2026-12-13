@@ -72,15 +72,26 @@ final class BackupRunner
                 $this->jobs->appendLog($id, 'info', $message);
             });
             $job['archive'] = $result;
+            $job['phase'] = 'upload';
+            $s3 = $this->uploadS3($group, (string) $job['group'], $result);
+            if ($s3 !== null) {
+                $job['s3'] = $s3;
+                if (!($s3['ok'] ?? false)) $job['warnings'][] = 'S3 : ' . (string) ($s3['error'] ?? 'échec');
+            }
             $job['phase'] = 'done';
             $job['status'] = (bool) ($result['complete'] ?? false) ? 'succeeded' : 'partial';
+            if ($s3 !== null && !($s3['ok'] ?? false)) {
+                $job['status'] = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
+            }
             $job['progress'] = ['percent' => 100, 'bytes_done' => (int) ($result['bytes'] ?? 0), 'items_done' => (int) ($result['files'] ?? 0), 'items_total' => (int) ($result['files'] ?? 0)];
             $job['finished_at'] = gmdate('c');
             $job['heartbeat_at'] = gmdate('c');
             $job['warnings'] = $result['warnings'] ?? [];
+            $job = $this->notify($group, $job);
             $this->jobs->write($job);
             $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($result['archive'] ?? ''), ['size' => $result['size'] ?? 0]);
             $this->applyRetention((string) $job['group']);
+            $this->applyS3Retention((string) $job['group'], $id);
             return $this->publicJob($job);
         } catch (\Throwable $error) {
             $job['status'] = 'failed';
@@ -88,6 +99,11 @@ final class BackupRunner
             $job['error'] = $error->getMessage();
             $job['finished_at'] = gmdate('c');
             $job['heartbeat_at'] = gmdate('c');
+            try {
+                $job = $this->notify($this->backups->group((string) $job['group']), $job);
+            } catch (\Throwable) {
+                // Une notification ne doit jamais masquer l'échec initial.
+            }
             $this->jobs->write($job);
             $this->jobs->appendLog($id, 'error', 'Sauvegarde échouée : ' . $error->getMessage());
             return $this->publicJob($job);
@@ -202,6 +218,76 @@ final class BackupRunner
         if ($minimum <= 0) return false;
         $free = @disk_free_space($this->config->dataDir());
         return $free !== false && $free < $minimum;
+    }
+
+    /** @param array<string, mixed> $group
+     *  @param array<string, mixed> $result
+     *  @return array<string, mixed>|null
+     */
+    private function uploadS3(array $group, string $groupId, array $result): ?array
+    {
+        $s3 = $this->backups->s3ForGroup($groupId);
+        if (!$s3['enabled'] || !is_string($s3['disk'] ?? null)) return null;
+        $disk = $s3['disk'];
+        try {
+            $storage = new S3Storage($this->backups->s3Disk($disk));
+            $name = (string) ($result['archive'] ?? '');
+            $path = (string) ($result['path'] ?? '');
+            if ($name === '' || $path === '' || !is_file($path)) throw new BackupException('Archive locale introuvable pour S3.');
+            $metadata = [
+                'sha256' => (string) ($result['sha256'] ?? ''), 'format-version' => '1',
+                'key-id' => (string) ($result['key_id'] ?? ''), 'group' => $groupId,
+                'created-at' => gmdate('c'),
+            ];
+            $uploaded = $storage->uploadArchive($path, $name, (string) ($s3['prefix'] ?? ''), $metadata);
+            if (!$storage->verify($uploaded['key'], (int) ($result['size'] ?? 0), ['sha256' => $metadata['sha256'], 'group' => $groupId])) {
+                throw new BackupException('Vérification HeadObject S3 échouée.');
+            }
+            $sidecar = $storage->uploadSidecar($path . '.meta.json', $uploaded['key'], $metadata);
+            return ['ok' => true, 'disk' => $disk, 'key' => $uploaded['key'], 'sidecar' => $sidecar, 'required' => $s3['required'], 'size' => $uploaded['size']];
+        } catch (\Throwable $error) {
+            return ['ok' => false, 'disk' => $disk, 'error' => $error->getMessage(), 'required' => $s3['required']];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $group
+     * @param array<string, mixed> $job
+     * @return array<string, mixed>
+     */
+    private function notify(array $group, array $job): array
+    {
+        try {
+            $service = new NotificationService($this->backups);
+            $event = match ($job['status'] ?? '') {
+                'succeeded' => 'success', 'failed' => 'failed', default => 'partial',
+            };
+            $job['notifications'] = $service->sendForJob($group, $job, $event);
+        } catch (\Throwable $error) {
+            $job['warnings'][] = 'Notifications : ' . $error->getMessage();
+        }
+        return $job;
+    }
+
+    private function applyS3Retention(string $groupId, string $jobId): void
+    {
+        $s3 = $this->backups->s3ForGroup($groupId);
+        if (!$s3['enabled'] || !is_string($s3['disk'] ?? null)) return;
+        $days = $this->backups->s3RetentionDays();
+        if ($days === 0) return;
+        try {
+            $storage = new S3Storage($this->backups->s3Disk($s3['disk']));
+            $cutoff = time() - ($days * 86400);
+            foreach ($storage->listArchives((string) ($s3['prefix'] ?? '')) as $archive) {
+                $lastModified = $archive['last_modified'] !== null ? strtotime($archive['last_modified']) : false;
+                if ($lastModified === false || $lastModified >= $cutoff) continue;
+                $storage->delete($archive['key']);
+                $storage->delete($archive['key'] . '.meta.json');
+                $this->jobs->appendLog($jobId, 'info', 'Rétention S3 : ' . basename($archive['key']));
+            }
+        } catch (\Throwable $error) {
+            $this->jobs->appendLog($jobId, 'warning', 'Rétention S3 impossible : ' . $error->getMessage());
+        }
     }
 
     private function applyRetention(string $groupId): void

@@ -65,15 +65,269 @@ return [
         ],
     ],
 
-    // Sections des lots suivants. Elles sont conservées telles quelles.
     'file_manager' => [
-        'roots' => [],
+        // Une racine = un dossier accessible dans l'explorateur. Les racines
+        // ne peuvent pas se chevaucher ni contenir le projet (app/, config/,
+        // var/, public/, vendor/, resources/).
+        'roots' => [
+            [
+                'id' => 'site-principal',
+                'label' => 'Site principal',
+                'path' => '/home/compte/www/site-principal',
+                'read_only' => false,
+            ],
+        ],
+        'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
+        'list_page_size' => 1000,
+        'max_preview_bytes' => 1048576,
+        'max_edit_bytes' => 2097152,
     ],
+
+    /*
+     * Sauvegardes locales.
+     *
+     * Un groupe produit une archive ZIP, chiffrée si encryption.enabled=true.
+     * Chaque groupe choisit une clé dans encryption.keys. Les anciennes clés
+     * doivent rester déclarées pour pouvoir lire/restaurer les anciennes
+     * archives : ne supprimez jamais une clé encore utilisée.
+     *
+     * Déclenchement :
+     *   php public/runjobs.php                 (tous les groupes activés)
+     *   php public/runjobs.php --group=site-principal
+     *   URL : public/runjobs.php?token=...&group=...
+     *   UI : page Sauvegardes
+     *
+     * Aucun planificateur interne : le cron éventuel appartient à
+     * l'hébergement ou à un service externe.
+     */
     'backups' => [
-        'groups' => [],
+        'encryption' => [
+            // Si true, chaque entrée de l'archive est chiffrée AES-256.
+            // ZipArchive/libzip doit supporter ZipArchive::EM_AES_256.
+            'enabled' => true,
+            'keys' => [
+                'site-principal-2026' => [
+                    // 32 caractères minimum ; jamais affiché dans l'UI ni les logs.
+                    'password' => 'remplacer-par-un-mot-de-passe-de-32-caracteres-minimum',
+                    'created_at' => '2026-12-13',
+                ],
+            ],
+        ],
+
+        // Clé HMAC qui authentifie les sidecars .meta.json.
+        // Générer avec : php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+        'integrity_key' => 'remplacer-par-une-cle-hmac-de-64-caracteres',
+
+        'retention' => [
+            // Suppression locale après N jours (0 = conservation illimitée).
+            'local_days' => 31,
+            // Réservé au lot S3 (suppression sur le stockage distant).
+            's3_days' => 90,
+        ],
+
+        // Une seule sauvegarde à la fois par défaut (verrou global).
+        'max_concurrent_jobs' => 1,
+        // Refuse de démarrer si l'espace libre sous data_dir est inférieur.
+        'tmp_min_free_bytes' => 1073741824,
+        // Politique des DEFINER SQL : strip | current_user | preserve.
+        'definer_policy' => 'strip',
+
+        'groups' => [
+            'site-principal' => [
+                'label' => 'Site principal',
+                'enabled' => true,
+                // Doit exister dans backups.encryption.keys.
+                'encryption_key' => 'site-principal-2026',
+
+                'sources' => [
+                    [
+                        'type' => 'dir',
+                        'id' => 'fichiers',
+                        'label' => 'Fichiers du site',
+                        // Chemin absolu, lisible par le worker.
+                        'path' => '/home/compte/www/site-principal',
+                        // Préfixe dans l'archive ZIP, relatif, sans '..'.
+                        'archive_path' => 'files/site-principal',
+                        // Exclusions par motif (glob, ** = récursif).
+                        'exclude' => ['cache/**', 'tmp/**', '*.log', '.git/**'],
+                        // Si non vide : seuls ces motifs sont inclus.
+                        'include' => [],
+                        // null = pas de limite par fichier.
+                        'max_file_bytes' => null,
+                        // Les liens symboliques sont toujours ignorés en v1.
+                        'follow_symlinks' => false,
+                        // Une source optionnelle absente produit 'partial'.
+                        'optional' => false,
+                    ],
+                    [
+                        'type' => 'database',
+                        'id' => 'base',
+                        'label' => 'Base principale',
+                        'host' => '127.0.0.1',
+                        'port' => 3306,
+                        'database' => 'site_principal',
+                        'username' => 'backup_user',
+                        'password' => 'remplacer',
+                        'archive_path' => 'db/base',
+                        'charset' => 'utf8mb4',
+                        // Refuse les tables MyISAM/Aria si false.
+                        'allow_non_transactional' => false,
+                        // null = politique globale backups.definer_policy.
+                        'definer_policy' => null,
+                        // null = toutes les tables.
+                        'include_tables' => null,
+                        'exclude_tables' => [],
+                        // Options prévues pour les objets SQL.
+                        'include_routines' => true,
+                        'include_events' => true,
+                        'include_triggers' => true,
+                    ],
+
+                    /*
+                     * Sources distantes : prévues au lot 7.
+                     *
+                     * [
+                     *     'type' => 'imap',
+                     *     'id' => 'boite-contact',
+                     *     'label' => 'Boîte contact',
+                     *     'host' => 'imap.example.fr',
+                     *     'port' => 993,
+                     *     'encryption' => 'ssl',
+                     *     'username' => 'contact@example.fr',
+                     *     'password' => 'remplacer',
+                     *     'folders' => null,
+                     *     'exclude_folders' => ['Trash', 'Junk'],
+                     *     'archive_path' => 'mail/contact',
+                     *     'mirror_id' => 'contact',
+                     *     'keep_deleted' => true,
+                     * ],
+                     * [
+                     *     'type' => 'google_drive',
+                     *     'id' => 'drive',
+                     *     'label' => 'Documents Drive',
+                     *     'auth' => [
+                     *         'type' => 'service_account',
+                     *         'file' => __DIR__ . '/credentials/drive-service-account.json',
+                     *     ],
+                     *     'types' => ['document', 'spreadsheet', 'presentation'],
+                     *     'folder_ids' => [],
+                     *     'archive_path' => 'drive',
+                     *     'mirror_id' => 'drive',
+                     *     'keep_deleted' => true,
+                     * ],
+                     * [
+                     *     'type' => 'google_search_console',
+                     *     'id' => 'gsc',
+                     *     'label' => 'Search Console',
+                     *     'auth' => [
+                     *         'type' => 'oauth',
+                     *         'client_file' => __DIR__ . '/credentials/oauth-client.json',
+                     *         'token_file' => __DIR__ . '/credentials/oauth-token.json',
+                     *     ],
+                     *     'site' => 'sc-domain:example.fr',
+                     *     'search_types' => ['web'],
+                     *     'days_before' => 15,
+                     *     'data_lag_days' => 3,
+                     *     'dimensions' => ['date', 'query', 'page', 'country', 'device'],
+                     *     'archive_path' => 'gsc/example.fr',
+                     *     'format' => ['csv', 'jsonl'],
+                     * ],
+                     */
+                ],
+
+                // Upload S3 après publication locale (lot 6).
+                's3' => [
+                    'enabled' => true,
+                    // Nom d'un disque déclaré dans s3.disks.
+                    'disk' => 'scaleway',
+                    // Préfixe du groupe dans le bucket.
+                    'prefix' => 'site-principal/',
+                    // true : un échec S3 fait échouer la tâche (archive locale
+                    // conservée) ; false : statut partiel.
+                    'required' => false,
+                ],
+
+                // Canaux activés pour ce groupe (lot 6).
+                'notifications' => [
+                    'telegram' => true,
+                    'discord' => false,
+                    'slack' => false,
+                ],
+
+                // Réservé au lot 8.
+                'restore' => [
+                    'enabled' => true,
+                    'require_safety_backup' => true,
+                    'allow_database_rename' => false,
+                ],
+            ],
+        ],
     ],
+
+    /*
+     * Disques S3 (lot 6).
+     *
+     * Compatible AWS S3, Scaleway, OVH, Wasabi, MinIO…
+     * Le préfixe final est : <base_prefix>/<groupe.prefix>/<archive>.
+     * path_style=true est souvent nécessaire hors AWS (MinIO, certains OVH).
+     * Les identifiants restent dans ce fichier privé (0600), jamais dans
+     * l'interface ou les logs.
+     */
     's3' => [
-        'disks' => [],
+        'disks' => [
+            'scaleway' => [
+                'endpoint' => 'https://s3.fr-par.scw.cloud',
+                'region' => 'fr-par',
+                'bucket' => 'mon-bucket',
+                'base_prefix' => 'website-manager',
+                'path_style' => true,
+                'access_key' => 'remplacer',
+                'secret_key' => 'remplacer',
+                // null | 'AES256' | 'aws:kms'
+                'sse' => null,
+                'timeout' => 30,
+                'multipart_threshold' => 67108864,
+            ],
+            // Exemple MinIO local pour le développement :
+            // 'minio' => [
+            //     'endpoint' => 'http://minio:9000',
+            //     'region' => 'us-east-1',
+            //     'bucket' => 'wm-backups',
+            //     'base_prefix' => 'website-manager',
+            //     'path_style' => true,
+            //     'access_key' => 'wm-minio',
+            //     'secret_key' => 'remplacer',
+            //     'sse' => null,
+            //     'timeout' => 30,
+            // ],
+        ],
     ],
-    'notifications' => [],
+
+    /*
+     * Notifications (lot 6). Les canaux sont désactivés par défaut.
+     * Les URL/tokens sont des secrets : ne les affichez jamais dans l'UI.
+     * Les flags par groupe se trouvent dans backups.groups.<id>.notifications.
+     */
+    'notifications' => [
+        'telegram' => [
+            'enabled' => false,
+            'bot_token' => null,
+            'chat_id' => null,
+            'error_chat_id' => null,
+            'timeout' => 5,
+        ],
+        'discord' => [
+            'enabled' => false,
+            'webhook_url' => null,
+            'error_webhook_url' => null,
+            'username' => 'PHP Website Manager',
+            'timeout' => 5,
+        ],
+        'slack' => [
+            'enabled' => false,
+            'webhook_url' => null,
+            'error_webhook_url' => null,
+            'timeout' => 5,
+        ],
+    ],
 ];

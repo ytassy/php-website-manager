@@ -196,6 +196,8 @@ chiffrée et suivi.
 
 ## 9. Lot 6 — S3 et notifications
 
+**Statut** : livré le 2026-12-13 (S3, sidecar, rétention, notifications).
+
 **Objectif** : rendre les sauvegardes exploitables hors du serveur et
 alertantes.
 

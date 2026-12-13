@@ -27,6 +27,8 @@ for name in DB_PASSWORD DB_ROOT_PASSWORD WM_DEV_APP_KEY WM_DEV_ADMIN_PASSWORD WM
         fi
     fi
 done
+if ! grep -q '^S3_BUCKET=.' .env; then echo 'S3_BUCKET=wm-backups' >> .env; fi
+if ! grep -q '^S3_PORT=.' .env; then echo 'S3_PORT=4566' >> .env; fi
 chmod 600 .env
 
 set -a
@@ -139,11 +141,41 @@ return [
                         'exclude_tables' => [],
                     ],
                 ],
+                's3' => [
+                    'enabled' => false,
+                    'disk' => 'localstack',
+                    'prefix' => 'site-demo/',
+                    'required' => false,
+                ],
+                'notifications' => [
+                    'telegram' => false,
+                    'discord' => false,
+                    'slack' => false,
+                ],
             ],
         ],
     ],
-    's3' => ['disks' => []],
-    'notifications' => [],
+    's3' => [
+        'disks' => [
+            'localstack' => [
+                'endpoint' => 'http://localstack:4566',
+                'region' => 'us-east-1',
+                'bucket' => 'wm-backups',
+                'base_prefix' => 'website-manager',
+                'path_style' => true,
+                'access_key' => '${S3_ACCESS_KEY}',
+                'secret_key' => '${S3_SECRET_KEY}',
+                'sse' => null,
+                'timeout' => 30,
+                'multipart_threshold' => 67108864,
+            ],
+        ],
+    ],
+    'notifications' => [
+        'telegram' => ['enabled' => false, 'bot_token' => null, 'chat_id' => null, 'error_chat_id' => null, 'timeout' => 5],
+        'discord' => ['enabled' => false, 'webhook_url' => null, 'error_webhook_url' => null, 'username' => 'PHP Website Manager', 'timeout' => 5],
+        'slack' => ['enabled' => false, 'webhook_url' => null, 'error_webhook_url' => null, 'timeout' => 5],
+    ],
 ];
 PHP
     chmod 600 ../../config/Configuration.php

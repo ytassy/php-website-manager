@@ -22,7 +22,7 @@
 | `node` | `node:24-bookworm-slim` | — | `npm ci`, build, icônes (profil `tools`). |
 | `vite` | même image Node | `3000` | HMR (profil `dev`). |
 
-MinIO (S3) et le serveur IMAP de test seront ajoutés aux lots 6 et 7. Le lot 1
+LocalStack (S3) est disponible via le profil `s3` ; le serveur IMAP de test arrivera au lot 7. Le lot 1
 ne les démarre pas.
 
 La configuration exacte (noms, ports, volumes, healthchecks, UID/GID) est
@@ -200,9 +200,19 @@ avec un serveur dédié ou des tests d'intégration.
 
 ### 8.4 S3
 
-MinIO sera ajouté au lot 6 avec un bucket `wm-backups` et un utilisateur
-limité. La configuration de développement pointera dessus avec
-`path_style=true`.
+LocalStack S3 est disponible dans le profil Docker `s3` :
+
+```bash
+docker compose --profile s3 up -d localstack localstack-init
+```
+
+Le bucket `wm-backups` est créé automatiquement. Le disque `localstack` de
+l’exemple pointe sur `http://localstack:4566` avec `path_style=true` et les
+identifiants de test LocalStack (`test`/`test`). Il n’est pas activé par défaut
+pour les groupes de sauvegarde.
+
+MinIO n’est plus publié sur Docker Hub ; si vous préférez MinIO, utilisez
+l’image officielle `quay.io/minio/minio` et `quay.io/minio/mc`.
 
 ### 8.5 Configuration
 
@@ -239,7 +249,7 @@ Le script :
 4. teste l'authentification (mot de passe + 2FA via l'API Mailpit) ;
 5. teste les fichiers (CRUD, upload, ZIP, chemins) ;
 6. lance une sauvegarde fichiers + base, vérifie l'archive et le chiffrement ;
-7. (lot 6) envoie sur MinIO, vérifie la rétention ;
+7. (si activé) envoie sur S3/LocalStack, vérifie la rétention ;
 8. restaure la base par étapes, avec une interruption simulée ;
 9. vérifie l'absence de secret dans les logs ;
 10. nettoie les données de test.
@@ -277,7 +287,7 @@ GitHub Actions :
 - Composer install + `composer validate` + `composer audit` ;
 - PHPStan niveau 6 ;
 - PHPUnit unitaires ;
-- services MariaDB 11.4 et Mailpit pour l'intégration ; MinIO au lot 6 ;
+- services MariaDB 11.4 et Mailpit pour l'intégration ; LocalStack via le profil `s3` ;
 - Node 22 : `npm ci`, tests, build ;
 - lint / format ;
 - vérification que le build ne contient aucun sourcemap avec secrets ;

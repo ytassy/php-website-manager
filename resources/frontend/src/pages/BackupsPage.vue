@@ -6,9 +6,6 @@
         <h1 class="page-title">Archives du site</h1>
         <p class="page-subtitle">Sauvegardes locales des groupes configurés.</p>
       </div>
-      <button type="button" class="btn btn-outline-secondary" :disabled="store.loading" @click="refreshAll">
-        <i class="bi bi-arrow-clockwise" aria-hidden="true" /> Actualiser
-      </button>
     </header>
 
     <div v-if="store.error" class="alert alert-warning" role="alert">{{ store.error }}</div>
@@ -39,7 +36,10 @@
             </li>
           </ul>
           <div class="backup-group__footer">
-            <span class="text-muted small">Rétention locale : {{ group.retention_days }} jour{{ group.retention_days > 1 ? 's' : '' }}</span>
+            <span class="text-muted small">
+              Rétention : {{ group.retention_days }} j
+              <span v-if="group.s3?.enabled"> · S3 {{ group.s3.disk }}</span>
+            </span>
             <button type="button" class="btn btn-sm btn-primary" :disabled="store.loading || isGroupRunning(group.id)" @click="startGroup(group)">
               <span v-if="starting === group.id" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
               <i v-else class="bi bi-play-fill" aria-hidden="true" />
@@ -48,6 +48,54 @@
           </div>
         </div>
       </article>
+    </section>
+
+    <section v-if="store.services.s3.length > 0 || Object.keys(store.services.notifications).length > 0" class="card backup-services">
+      <div class="card-header">
+        <h2 class="h5 mb-0">Services</h2>
+      </div>
+      <div class="card-body backup-services__body">
+        <div class="backup-service">
+          <h3 class="h6"><i class="bi bi-cloud" aria-hidden="true" /> Stockage S3</h3>
+          <p v-if="store.services.s3.length === 0" class="text-muted small mb-0">Aucun disque S3 configuré.</p>
+          <div v-for="disk in store.services.s3" :key="disk.id" class="backup-service__row">
+            <div>
+              <strong>{{ disk.id }}</strong>
+              <span class="text-muted small d-block">{{ disk.bucket }} · {{ disk.endpoint }}</span>
+            </div>
+            <span class="badge" :class="disk.configured ? 'text-bg-success' : 'text-bg-secondary'">{{ disk.configured ? 'configuré' : 'incomplet' }}</span>
+            <div class="d-flex gap-1">
+              <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="testingS3 === disk.id" @click="testS3(disk)">
+                <span v-if="testingS3 === disk.id" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                Tester
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" @click="listS3(disk)">Archives</button>
+            </div>
+            <div v-if="store.s3Archives[disk.id]" class="backup-s3-list">
+              <p v-if="store.s3Archives[disk.id].length === 0" class="text-muted small mb-0">Aucune archive S3.</p>
+              <ul v-else class="mb-0">
+                <li v-for="item in store.s3Archives[disk.id]" :key="item.key">
+                  <code>{{ item.key }}</code> · {{ formatSize(item.size) }}
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="backup-service">
+          <h3 class="h6"><i class="bi bi-bell" aria-hidden="true" /> Notifications</h3>
+          <div v-for="(channel, name) in store.services.notifications" :key="name" class="backup-service__row">
+            <div>
+              <strong>{{ channelLabel(name) }}</strong>
+              <span class="text-muted small d-block">{{ channel.configured ? 'configuré' : 'non configuré' }}</span>
+            </div>
+            <span class="badge" :class="channel.enabled && channel.configured ? 'text-bg-success' : 'text-bg-secondary'">{{ channel.enabled ? 'activé' : 'désactivé' }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!channel.configured || testingChannel === name" @click="testNotification(name)">
+              <span v-if="testingChannel === name" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+              Tester
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section v-if="store.currentJob" class="card backup-current">
@@ -78,6 +126,10 @@
           <i class="bi bi-check-circle text-success" aria-hidden="true" />
           Archive : <strong>{{ store.currentJob.archive.archive }}</strong>
           <span class="text-muted">({{ formatSize(store.currentJob.archive.size) }}, {{ store.currentJob.archive.sha256?.slice(0, 12) }}…)</span>
+        </div>
+        <div v-if="store.currentJob.s3" class="backup-result">
+          <i :class="store.currentJob.s3.ok ? 'bi bi-cloud-check text-success' : 'bi bi-cloud-slash text-warning'" aria-hidden="true" />
+          S3 : {{ store.currentJob.s3.ok ? 'envoyé' : 'échec' }} — {{ store.currentJob.s3.disk }}
         </div>
 
         <details v-if="store.currentJob.logs?.length" class="backup-logs">
@@ -156,6 +208,8 @@ import { formatDate, formatSize } from '../lib/files.js';
 const store = useBackupsStore();
 const ui = useUiStore();
 const starting = ref(null);
+const testingS3 = ref(null);
+const testingChannel = ref(null);
 let pollTimer = null;
 
 onMounted(async () => {
@@ -164,9 +218,42 @@ onMounted(async () => {
 });
 onBeforeUnmount(stopPolling);
 
-async function refreshAll() {
-  await store.refresh();
-  if (store.currentJob) await store.refreshJob(store.currentJob.id).catch(() => {});
+async function testS3(disk) {
+  testingS3.value = disk.id;
+  try {
+    const result = await store.testS3(disk.id);
+    if (result.ok) ui.toast(result.message || 'Connexion S3 OK.');
+    else ui.error(result.message || 'Connexion S3 impossible.');
+  } catch (error) {
+    ui.error(error?.message || 'Test S3 impossible.');
+  } finally {
+    testingS3.value = null;
+  }
+}
+
+async function listS3(disk) {
+  try {
+    await store.listS3(disk.id, '');
+  } catch (error) {
+    ui.error(error?.message || 'Liste S3 impossible.');
+  }
+}
+
+async function testNotification(name) {
+  testingChannel.value = name;
+  try {
+    const result = await store.testNotification(name);
+    if (result.ok) ui.toast('Notification de test envoyée.');
+    else ui.error(result.error || 'Notification impossible.');
+  } catch (error) {
+    ui.error(error?.message || 'Test de notification impossible.');
+  } finally {
+    testingChannel.value = null;
+  }
+}
+
+function channelLabel(name) {
+  return { telegram: 'Telegram', discord: 'Discord', slack: 'Slack' }[name] || name;
 }
 
 async function startGroup(group) {

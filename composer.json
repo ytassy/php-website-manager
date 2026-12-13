@@ -19,6 +19,7 @@
         "ext-openssl": "*",
         "ext-pdo": "*",
         "ext-session": "*",
+        "aws/aws-sdk-php": "^3.0",
         "symfony/mailer": "^7.4"
     },
     "require-dev": {

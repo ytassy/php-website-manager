@@ -1808,3 +1808,46 @@ body.is-marquee {
   font-family: ui-monospace, monospace;
   font-size: 0.75rem;
 }
+
+.backup-services {
+  margin-bottom: 1rem;
+}
+
+.backup-services__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.backup-service h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.backup-service__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--wm-border);
+  font-size: 0.82rem;
+}
+
+.backup-s3-list {
+  grid-column: 1 / -1;
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+
+  ul {
+    padding-left: 1.1rem;
+    max-height: 160px;
+    overflow: auto;
+  }
+
+  code {
+    font-size: 0.7rem;
+  }
+}

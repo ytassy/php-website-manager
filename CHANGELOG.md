@@ -4,6 +4,24 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.6.0] — 2026-12-13
+
+### Ajouté
+
+- Disques S3 configurables et upload des archives/sidecars après publication
+  locale, vérification HeadObject et rétention S3.
+- Liste et test des connexions S3 depuis l’interface.
+- Notifications Telegram, Discord et Slack, activables par groupe, avec test
+  manuel, timeouts et troncature.
+- Page Services sur le tableau de bord des sauvegardes.
+- MinIO dans le profil Docker `s3`.
+- Exemple de configuration détaillé pour sauvegardes, S3 et notifications.
+
+### Modifié
+
+- Les tâches enregistrent le résultat S3 et les notifications.
+- Un échec S3 ou de notification ne publie jamais une fausse réussite.
+
 ## [0.5.0] — 2026-12-13
 
 ### Ajouté

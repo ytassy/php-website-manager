@@ -9,6 +9,8 @@ use WebsiteManager\Auth\Account;
 use WebsiteManager\Backup\BackupConfiguration;
 use WebsiteManager\Backup\BackupException;
 use WebsiteManager\Backup\BackupRunner;
+use WebsiteManager\Backup\NotificationService;
+use WebsiteManager\Backup\S3Storage;
 use WebsiteManager\Auth\AccountException;
 use WebsiteManager\Context;
 use WebsiteManager\FileManager\FileManagerConfigurationException;
@@ -153,6 +155,16 @@ final class ApiController
             'settings.user.update' => $this->userUpdate($body),
             'settings.user.reset' => $this->userReset($body),
             'backups.groups' => ['groups' => $this->backups()->groupsForUi()],
+            'backups.services' => [
+                's3' => $this->backups()->s3DisksForUi(),
+                'notifications' => (new NotificationService($this->backups()))->channelsForUi(),
+            ],
+            'backups.s3.test' => $this->testS3($this->requiredString($body, 'disk', 40)),
+            'backups.s3.archives' => $this->s3Archives(
+                $this->requiredString($body, 'disk', 40),
+                $this->optionalString($body, 'prefix', '', 512),
+            ),
+            'backups.notifications.test' => $this->testNotification($this->requiredString($body, 'channel', 12)),
             'backups.start' => $this->backupsRunner()->start($this->requiredString($body, 'group', 40), 'ui'),
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
@@ -448,6 +460,36 @@ final class ApiController
     private function backupsRunner(): BackupRunner
     {
         return new BackupRunner($this->context->config, $this->backups());
+    }
+
+    /** @return array<string, mixed> */
+    private function testS3(string $disk): array
+    {
+        try {
+            (new S3Storage($this->backups()->s3Disk($disk)))->test();
+            return ['disk' => $disk, 'ok' => true, 'message' => 'Connexion S3 OK.'];
+        } catch (\Throwable) {
+            return ['disk' => $disk, 'ok' => false, 'message' => 'Connexion S3 impossible.'];
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function s3Archives(string $disk, string $prefix): array
+    {
+        try {
+            return ['archives' => (new S3Storage($this->backups()->s3Disk($disk)))->listArchives($prefix)];
+        } catch (\Throwable) {
+            throw new HttpException(400, 'S3_ERROR', 'Liste S3 impossible.');
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function testNotification(string $channel): array
+    {
+        if (!in_array($channel, ['telegram', 'discord', 'slack'], true)) {
+            throw new HttpException(400, 'VALIDATION', 'Canal inconnu.');
+        }
+        return (new NotificationService($this->backups()))->test($channel);
     }
 
     private function downloadArchive(): never

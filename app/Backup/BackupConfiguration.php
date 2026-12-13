@@ -34,6 +34,8 @@ final class BackupConfiguration
                 ], $this->sources($group)),
                 'encrypted' => $this->keyForGroup($id) !== null,
                 'retention_days' => $this->retentionDays(),
+                's3' => $this->s3ForGroup($id),
+                'notifications' => $this->notificationsForGroup($id),
             ];
         }
         return $groups;
@@ -153,10 +155,93 @@ final class BackupConfiguration
         return $key;
     }
 
+    /** @return array{enabled:bool,disk:?string,prefix:?string,required:bool} */
+    public function s3ForGroup(string $groupId): array
+    {
+        $group = $this->group($groupId);
+        $s3 = $group['s3'] ?? [];
+        if (!is_array($s3)) $s3 = [];
+        return [
+            'enabled' => (bool) ($s3['enabled'] ?? false),
+            'disk' => is_string($s3['disk'] ?? null) ? $s3['disk'] : null,
+            'prefix' => is_string($s3['prefix'] ?? null) ? $s3['prefix'] : '',
+            'required' => (bool) ($s3['required'] ?? false),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function s3Disk(string $id): array
+    {
+        $all = $this->config->all();
+        $s3 = is_array($all['s3'] ?? null) ? $all['s3'] : [];
+        $disks = is_array($s3['disks'] ?? null) ? $s3['disks'] : [];
+        $disk = $disks[$id] ?? null;
+        if (!is_array($disk) || array_is_list($disk)) throw new BackupException('Disque S3 inconnu : ' . $id . '.');
+        foreach (['bucket', 'endpoint', 'region', 'access_key', 'secret_key'] as $required) {
+            if (!is_string($disk[$required] ?? null) || $disk[$required] === '') {
+                throw new BackupException('Configuration S3 incomplète : ' . $required . ' (' . $id . ').');
+            }
+        }
+        return $disk;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function s3DisksForUi(): array
+    {
+        $all = $this->config->all();
+        $s3 = is_array($all['s3'] ?? null) ? $all['s3'] : [];
+        $disks = is_array($s3['disks'] ?? null) ? $s3['disks'] : [];
+        $result = [];
+        foreach ($disks as $id => $disk) {
+            if (!is_string($id) || !is_array($disk)) continue;
+            $result[] = [
+                'id' => $id,
+                'endpoint' => (string) ($disk['endpoint'] ?? ''),
+                'bucket' => (string) ($disk['bucket'] ?? ''),
+                'prefix' => (string) ($disk['base_prefix'] ?? ''),
+                'path_style' => (bool) ($disk['path_style'] ?? false),
+                'configured' => is_string($disk['access_key'] ?? null) && $disk['access_key'] !== '',
+            ];
+        }
+        return $result;
+    }
+
+    /** @return array<string, array<string, mixed>> */
+    public function notificationChannels(): array
+    {
+        $all = $this->config->all();
+        $notifications = is_array($all['notifications'] ?? null) ? $all['notifications'] : [];
+        $channels = [];
+        foreach (['telegram', 'discord', 'slack'] as $name) {
+            $channel = $notifications[$name] ?? [];
+            $channels[$name] = is_array($channel) ? $channel : [];
+        }
+        return $channels;
+    }
+
+    /** @return array<string, bool> */
+    public function notificationsForGroup(string $groupId): array
+    {
+        $group = $this->group($groupId);
+        $flags = is_array($group['notifications'] ?? null) ? $group['notifications'] : [];
+        return [
+            'telegram' => (bool) ($flags['telegram'] ?? false),
+            'discord' => (bool) ($flags['discord'] ?? false),
+            'slack' => (bool) ($flags['slack'] ?? false),
+        ];
+    }
+
     public function definerPolicy(): string
     {
         $value = $this->backups['definer_policy'] ?? 'strip';
         return in_array($value, ['strip', 'current_user', 'preserve'], true) ? $value : 'strip';
+    }
+
+    public function s3RetentionDays(): int
+    {
+        $retention = $this->backups['retention'] ?? [];
+        $days = is_array($retention) ? ($retention['s3_days'] ?? 90) : 90;
+        return is_int($days) && $days >= 0 ? $days : 90;
     }
 
     public function retentionDays(): int

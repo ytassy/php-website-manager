@@ -67,6 +67,40 @@ services:
     volumes:
       - mailpit-data:/data
 
+  localstack:
+    image: localstack/localstack:3.8
+    profiles: ["s3"]
+    ports:
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${S3_PORT:-4566}:4566"
+    environment:
+      SERVICES: s3
+      DEBUG: "0"
+      PERSISTENCE: "1"
+      AWS_DEFAULT_REGION: us-east-1
+    volumes:
+      - localstack-data:/var/lib/localstack
+
+  localstack-init:
+    image: localstack/localstack:3.8
+    profiles: ["s3"]
+    depends_on:
+      localstack:
+        condition: service_started
+    environment:
+      LOCALSTACK_HOSTNAME: localstack
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      S3_BUCKET: ${S3_BUCKET:-wm-backups}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in $(seq 1 40); do
+          awslocal --endpoint-url=http://localstack:4566 s3api create-bucket --bucket "$$S3_BUCKET" --region us-east-1 >/dev/null 2>&1 && exit 0
+          sleep 1
+        done
+        exit 1
+
   composer:
     image: composer:2
     profiles: ["tools"]
@@ -98,3 +132,4 @@ services:
 volumes:
   mariadb-data:
   mailpit-data:
+  localstack-data:
