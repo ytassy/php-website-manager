@@ -1,0 +1,530 @@
+# 07 — Restauration
+
+## 1. Objectifs
+
+- Restaurer **une base de données** et/ou **des fichiers** depuis une archive
+  produite par l'application.
+- Éviter les timeouts HTTP en découpant le travail en étapes bornées.
+- Rendre une restauration interrompue reprenable, sans dupliquer de lignes ni
+  laisser un état silencieusement faux.
+- Ne stocker côté serveur qu'un **petit état de progression** : pas de copie de
+  l'archive, pas de file de requêtes SQL, pas de gros JSON.
+- Exiger une sauvegarde de sécurité avant toute action destructive.
+- Tracer et auditer chaque étape.
+
+## 2. Périmètre
+
+### 2.1 Choix du format pour la restauration pilotée
+
+Le JSONL est le format de restauration de l'interface : il est conçu pour être
+lu enregistrement par enregistrement, avec un index et un comptage de lignes
+qui rendent la reprise fiable. L'export SQL reste présent dans l'archive pour
+les outils externes (client MariaDB, phpMyAdmin) et pour une intervention
+manuelle.
+
+Découper un export SQL générique en instructions serait possible, mais moins
+sûr : il faut analyser les `DELIMITER`, les chaînes, les commentaires et les
+procédures, et la reprise après une instruction interrompue est plus difficile
+à rendre idempotente. La restauration intégrée n'utilise donc pas le SQL
+comme source de rejeu. La question est ouverte pour confirmer ce choix.
+
+
+| Source | Restauration v1 | Remarque |
+| --- | --- | --- |
+| Base de données | Oui, progressive | JSONL ; SQL pour usage externe. |
+| Fichiers de site | Oui, progressive | Écrasement ou dossier alternatif. |
+| IMAP | Non | Extraction/téléchargement des `.eml` seulement. |
+| Google Drive | Non | Extraction/téléchargement des exports seulement. |
+| Google Search Console | Non | Export analytique. |
+| Archive entière | Téléchargement / extraction contrôlée | Pas de « tout restaurer » en un clic. |
+
+## 3. Sécurité et conditions préalables
+
+### 3.1 Cible
+
+- La cible est toujours une base ou une racine **déclarée dans la
+  configuration**. Aucun hôte, identifiant ou chemin absolu ne vient de la
+  requête.
+- Le nom de la base de l'archive doit correspondre à la base cible. Un
+  remappage n'est possible que si `restore.allow_database_rename=true` et après
+  confirmation explicite ; les routines et vues peuvent contenir des
+  références au nom d'origine.
+- L'archive doit être une archive du groupe déclaré, avec un `group.id`
+  correspondant.
+
+### 3.2 Sauvegarde de sécurité
+
+Avant toute phase destructive :
+
+- si `restore.require_safety_backup=true` (défaut), une archive réussie du
+  groupe datant de moins de 24 heures doit exister ;
+- sinon, l'API renvoie `SAFETY_BACKUP_REQUIRED` avec l'action de créer une
+  sauvegarde ;
+- l'interface propose « Sauvegarder maintenant », suit la tâche, puis relance
+  la restauration ;
+- aucune restauration destructive ne démarre sans cette archive.
+
+La sauvegarde de sécurité n'est pas supprimée par la rétention pendant qu'une
+session de restauration active la référence.
+
+### 3.3 Vérification de l'archive
+
+Avant d'écrire :
+
+1. Le `.meta.json` existe, est cohérent, et son HMAC (si présent) est valide.
+2. La taille et le SHA-256 de l'archive correspondent.
+3. Le ZIP s'ouvre avec la clé `key_id`.
+4. Le manifeste est valide (`wm-backup`, version supportée, groupe).
+5. Les entrées de base et de fichiers sont listées et cohérentes.
+6. Le JSONL et son index de restauration sont extraits et vérifiés
+   (SHA-256, format, en-tête, fin de fichier).
+7. Le compte cible possède les privilèges nécessaires.
+
+Tout échec arrête la restauration avant la première écriture.
+
+### 3.4 Archive partielle
+
+- Une archive `complete=false` ne peut pas être restaurée automatiquement.
+- L'interface affiche les sources/objets manquants et exige une confirmation
+  supplémentaire.
+- La restauration d'une archive partielle est réservée à un administrateur
+  averti ; elle ne doit jamais être présentée comme un retour à l'état complet.
+
+## 4. Session de restauration
+
+### 4.1 Principe
+
+Une session est un fichier JSON privé, petit, qui référence l'archive et note
+l'avancement. Il ne contient **aucune ligne de données**, aucun SQL complet,
+aucun secret.
+
+```json
+{
+  "schema": 1,
+  "id": "uuid",
+  "user_id": "admin",
+  "created_at": "2026-12-13T10:00:00Z",
+  "updated_at": "2026-12-13T10:05:00Z",
+  "expires_at": "2026-12-14T10:00:00Z",
+  "group": "site-principal",
+  "archive": {
+    "id": "site-principal_2026-12-13__03-00-00.zip",
+    "source": "local",
+    "sha256": "…",
+    "key_id": "site-principal-2026",
+    "manifest": "…"
+  },
+  "scope": {
+    "database": {"source_id": "base", "tables": ["users", "pages"]},
+    "files": {"source_id": "fichiers", "mode": "overwrite", "target_root": "site-principal"}
+  },
+  "target": {"database": "site_principal", "root": "site-principal"},
+  "phase": "data",
+  "progress": {
+    "tables_done": 12,
+    "tables_total": 42,
+    "rows_done": 34567,
+    "rows_total": 123456,
+    "files_done": 0,
+    "files_total": 1234,
+    "current": "users"
+  },
+  "tables": {
+    "users": {"state": "copying", "rows_done": 120, "rows_total": 5000, "staging": "wm_ab12cd34_users"},
+    "pages": {"state": "done", "rows_done": 1000, "rows_total": 1000}
+  },
+  "objects": {"constraints_done": 0, "objects_done": 0},
+  "error": null
+}
+```
+
+- Taille cible : quelques kilo-octets pour quelques centaines de tables.
+- Écriture atomique sous verrou.
+- `expires_at` : 24 heures par défaut ; une session expirée est nettoyée.
+- Une seule session active par groupe et par cible, quel que soit
+  l'utilisateur, pour éviter deux restaurations concurrentes.
+- L'interface peut fermer l'onglet : la session continue d'exister et peut être
+  reprise depuis « Restaurations ».
+
+### 4.2 Fichiers
+
+```text
+var/restores/<uuid>.json       état
+var/restores/<uuid>.lock       verrou
+var/restores/<uuid>/           fichiers extraits, index, temporaires
+```
+
+Le dossier de travail contient uniquement :
+
+- `database.jsonl` extrait (éventuellement plusieurs sources) ;
+- `restore-index.json` ;
+- les éventuels fichiers extraits en mode « dossier alternatif » ;
+- le journal de la session.
+
+Il est supprimé à la fin, à l'annulation ou à l'expiration.
+
+### 4.3 Index de restauration
+
+Pour restaurer sans parcourir tout le JSONL à chaque étape, le dumper produit
+`restore-index.json` :
+
+```json
+{
+  "format": "wm-db-restore-index",
+  "version": 1,
+  "jsonl_sha256": "…",
+  "database": "site_principal",
+  "total_rows": 123456,
+  "tables": [
+    {
+      "name": "users",
+      "columns": ["id", "email"],
+      "row_count": 5000,
+      "header_offset": 1234,
+      "rows_offset": 1567,
+      "end_offset": 456789,
+      "staging": null
+    }
+  ],
+  "constraints": [{"offset": 456789}],
+  "objects": [{"kind": "VIEW", "name": "…", "offset": 500000}]
+}
+```
+
+- Les offsets sont des octets dans `database.jsonl`.
+- L'index est vérifié (SHA-256) et cohérent avec le JSONL.
+- Si l'index est absent (ancienne archive), une étape d'analyse balaie le JSONL
+  pour le reconstruire ; l'interface l'indique.
+- L'index est stocké dans l'archive, chiffré comme le reste.
+
+## 5. Restauration d'une base — algorithme
+
+### 5.1 Vue d'ensemble
+
+```text
+prepare → init → schema → data (table par table) → constraints → objects → finalize
+```
+
+Chaque phase est découpée en appels `restore.step` de durée bornée.
+
+### 5.2 Préparation
+
+- Vérifications du §3.
+- Extraction du JSONL, de l'index et des définitions nécessaires dans
+  `var/restores/<id>/`.
+- Ouverture de la connexion cible ; vérification de `SELECT DATABASE()`,
+  version, privilèges, `FOREIGN_KEY_CHECKS`.
+- Création de la session en `phase=prepared`.
+- Rien n'est encore modifié dans la base.
+
+### 5.3 Initialisation destructive
+
+- L'utilisateur a confirmé le nom du groupe et la cible.
+- Suppression des vues, déclencheurs, événements et routines **sélectionnés**
+  (tous en mode complet).
+- Suppression des tables cibles sélectionnées (une par étape ou par petit lot).
+- Les contraintes de clé étrangère sont désactivées pendant toute la
+  restauration (`FOREIGN_KEY_CHECKS=0`) puis réactivées à la fin.
+- Une erreur ici laisse la base partiellement vidée : la sauvegarde de sécurité
+  est le seul retour arrière. L'interface l'indique avant confirmation.
+
+### 5.4 Création des tables
+
+Pour chaque table sélectionnée :
+
+1. Le SQL `CREATE TABLE` provient du JSONL, sans clés étrangères ni `CHECK`
+   (elles seront réinjectées plus tard). Le nom de la table est validé
+   (identifiant, pas de collision).
+2. Création de la table **cible** vide, avec son nom définitif.
+3. Création d'une table de **travail** (staging) avec la même définition, sous
+   un nom court et unique :
+
+   ```text
+   wm_<8 hex>_<nom tronqué>   (≤ 64 caractères)
+   ```
+
+   La correspondance est stockée dans la session.
+4. Les index, clés primaires et contraintes `UNIQUE` sont conservés sur la
+   table de travail : les données sont validées au chargement.
+5. Les déclencheurs ne sont pas créés à ce stade.
+
+Une table par étape ; l'échec d'une table arrête la restauration.
+
+### 5.5 Chargement des lignes
+
+Pour chaque table, la table de travail est remplie par lots :
+
+1. `COUNT(*)` sur la table de travail donne le nombre de lignes déjà chargées.
+   C'est la source de vérité pour la reprise, plus fiable qu'un curseur écrit
+   après coup.
+2. Si `count == row_count` de l'index : la table est complète, passer à la
+   finalisation.
+3. Sinon, se placer à `rows_offset` dans le JSONL, ignorer `count` lignes, puis
+   lire jusqu'à `batch_size` lignes.
+4. Insérer ces lignes dans la table de travail, colonne par colonne, dans une
+   transaction :
+
+   ```sql
+   START TRANSACTION;
+   INSERT INTO wm_… (col1, col2, …) VALUES (?, ?, …), (?, ?, …), …;
+   COMMIT;
+   ```
+
+5. Sur erreur : rollback, aucune ligne partielle pour InnoDB ; l'erreur est
+   journalisée et la session passe en `failed` (ou reste `data` avec un
+   message, selon la nature).
+6. Mettre à jour les compteurs de session (facultatif) et rendre la main.
+
+Pourquoi le comptage :
+
+- si l'écriture du curseur échoue après un `COMMIT`, le nombre réel de lignes
+  reste exact ;
+- sur reprise, on ne réinsère pas les lignes déjà présentes ;
+- sur MyISAM, une instruction interrompue peut laisser un préfixe de lignes :
+  le comptage reflète ce préfixe et la reprise continue après lui ;
+- aucune colonne technique n'est ajoutée au schéma de l'utilisateur.
+
+Taille de lot adaptative : commencer à 200 lignes, viser une durée d'étape de
+5 à 8 secondes, réduire en cas de lignes très larges, augmenter si le temps le
+permet. La taille maximale de placeholders est bornée.
+
+### 5.6 Finalisation d'une table
+
+Lorsque `count == row_count` :
+
+1. Vérifier que la table cible est vide (elle a été créée vide et n'a pas été
+   touchée).
+2. Copier en une instruction serveur, dans une transaction :
+
+   ```sql
+   START TRANSACTION;
+   INSERT INTO `table` (`col1`, `col2`, …)
+   SELECT `col1`, `col2`, … FROM `wm_…`;
+   COMMIT;
+   ```
+
+3. Si la table cible contient déjà `row_count` lignes : considérer la table
+   comme déjà copiée (reprise après commit non enregistré) et continuer.
+4. Si elle contient un nombre intermédiaire : arrêter et demander une reprise
+   explicite de la table (suppression/recréation), plutôt que de deviner.
+5. Supprimer la table de travail.
+6. Marquer la table `done`.
+
+La copie serveur est rapide et ne fait pas transiter les données par PHP. Pour
+les tables MyISAM, l'opération n'est pas transactionnelle ; un échec impose de
+recréer la table cible et de recharger depuis la table de travail, qui est
+conservée jusqu'à la copie réussie.
+
+### 5.7 Contraintes
+
+- Après toutes les tables : réinjection des `ALTER TABLE … ADD CONSTRAINT`
+  (clés étrangères, `CHECK`).
+- `FOREIGN_KEY_CHECKS=0` pendant la création, puis `1` et vérification.
+- Les contraintes sont appliquées une par une ou par petits lots.
+- Une contrainte échoue si les données ne la respectent pas : la session passe
+  en `failed`, les données restent en place, la sauvegarde de sécurité est
+  disponible, et le message indique la contrainte et la table.
+- Une restauration partielle (tables sélectionnées) ignore les contraintes qui
+  référencent des tables non restaurées, avec avertissement.
+
+### 5.8 Objets
+
+- Vues : création après les tables ; les dépendances entre vues sont résolues
+  par tentatives successives. Si un cycle ou une vue invalide persiste, échec
+  explicite.
+- Routines, déclencheurs et événements : création avec leur `sql_mode`, jeu de
+  caractères, collation et fuseau d'origine.
+- Politique `DEFINER` appliquée (strip / current_user / preserve).
+- Les déclencheurs ne sont créés qu'après le chargement et les contraintes,
+  pour ne pas interférer avec les insertions.
+
+### 5.9 Finalisation
+
+- Vérification facultative des comptes de lignes par table (index vs cible).
+- `FOREIGN_KEY_CHECKS=1`.
+- Nettoyage des tables de travail restantes (aucune en cas de succès).
+- Session `done`, journal final, audit.
+- L'interface affiche un résumé : tables, lignes, durée, avertissements, archive
+  de sécurité.
+
+### 5.10 Reprise et annulation
+
+| Situation | Effet |
+| --- | --- |
+| Fermeture du navigateur | Session conservée ; reprise possible. |
+| Timeout HTTP | La dernière étape non terminée est rejouée ; le comptage évite les doublons. |
+| Crash du serveur | Session et tables de travail persistent ; reprise. |
+| `restore.cancel` | Session annulée, tables de travail supprimées, base possiblement partielle. |
+| Session expirée | Nettoyage des tables de travail ; la base peut être partielle. |
+| Échec d'une contrainte | Session `failed` ; données chargées conservées pour diagnostic ; pas de reprise automatique. |
+
+L'annulation n'essaie jamais de « défaire » une restauration partielle ; elle
+le dit clairement et renvoie vers la sauvegarde de sécurité.
+
+## 6. Restauration de fichiers
+
+### 6.1 Modes
+
+| Mode | Comportement | Sécurité |
+| --- | --- | --- |
+| `overwrite` (défaut) | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité exigée. |
+| `alternate` | Extrait dans un dossier de restauration hors des racines, pour inspection. | Aucune écriture dans le site. |
+| `mirror` (optionnel, phase 2) | Rend la cible identique à l'archive, supprime les extras. | Confirmation renforcée + sauvegarde. |
+
+### 6.2 Correspondance des racines
+
+- Chaque source `dir` de l'archive a un `id` et un `archive_path`.
+- La racine cible est celle qui porte le même `id` dans la configuration.
+- Si la racine n'existe plus, l'interface propose de faire correspondre à une
+  autre racine (même contrainte de confinement) ou d'extraire en mode
+  `alternate`.
+- Aucun chemin absolu de l'archive n'est utilisé pour écrire.
+
+### 6.3 Algorithme
+
+1. `prepare` : vérifier l'archive, lister les entrées, calculer le total, créer
+   la session, vérifier la sauvegarde de sécurité.
+2. `init` : créer le dossier de travail, ouvrir le ZIP avec la clé.
+3. `extract` : pour chaque entrée, dans l'ordre de l'index ZIP :
+   - valider le nom (relatif, pas de `..`, pas de chemin absolu, pas de nom
+     réservé) ;
+   - refuser les liens symboliques et les types spéciaux ;
+   - vérifier la taille décompressée et le ratio ;
+   - créer les dossiers parents avec les permissions sûres ;
+   - écrire dans un fichier temporaire du dossier cible, puis `rename` ;
+   - appliquer les permissions (masque `0777`, sans setuid/setgid) et la date
+     de modification ;
+   - compter l'entrée comme faite.
+4. `finalize` : vérifier le nombre d'entrées, supprimer le temporaire, session
+   `done`.
+
+- Le curseur est l'index de l'entrée dans le ZIP. Les entrées déjà traitées
+  sont ignorées en cas de reprise.
+- Une étape traite au maximum N entrées / M octets / T secondes.
+- Un fichier existant est remplacé atomiquement ; un échec laisse l'ancien
+  fichier intact.
+- Les permissions `setuid`/`setgid` de l'archive ne sont jamais restaurées.
+- Les propriétaires ne sont pas restaurés (pas de root) ; documenté.
+- Les fichiers de l'archive dont la racine n'est pas mappée sont ignorés avec
+  avertissement.
+
+### 6.4 Mode `alternate`
+
+- Extrait sous `var/restores/<id>/files/<source-id>/...`.
+- Accessible depuis l'interface (liste, téléchargement), jamais servi
+  directement par le serveur web.
+- Permet de comparer avant de copier manuellement.
+- Aucune sauvegarde de sécurité requise, car aucune racine n'est modifiée.
+
+## 7. Restauration depuis S3
+
+1. L'archive S3 est listée et sélectionnée.
+2. La session passe en phase `download`.
+3. `restore.step` télécharge par plages successives (par exemple 8 Mo) vers
+   `var/restores/<id>/archive.zip`, avec vérification de taille et SHA-256 à la
+   fin.
+4. Un téléchargement interrompu reprend à l'octet suivant.
+5. Le fichier local est ensuite traité comme une archive locale.
+6. Le temporaire est supprimé à la fin de la session.
+
+Aucune clé S3 n'est exposée au navigateur. Le téléchargement passe par
+l'application.
+
+## 8. Interface de restauration
+
+Assistant en quatre étapes :
+
+1. **Choisir l'archive** : onglets « Locales » / « S3 », recherche, date,
+   taille, chiffrement, intégrité.
+2. **Inspecter** : groupe, sources, base (tables/lignes), fichiers, période
+   GSC, avertissements, archive partielle.
+3. **Configurer** :
+   - portée : base, fichiers, ou les deux ;
+   - cible : groupe/base/racine ;
+   - tables (toutes ou sélection) ;
+   - mode fichiers : écraser, dossier alternatif, miroir ;
+   - confirmation du nom du groupe pour les actions destructives ;
+   - état de la sauvegarde de sécurité, avec bouton pour la créer.
+4. **Progresser** : barre, phase, table/fichier courant, lignes, octets,
+   journal, boutons « Pause » (entre deux étapes), « Reprendre », « Annuler ».
+
+Après la fin : résumé, liens vers le journal et l'audit, avertissements. En cas
+d'échec : cause, état de la base, marche à suivre, accès à la sauvegarde de
+sécurité.
+
+Les restaurations actives sont listées sur `/restore` avec leur état, même
+après rechargement de la page.
+
+## 9. CLI
+
+```bash
+# Restauration complète d'une base, sans limite HTTP
+php bin/wm restore:db --group=site-principal --source=base \
+  --archive=site-principal_2026-12-13__03-00-00.zip --yes
+
+# Restauration de fichiers
+php bin/wm restore:files --group=site-principal --source=fichiers \
+  --archive=… --mode=overwrite --yes
+
+# Reprise d'une session
+php bin/wm restore:resume --id=<uuid>
+```
+
+- Le CLI applique les mêmes contrôles, la même sauvegarde de sécurité et le
+  même audit.
+- Il affiche la progression, sans secret.
+- Il refuse de s'exécuter si une session UI est active sur la même cible, sauf
+  `--force` explicite et documenté.
+- Aucune restauration par URL publique.
+
+## 10. Performances et limites
+
+| Paramètre | Défaut | Effet |
+| --- | --- | --- |
+| `restore.step_seconds` | 8 | Durée cible d'une étape HTTP. |
+| `restore.batch_rows` | 200 | Lignes par transaction, adaptatif. |
+| `restore.files_per_step` | 200 | Entrées ZIP par étape. |
+| `restore.max_bytes_per_step` | 64 Mo | Limite de téléchargement/extraction. |
+| `restore.session_hours` | 24 | Expiration. |
+| `restore.safety_backup_hours` | 24 | Fraîcheur exigée. |
+
+Contraintes :
+
+- le DDL MariaDB n'est pas transactionnel : une restauration n'est jamais
+  atomique au niveau de la base entière ;
+- les tables très larges restent chargées par lots ; la table de travail double
+  temporairement l'espace de cette table ;
+- l'espace disque nécessaire est vérifié avant `init` ;
+- une connexion coupée en cours de `INSERT` peut laisser un état partiel pour
+  MyISAM ; le comptage et la reprise sont conçus pour ne pas dupliquer, pas
+  pour annuler ;
+- les vues/routines avec des dépendances exotiques peuvent échouer ; le
+  message identifie l'objet.
+
+## 11. Journalisation et audit
+
+Chaque session produit :
+
+- un journal `var/restores/<id>/journal.jsonl` : phase, table, lignes, durée,
+  erreurs ;
+- des lignes d'audit : début, changements de phase destructifs, fin, annulation,
+  échec ;
+- aucune valeur de données, aucun SQL complet, aucun secret.
+
+## 12. Critères d'acceptation
+
+- [ ] Une base de démonstration est sauvegardée puis restaurée à l'identique
+  (tables, lignes, contraintes, vues, routines, déclencheurs, événements).
+- [ ] Une restauration interrompue entre deux lots reprend sans doublon.
+- [ ] Une restauration interrompue pendant la copie d'une table reprend
+  correctement (comptage).
+- [ ] Une archive avec une mauvaise clé ou un SHA-256 invalide est refusée avant
+  toute écriture.
+- [ ] Une archive partielle est refusée sans confirmation explicite.
+- [ ] Une restauration sans sauvegarde de sécurité est refusée.
+- [ ] Les fichiers sont restaurés avec permissions et dates, sans suivre ni
+  créer de lien symbolique.
+- [ ] Un chemin `../` dans un ZIP est refusé et audité.
+- [ ] Le mode « dossier alternatif » n'écrit jamais dans une racine.
+- [ ] La restauration S3 reprend après une coupure de téléchargement.
+- [ ] L'annulation laisse un état explicite, jamais un faux « terminé ».

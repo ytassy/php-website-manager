@@ -1,0 +1,646 @@
+# 04 — Configuration
+
+## 1. Principes
+
+- Une seule configuration applicative : `config/Configuration.php`.
+- Aucune base de données pour la configuration, les comptes ou l'état.
+- Le fichier est **hors du dossier public** et en `0600`.
+- Le fichier réel n'est pas versionné ; seul `Configuration.sample.php` l'est.
+- Toute valeur est validée au démarrage. Une configuration invalide empêche
+  l'application de démarrer et produit un message générique + une entrée de
+  journal détaillée.
+- Aucun secret n'est renvoyé par l'API, affiché dans l'interface ou écrit dans
+  un journal.
+- Les comptes sont séparés : `config/users.json`, géré par l'application, pour
+  ne jamais réécrire un fichier de configuration commenté.
+
+## 2. Fichiers
+
+| Fichier | Versionné | Permissions | Rôle |
+| --- | --- | --- | --- |
+| `config/Configuration.sample.php` | Oui | `0644` | Exemple commenté, placeholders uniquement. |
+| `config/Configuration.php` | Non | `0600` | Configuration réelle. |
+| `config/users.json` | Non | `0600` | Comptes et hachages de mots de passe. |
+| `config/users.sample.json` | Oui | `0644` | Exemple de fichier de comptes, sans secret réel. |
+| `config/credentials/*.json` | Non | `0600` | Clés de service Google, jetons OAuth. |
+| `config/credentials/*.php` | Non | `0600` | Variante PHP d'un jeton OAuth si nécessaire. |
+| `var/` | Non | `0700` | État d'exécution. |
+
+`.gitignore` doit contenir au minimum :
+
+```gitignore
+/config/Configuration.php
+/config/users.json
+/config/credentials/*
+!/config/credentials/.gitkeep
+/var/
+/vendor/
+/node_modules/
+/public/assets/
+```
+
+## 3. Structure de `Configuration.php`
+
+Le fichier retourne un tableau PHP. Il ne définit pas de classe : la
+configuration est une donnée, validée par `WebsiteManager\Config\Configuration`.
+Cette forme évite d'exécuter du code applicatif dans le fichier de
+configuration et facilite la génération en développement.
+
+```php
+<?php
+
+declare(strict_types=1);
+
+return [
+    'schema' => 1,
+    'app' => [ /* ... */ ],
+    'security' => [ /* ... */ ],
+    'mail' => [ /* ... */ ],
+    'file_manager' => [ /* ... */ ],
+    'backups' => [ /* ... */ ],
+    's3' => [ /* ... */ ],
+    'notifications' => [ /* ... */ ],
+];
+```
+
+### 3.1 `app`
+
+| Clé | Type | Défaut | Description |
+| --- | --- | --- | --- |
+| `name` | string | `PHP Website Manager` | Nom affiché. |
+| `url` | string | — | URL de base HTTPS, sans slash final. Sert au déclenchement interne et aux liens des e-mails. |
+| `timezone` | string | `Europe/Paris` | Fuseau d'affichage et de nommage des archives. |
+| `dev` | bool | `false` | Mode développement. Jamais déduit automatiquement. |
+| `data_dir` | string | `dirname(__DIR__) . '/var'` | État privé. |
+| `archive_dir` | string | `data_dir . '/backups'` | Archives locales. |
+| `log_level` | enum | `error` | `debug`, `info`, `warning`, `error`. |
+| `request_id_header` | string | `X-Request-Id` | En-tête de corrélation. |
+| `max_request_bytes` | int | `1048576` | Corps JSON maximal. |
+
+### 3.2 `security`
+
+| Clé | Type | Défaut | Description |
+| --- | --- | --- | --- |
+| `https` | bool | `true` | Exige HTTPS et ajoute HSTS. |
+| `trusted_hosts` | list<string> | `[]` | Hôtes acceptés ; vide = hôte de la requête. |
+| `trusted_proxies` | list<string> | `[]` | CIDR des proxies pour `X-Forwarded-*`. |
+| `session.name` | string | `wm_session` | Nom du cookie (préfixe `__Host-` si HTTPS). |
+| `session.idle_minutes` | int | `120` | Inactivité maximale. |
+| `session.absolute_hours` | int | `12` | Durée absolue. |
+| `login.max_attempts` | int | `5` | Échecs avant blocage temporaire. |
+| `login.window_minutes` | int | `15` | Fenêtre de comptage. |
+| `two_factor.code_ttl_minutes` | int | `10` | Validité du code. |
+| `two_factor.max_attempts` | int | `5` | Essais avant invalidation. |
+| `two_factor.resend_seconds` | int | `60` | Délai de renvoi. |
+| `users_file` | string | `__DIR__ . '/users.json'` | Fichier des comptes. |
+| `max_users` | int | `20` | Nombre maximal de comptes. |
+| `worker_tokens` | list | `[]` | Jetons d'exécution URL, hachés et à portée. |
+
+Exemple de jeton :
+
+```php
+'worker_tokens' => [
+    [
+        'id' => 'url-2026-01',
+        'hash' => 'sha256_hex_du_jeton', // hash('sha256', $jeton)
+        'groups' => ['*'],               // ou ['site-principal']
+        'enabled' => true,
+    ],
+],
+```
+
+Le jeton en clair n'est jamais stocké dans la configuration ; il est généré
+une fois, affiché à l'opérateur et conservé dans le gestionnaire de secrets
+de l'appelant (cron externe, webhook ou script).
+
+### 3.3 `mail`
+
+```php
+'mail' => [
+    'transport' => 'smtp', // smtp | mail
+    'smtp' => [
+        'host' => 'smtp.example.fr',
+        'port' => 587,
+        'encryption' => 'tls', // tls | ssl | none
+        'username' => 'no-reply@example.fr',
+        'password' => 'secret',
+        'timeout' => 10,
+    ],
+    'from' => [
+        'address' => 'no-reply@example.fr',
+        'name' => 'PHP Website Manager',
+    ],
+],
+```
+
+Utilisé pour les codes 2FA et, si activé, les notifications par e-mail. Le
+transport `mail()` est un repli pour les hébergements sans SMTP sortant ; il
+est moins fiable et ne permet pas de vérifier la remise.
+
+### 3.4 `file_manager`
+
+```php
+'file_manager' => [
+    'roots' => [
+        [
+            'id' => 'site-principal',
+            'label' => 'Site principal',
+            'path' => '/home/compte/www/site-principal',
+            'read_only' => false,
+        ],
+        [
+            'id' => 'site-secondaire',
+            'label' => 'Site secondaire',
+            'path' => '/home/compte/www/site-secondaire',
+            'read_only' => false,
+        ],
+    ],
+    'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
+    'show_hidden_by_default' => false,
+    'editable_extensions' => [
+        'php', 'phtml', 'inc', 'css', 'scss', 'sass', 'less',
+        'js', 'mjs', 'ts', 'json', 'html', 'htm', 'xml',
+        'md', 'txt', 'yml', 'yaml', 'sql', 'htaccess', 'ini', 'conf', 'env',
+    ],
+    'editor_languages' => [
+        'php' => 'php', 'phtml' => 'php', 'inc' => 'php',
+        'css' => 'css', 'scss' => 'scss', 'sass' => 'sass', 'less' => 'css',
+        'js' => 'javascript', 'mjs' => 'javascript', 'ts' => 'javascript',
+        'json' => 'json', 'html' => 'html', 'htm' => 'html', 'xml' => 'xml',
+        'md' => 'markdown', 'markdown' => 'markdown',
+        'yml' => 'yaml', 'yaml' => 'yaml', 'sql' => 'sql',
+        'htaccess' => 'apache', 'conf' => 'apache', 'ini' => 'ini', 'env' => 'ini',
+    ],
+    'max_edit_bytes' => 2097152,
+    'max_upload_bytes' => 104857600,
+    'max_upload_files' => 50,
+    'allowed_upload_extensions' => null, // null = toutes
+    'list_page_size' => 200,
+    'zip' => [
+        'max_entries' => 10000,
+        'max_uncompressed_bytes' => 10737418240,
+        'max_compression_ratio' => 100,
+    ],
+    'thumbnails' => false,
+    'allow_symlink_root' => false,
+],
+```
+
+Règles de validation des racines :
+
+- `id` unique, `[a-z0-9-]{1,40}` ;
+- `label` non vide, 100 caractères maximum ;
+- `path` absolu, existant, dossier, non lien symbolique (sauf option) ;
+- pas de chevauchement entre racines ;
+- pas de racine contenant `config/`, `var/`, `vendor/` ou le projet ;
+- permissions de lecture/écriture cohérentes avec `read_only` ;
+- `editable_extensions` sans point initial, en minuscules.
+
+`editor_languages` associe une extension à un mode CodeMirror. Une extension
+absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
+`htaccess` utilisent le mode Apache Conf.
+
+### 3.5 `backups`
+
+```php
+'backups' => [
+    'encryption' => [
+        'enabled' => true,
+        // Registre global des clés ; chaque groupe choisit la sienne.
+        'keys' => [
+            'site-principal-2026' => [
+                'password' => 'mot-de-passe-de-32-caracteres-minimum',
+                'created_at' => '2026-12-13',
+            ],
+            'site-secondaire-2026' => [
+                'password' => 'autre-mot-de-passe-de-32-caracteres',
+                'created_at' => '2026-12-13',
+            ],
+        ],
+    ],
+    'integrity_key' => 'secret-hmac-des-sidecars', // 32 octets aléatoires minimum
+    'retention' => [
+        'local_days' => 31,
+        's3_days' => 90,
+    ],
+    'max_concurrent_jobs' => 1,
+    'tmp_min_free_bytes' => 1073741824,
+    'definer_policy' => 'strip', // strip | preserve | current_user
+    'groups' => [
+        'site-principal' => [
+            'label' => 'Site principal',
+            'enabled' => true,
+            'encryption_key' => 'site-principal-2026',
+            'sources' => [ /* voir ci-dessous */ ],
+            's3' => [
+                'enabled' => true,
+                'disk' => 'scaleway',
+                'prefix' => 'site-principal/',
+            ],
+            'notifications' => [
+                'telegram' => true,
+                'discord' => false,
+                'slack' => false,
+            ],
+            'restore' => [
+                'enabled' => true,
+                'require_safety_backup' => true,
+                'allow_database_rename' => false,
+            ],
+        ],
+    ],
+],
+```
+
+Chaque groupe possède une clé de chiffrement distincte (`encryption_key`), qui
+doit exister dans le registre `backups.encryption.keys`. Le registre conserve
+aussi les anciennes clés, identifiées par le `key_id` inscrit dans le sidecar
+de chaque archive. Une clé ne peut être supprimée que si aucune archive
+existante ne l'utilise.
+
+#### Source `dir`
+
+```php
+[
+    'type' => 'dir',
+    'id' => 'fichiers',
+    'label' => 'Fichiers du site',
+    'path' => '/home/compte/www/site-principal',
+    'archive_path' => 'files/site-principal',
+    'exclude' => ['cache/**', 'tmp/**', '*.log', '.git/**'],
+    'include' => [],              // si non vide, seuls ces motifs sont inclus
+    'max_file_bytes' => null,     // null = pas de limite individuelle
+    'follow_symlinks' => false,   // toujours false en v1
+],
+```
+
+#### Source `database`
+
+```php
+[
+    'type' => 'database',
+    'id' => 'base',
+    'label' => 'Base principale',
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'database' => 'site_principal',
+    'username' => 'backup_user',
+    'password' => 'secret',
+    'archive_path' => 'db/base',
+    'charset' => 'utf8mb4',
+    'allow_non_transactional' => false,
+    'definer_policy' => null, // hérite de backups.definer_policy
+    'include_tables' => null, // null = toutes
+    'exclude_tables' => [],
+    'include_routines' => true,
+    'include_events' => true,
+    'include_triggers' => true,
+],
+```
+
+#### Source `imap`
+
+```php
+[
+    'type' => 'imap',
+    'id' => 'boite-contact',
+    'label' => 'Boîte contact',
+    'host' => 'imap.example.fr',
+    'port' => 993,
+    'encryption' => 'ssl', // ssl | tls | none
+    'username' => 'contact@example.fr',
+    'password' => 'secret',
+    'folders' => null,          // null = toutes les boîtes
+    'exclude_folders' => ['Trash', 'Junk'],
+    'archive_path' => 'mail/contact',
+    'mirror_id' => 'contact',
+    'keep_deleted' => true,
+],
+```
+
+#### Source `google_drive`
+
+```php
+[
+    'type' => 'google_drive',
+    'id' => 'drive',
+    'label' => 'Documents Drive',
+    'auth' => [
+        'type' => 'service_account',
+        'file' => __DIR__ . '/credentials/drive-service-account.json',
+    ],
+    'types' => ['document', 'spreadsheet', 'presentation'],
+    'folder_ids' => [],          // [] = tout le Drive accessible
+    'archive_path' => 'drive',
+    'mirror_id' => 'drive',
+    'keep_deleted' => true,
+],
+```
+
+Variante OAuth :
+
+```php
+'auth' => [
+    'type' => 'oauth',
+    'client_file' => __DIR__ . '/credentials/oauth-client.json',
+    'token_file' => __DIR__ . '/credentials/oauth-token.json',
+],
+```
+
+#### Source `google_search_console`
+
+```php
+[
+    'type' => 'google_search_console',
+    'id' => 'gsc',
+    'label' => 'Search Console',
+    'auth' => [
+        'type' => 'oauth',
+        'client_file' => __DIR__ . '/credentials/oauth-client.json',
+        'token_file' => __DIR__ . '/credentials/oauth-token.json',
+    ],
+    'site' => 'sc-domain:example.fr',
+    'search_types' => ['web'],
+    'days_before' => 15,
+    'data_lag_days' => 3,
+    'dimensions' => ['date', 'query', 'page', 'country', 'device'],
+    'archive_path' => 'gsc/example.fr',
+    'format' => ['csv', 'jsonl'],
+],
+```
+
+### 3.6 `s3`
+
+```php
+'s3' => [
+    'disks' => [
+        'scaleway' => [
+            'endpoint' => 'https://s3.fr-par.scw.cloud',
+            'region' => 'fr-par',
+            'bucket' => 'mon-bucket',
+            'base_prefix' => 'website-manager',
+            'path_style' => true,
+            'access_key' => 'SCW...',
+            'secret_key' => 'secret',
+            'sse' => null,           // null | 'AES256' | 'aws:kms'
+            'retention_days' => 90,
+            'timeout' => 30,
+            'multipart_threshold' => 67108864,
+        ],
+    ],
+],
+```
+
+La rétention globale est surchargée par groupe via `backups.retention.s3_days`
+si nécessaire. Le préfixe final est `<base_prefix>/<group-prefix>/<archive>`.
+
+### 3.7 `notifications`
+
+```php
+'notifications' => [
+    'telegram' => [
+        'enabled' => true,
+        'bot_token' => '123456:secret',
+        'chat_id' => '-1001234567890',
+        'error_chat_id' => null, // null = même destination
+        'timeout' => 5,
+    ],
+    'discord' => [
+        'enabled' => false,
+        'webhook_url' => null,
+        'error_webhook_url' => null,
+        'username' => 'PHP Website Manager',
+        'timeout' => 5,
+    ],
+    'slack' => [
+        'enabled' => false,
+        'webhook_url' => null,
+        'error_webhook_url' => null,
+        'timeout' => 5,
+    ],
+],
+```
+
+Les URL de webhook sont des secrets : elles ne sont jamais affichées en clair
+après enregistrement. L'interface indique « configuré » et permet de tester.
+
+## 4. `config/users.json`
+
+```json
+{
+  "schema": 1,
+  "users": [
+    {
+      "id": "yann",
+      "email": "yann@example.fr",
+      "display_name": "Yann",
+      "password_hash": "$argon2id$v=19$m=65536,t=3,p=1$...",
+      "two_factor": true,
+      "active": true,
+      "auth_version": 1,
+      "created_at": "2026-12-13T10:00:00Z",
+      "updated_at": "2026-12-13T10:00:00Z"
+    }
+  ]
+}
+```
+
+Règles :
+
+- `id` : `[a-z0-9.-]{2,40}`, unique, non modifiable après création.
+- `email` : valide, unique, normalisée en minuscules.
+- `display_name` : 1 à 80 caractères.
+- `password_hash` : Argon2id vérifié au chargement.
+- `two_factor` : activable seulement si `mail` est configuré.
+- `auth_version` : incrémenté à chaque changement de mot de passe, de 2FA ou
+  de désactivation.
+- Le fichier est écrit sous verrou, en `0600`, par fichier temporaire + rename.
+  Une copie `users.json.bak` horodatée est conservée lors d'une modification.
+
+Le bootstrap initial :
+
+```bash
+php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor
+php bin/wm user:password --id=admin
+php bin/wm config:check
+```
+
+## 5. Validation et diagnostic
+
+`bin/wm config:check` vérifie :
+
+- syntaxe PHP et schéma ;
+- clés inconnues (erreur) et clés obsolètes (avertissement) ;
+- chemins absolus, existence, permissions, chevauchement ;
+- unicité des identifiants de racines, groupes, sources, clés et disques S3 ;
+- accès en lecture aux sources, en écriture à `var/` et `archive_dir` ;
+- capacité d'écriture ZIP chiffrée ;
+- présence d'une clé `encryption_key` pour chaque groupe chiffré, avec une
+  entrée correspondante dans `backups.encryption.keys` ;
+- extensions PHP requises ;
+- configuration e-mail si un compte a la 2FA ;
+- cohérence des jetons (format du hash, portée vers des groupes existants) ;
+- permissions `0600` des fichiers sensibles ;
+- espace disque libre minimal.
+
+La commande n'affiche jamais un secret : elle indique « défini », « absent » ou
+« invalide ».
+
+## 6. Rotation des secrets
+
+| Secret | Procédure |
+| --- | --- |
+| Mot de passe utilisateur | Interface « Mon compte » ou CLI ; incrémente `auth_version`. |
+| Clé d'archive d'un groupe | Ajouter une nouvelle entrée dans `encryption.keys`, changer `groups.<id>.encryption_key`, conserver l'ancienne entrée pour restaurer les archives existantes. |
+| Clé HMAC des sidecars | La changer invalide la vérification des anciens sidecars. La conserver, ou régénérer les sidecars après avoir vérifié les archives concernées. |
+| Jeton URL | Ajouter un nouveau jeton, mettre à jour l'appelant (cron externe, webhook, script), puis désactiver l'ancien. |
+| Clés S3 | Créer une nouvelle paire, la tester, remplacer, révoquer l'ancienne. |
+| IMAP | Mettre à jour le mot de passe, tester la connexion. |
+| Google | Régénérer le jeton OAuth ou la clé de service, tester Drive/GSC. |
+| SMTP | Mettre à jour, envoyer un e-mail de test. |
+
+Les archives existantes ne sont pas rechiffrées automatiquement. La
+restauration sélectionne la clé grâce au `key_id` du fichier `.meta.json`.
+
+## 7. Mode développement
+
+`docker/dev/start.sh` génère `config/Configuration.php` à partir de
+`Configuration.sample.php` si le fichier est absent, en remplaçant :
+
+- URL par `http://127.0.0.1:8080` ;
+- base par les identifiants du service MariaDB de développement ;
+- chemins par ceux du conteneur ;
+- secrets par des valeurs aléatoires conservées dans `docker/dev/.env` ;
+- comptes de démonstration par `config/users.json` généré en mode dev ;
+- `app.dev` à `true`.
+
+Le fichier généré reste ignoré par Git. En production, il est écrit à la main
+depuis l'exemple.
+
+## 8. Exemple minimal complet
+
+```php
+<?php
+
+declare(strict_types=1);
+
+return [
+    'schema' => 1,
+    'app' => [
+        'name' => 'PHP Website Manager',
+        'url' => 'https://manager.example.fr',
+        'timezone' => 'Europe/Paris',
+        'dev' => false,
+        'data_dir' => dirname(__DIR__) . '/var',
+        'archive_dir' => dirname(__DIR__) . '/var/backups',
+        'log_level' => 'error',
+    ],
+    'security' => [
+        'https' => true,
+        'trusted_hosts' => ['manager.example.fr'],
+        'session' => ['name' => 'wm_session', 'idle_minutes' => 120, 'absolute_hours' => 12],
+        'login' => ['max_attempts' => 5, 'window_minutes' => 15],
+        'two_factor' => ['code_ttl_minutes' => 10, 'max_attempts' => 5, 'resend_seconds' => 60],
+        'users_file' => __DIR__ . '/users.json',
+        'max_users' => 20,
+        'worker_tokens' => [
+            ['id' => 'url', 'hash' => 'à-remplacer', 'groups' => ['*'], 'enabled' => true],
+        ],
+    ],
+    'mail' => [
+        'transport' => 'smtp',
+        'smtp' => [
+            'host' => 'smtp.example.fr',
+            'port' => 587,
+            'encryption' => 'tls',
+            'username' => 'no-reply@example.fr',
+            'password' => 'à-remplacer',
+            'timeout' => 10,
+        ],
+        'from' => ['address' => 'no-reply@example.fr', 'name' => 'PHP Website Manager'],
+    ],
+    'file_manager' => [
+        'roots' => [
+            ['id' => 'site', 'label' => 'Site', 'path' => '/home/compte/www/site', 'read_only' => false],
+        ],
+        'excluded_names' => ['.git', '.svn', 'node_modules'],
+        'editable_extensions' => ['php', 'phtml', 'css', 'scss', 'js', 'json', 'html', 'md', 'txt', 'htaccess', 'conf'],
+        'max_edit_bytes' => 2097152,
+        'max_upload_bytes' => 104857600,
+        'max_upload_files' => 50,
+        'list_page_size' => 200,
+    ],
+    'backups' => [
+        'encryption' => [
+            'enabled' => true,
+            'keys' => [
+                'site-2026' => ['password' => 'à-remplacer-32-caracteres-minimum', 'created_at' => '2026-12-13'],
+            ],
+        ],
+        'integrity_key' => 'à-remplacer-32-caracteres-minimum',
+        'retention' => ['local_days' => 31, 's3_days' => 90],
+        'max_concurrent_jobs' => 1,
+        'groups' => [
+            'site' => [
+                'label' => 'Site',
+                'enabled' => true,
+                'encryption_key' => 'site-2026',
+                'sources' => [
+                    [
+                        'type' => 'dir',
+                        'id' => 'fichiers',
+                        'label' => 'Fichiers',
+                        'path' => '/home/compte/www/site',
+                        'archive_path' => 'files/site',
+                        'exclude' => ['cache/**', '*.log'],
+                    ],
+                    [
+                        'type' => 'database',
+                        'id' => 'base',
+                        'label' => 'Base',
+                        'host' => '127.0.0.1',
+                        'port' => 3306,
+                        'database' => 'site',
+                        'username' => 'backup_user',
+                        'password' => 'à-remplacer',
+                        'archive_path' => 'db/base',
+                        'allow_non_transactional' => false,
+                    ],
+                ],
+                's3' => ['enabled' => false, 'disk' => 'scaleway', 'prefix' => 'site/'],
+                'notifications' => ['telegram' => false, 'discord' => false, 'slack' => false],
+                'restore' => ['enabled' => true, 'require_safety_backup' => true, 'allow_database_rename' => false],
+            ],
+        ],
+    ],
+    's3' => ['disks' => []],
+    'notifications' => [
+        'telegram' => ['enabled' => false, 'bot_token' => null, 'chat_id' => null],
+        'discord' => ['enabled' => false, 'webhook_url' => null, 'username' => 'PHP Website Manager'],
+        'slack' => ['enabled' => false, 'webhook_url' => null],
+    ],
+];
+```
+
+## 9. Ce que la configuration ne doit pas contenir
+
+- des chemins relatifs ou construits depuis une requête HTTP ;
+- des secrets d'exemple réels ;
+- des identifiants Google écrits en clair dans le fichier : préférer un
+  fichier de credentials séparé ;
+- des règles métier propres à un site (URL de réécriture, plugin, etc.) ;
+- des commentaires personnels ou des notes de travail : le fichier réel reste
+  privé, mais l'exemple public doit rester générique et professionnel.
+
+## 10. Migration de configuration
+
+Le champ `schema` permet des évolutions. Au démarrage :
+
+- `schema` absent ou inférieur : message explicite invitant à consulter
+  `UPGRADE.md` ; aucune migration automatique d'un fichier de secrets ;
+- `schema` supérieur : refus ;
+- les clés inconnues sont refusées pour éviter une faute de frappe silencieuse
+  (une liste de clés obsolètes peut être tolérée avec avertissement).
+
+Les migrations de configuration sont documentées dans `UPGRADE.md` et
+n'écrivent jamais automatiquement dans le fichier de l'utilisateur.

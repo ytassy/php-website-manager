@@ -1,1 +1,108 @@
-# php-website-manager
+# PHP Website Manager
+
+<p align="center">
+  <img src="Docs/ressources/icon_fond_blanc.webp" alt="PHP Website Manager" width="480">
+</p>
+
+Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
+écrit en PHP sans framework, avec une interface Vue 3.
+
+> **Statut : conception.** Le dépôt contient pour l'instant la documentation de
+> conception. Le code sera construit par lots successifs ; voir la feuille de
+> route.
+
+## Fonctionnalités prévues
+
+- **Gestionnaire de fichiers** inspiré d'un explorateur de bureau :
+  arborescence de racines configurables, favoris, grille/liste, sélection
+  multiple, menu contextuel, glisser-déposer, upload, renommage, copie,
+  déplacement, suppression, permissions, ZIP/dézip, téléchargement.
+- **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
+  SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
+  (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.
+- **Sauvegardes** de dossiers de site, bases de données, boîtes IMAP, documents
+  Google Drive et données Google Search Console.
+- **Archives ZIP chiffrées** (AES-256), avec export SQL classique et format
+  JSONL pour une restauration progressive.
+- **Envoi S3** compatible Amazon, Scaleway, OVH, MinIO, etc.
+- **Notifications** Telegram, Discord et Slack.
+- **Restauration** de bases et de fichiers pilotée par l'interface, par étapes,
+  sans timeout, avec sauvegarde de sécurité et reprise.
+- **Double authentification par e-mail** optionnelle par utilisateur.
+- **Déclenchement des sauvegardes** par interface, URL ou CLI.
+- **Installation sur hébergement mutualisé** : Apache/PHP 8.3+, pas de Node ni
+  de base de données applicative en production.
+
+## Ce qui n'est pas prévu
+
+- partage public de fichiers ;
+- ouverture d'un fichier dans le navigateur ;
+- gestion fine des droits (tous les comptes sont administrateurs) ;
+- multilinguisme (interface en français) ;
+- planificateur interne (le cron de l'hébergement déclenche les sauvegardes) ;
+- restauration vers IMAP ou Google Drive.
+
+## Documentation
+
+La conception complète est dans [`Docs/`](Docs/README.md) :
+
+- [`Docs/01-PROJET.md`](Docs/01-PROJET.md) — périmètre et vocabulaire ;
+- [`Docs/02-ARCHITECTURE.md`](Docs/02-ARCHITECTURE.md) — architecture ;
+- [`Docs/03-SECURITE.md`](Docs/03-SECURITE.md) — sécurité ;
+- [`Docs/04-CONFIGURATION.md`](Docs/04-CONFIGURATION.md) — configuration ;
+- [`Docs/05-GESTIONNAIRE-FICHIERS.md`](Docs/05-GESTIONNAIRE-FICHIERS.md) —
+  explorateur et éditeur ;
+- [`Docs/06-SAUVEGARDES.md`](Docs/06-SAUVEGARDES.md) — moteur de sauvegarde ;
+- [`Docs/07-RESTAURATION.md`](Docs/07-RESTAURATION.md) — restauration ;
+- [`Docs/08-API.md`](Docs/08-API.md) — API ;
+- [`Docs/09-INTERFACE.md`](Docs/09-INTERFACE.md) — interface ;
+- [`Docs/10-DEV-DOCKER.md`](Docs/10-DEV-DOCKER.md) — développement Docker ;
+- [`Docs/11-ROADMAP.md`](Docs/11-ROADMAP.md) — lots de développement ;
+- [`Docs/12-DECISIONS-ET-DEPENDANCES.md`](Docs/12-DECISIONS-ET-DEPENDANCES.md)
+  — décisions et licences ;
+- [`Docs/13-QUESTIONS-OUVERTES.md`](Docs/13-QUESTIONS-OUVERTES.md) — questions
+  à trancher ;
+- [`Docs/15-BRANDISATION.md`](Docs/15-BRANDISATION.md) — identité visuelle et
+  ressources graphiques.
+
+## Prérequis prévus
+
+- PHP 8.3 ou supérieur ;
+- extensions `pdo_mysql`, `zip` (avec AES-256), `openssl`, `mbstring`, `curl`,
+  `json`, `fileinfo` ; `intl` recommandée ;
+- Apache avec `mod_rewrite` (ou configuration équivalente) ;
+- un accès en écriture au dossier `var/`, hors racine web ;
+- HTTPS en production ;
+- un cron pour les sauvegardes planifiées (facultatif mais recommandé).
+
+Aucune base de données n'est nécessaire pour l'application elle-même. Les bases
+sauvegardées sont celles des sites.
+
+## Installation (à venir)
+
+L'installation sera documentée dans `INSTALL.md` au lot de publication :
+
+1. extraire la release hors du dossier public ;
+2. pointer le DocumentRoot sur `public/` ;
+3. copier `config/Configuration.sample.php` vers `config/Configuration.php` ;
+4. créer un compte administrateur ;
+5. configurer HTTPS et le cron ;
+6. vérifier la configuration et lancer une première sauvegarde.
+
+## Développement
+
+L'environnement Docker sera décrit dans
+[`Docs/10-DEV-DOCKER.md`](Docs/10-DEV-DOCKER.md). Il fournira PHP/Apache,
+MariaDB, Mailpit, MinIO, Node/Vite et des données de démonstration.
+
+## Licence
+
+[MIT](LICENSE). Les dépendances utilisées sont compatibles MIT/Apache-2.0/BSD ;
+aucune dépendance GPL n'est incluse. Voir
+[`Docs/12-DECISIONS-ET-DEPENDANCES.md`](Docs/12-DECISIONS-ET-DEPENDANCES.md).
+
+## Sécurité
+
+La politique de divulgation sera publiée dans `SECURITY.md`. En attendant,
+n'ouvrez pas d'issue publique contenant un secret, une URL privée ou une
+donnée personnelle.
