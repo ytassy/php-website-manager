@@ -1321,3 +1321,17 @@ code {
     font-size: 2.5rem;
   }
 }
+
+.marquee-box {
+  position: fixed;
+  z-index: 4500;
+  border: 1px solid var(--wm-primary);
+  background: rgb(37 45 120 / 16%);
+  pointer-events: none;
+  border-radius: 2px;
+}
+
+body.is-marquee {
+  user-select: none;
+  cursor: crosshair;
+}

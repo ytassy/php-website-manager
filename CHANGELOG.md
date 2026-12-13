@@ -9,13 +9,15 @@ projet utilise un versionnement sémantique.
 ### Ajouté
 
 - Sélection multiple façon explorateur Windows : clic simple, double-clic
-  d’ouverture, Ctrl/Cmd et Shift, barre de sélection permanente.
+  d’ouverture, Ctrl/Cmd et Shift, sélection rectangulaire au clic-glissé,
+  barre de sélection permanente.
 - Création, renommage, copie, coupe, collage, déplacement et suppression
   définitive avec confirmation.
 - Permissions (chmod) avec presets et option récursive.
 - Upload de tous types avec progression globale et par fichier, sélection
   multiple et dépôt de dossiers.
-- Glisser-déposer interne et externe, favoris personnels.
+- Glisser-déposer interne et externe, favoris personnels ; blocage total
+  d’un déplacement vers un dossier sélectionné ou son contenu.
 - Fichiers cachés affichés par défaut ; grille compacte ; navigateur plein
   largeur et pleine hauteur.
 - API : opérations fichiers, upload multipart, favoris.

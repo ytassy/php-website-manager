@@ -142,8 +142,9 @@ sur les grandes paginations, avec un cache de la page courante.
 - Ctrl/Cmd + A : tout sélectionner sur la page chargée.
 - Échap : désélectionner, fermer le menu.
 - Clic sur le fond : désélectionner.
-- Sélection par rectangle en glissant sur le fond (phase 2, comme dans
-  l'explorateur Windows) ; en v1, Ctrl/Cmd et Shift couvrent les besoins.
+- **Sélection rectangulaire** : cliquer-glisser sur le fond dessine un
+  rectangle bleu et sélectionne tous les fichiers/dossiers qu'il touche.
+  Ctrl/Cmd enfoncé ajoute à la sélection existante au lieu de la remplacer.
 - La **barre de sélection est toujours visible**, même vide, avec une hauteur
   fixe : le contenu ne se décale pas au premier clic. Elle affiche
   « Aucun élément sélectionné » ou « N sélectionné(s) ».
@@ -200,7 +201,9 @@ sur les grandes paginations, avec un cache de la page courante.
 - Survol d'une cible valide : contour bleu ; cible invalide : curseur
   `not-allowed`.
 - Une cible est invalide si elle est l'élément lui-même, un de ses descendants,
-  ou une racine en lecture seule.
+  l'un des dossiers sélectionnés (ou un descendant d'un dossier sélectionné),
+  ou une racine en lecture seule. Le déplacement est alors bloqué en totalité,
+  sans déplacement partiel.
 - Dépôt sur le dossier courant : sans effet (pas de déplacement inutile).
 - Déplacement entre racines : `rename` si même système de fichiers, sinon
   copie récursive contrôlée puis suppression après succès complet. En cas

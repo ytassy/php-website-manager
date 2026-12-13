@@ -142,6 +142,7 @@
       <div
         :class="['file-browser__body', { 'is-dragover': externalDragOver }]"
         @click="onBodyClick"
+        @pointerdown="startMarquee"
         @contextmenu="onBodyContextMenu"
       >
         <div v-if="files.error" class="alert alert-warning m-3" role="alert">{{ files.error }}</div>
@@ -163,6 +164,7 @@
             type="button"
             :class="['file-card', { 'is-selected': selected.has(entry.path) }]"
             :title="entry.name"
+            :data-file-path="entry.path"
             :draggable="!files.readOnly"
             @click.stop="selectEntry(entry, $event)"
             @dblclick.stop="openEntry(entry)"
@@ -188,6 +190,7 @@
             :key="entry.path"
             type="button"
             :class="['file-list__row', { 'is-selected': selected.has(entry.path) }]"
+            :data-file-path="entry.path"
             :draggable="!files.readOnly"
             @click.stop="selectEntry(entry, $event)"
             @dblclick.stop="openEntry(entry)"
@@ -211,6 +214,8 @@
         <span v-if="files.readOnly" class="text-muted">Lecture seule</span>
       </div>
     </section>
+
+    <div v-if="marquee" class="marquee-box" :style="marqueeStyle" aria-hidden="true" />
 
     <div v-if="externalDragOver" class="file-drop-overlay">
       <i class="bi bi-cloud-arrow-up" aria-hidden="true" />
@@ -299,6 +304,10 @@ const uploadBasePath = ref('');
 const fileInput = ref(null);
 const folderInput = ref(null);
 const internalDrag = ref(false);
+const marquee = ref(null);
+const marqueeMoved = ref(false);
+let marqueeAdditive = false;
+let suppressClick = false;
 const dragPaths = ref([]);
 const externalDragOver = ref(false);
 let dragDepth = 0;
@@ -311,6 +320,17 @@ const contextFavorite = computed(() => {
   return entry ? isFavoriteFor(entry) : false;
 });
 const favoriteSelected = computed(() => selectedEntries.value.length === 1 ? isFavoriteFor(selectedEntries.value[0]) : false);
+const marqueeStyle = computed(() => {
+  if (!marquee.value) return {};
+  const left = Math.min(marquee.value.startX, marquee.value.x);
+  const top = Math.min(marquee.value.startY, marquee.value.y);
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${Math.abs(marquee.value.x - marquee.value.startX)}px`,
+    height: `${Math.abs(marquee.value.y - marquee.value.startY)}px`,
+  };
+});
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown);
@@ -319,6 +339,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
+  stopMarqueeListeners();
 });
 
 async function load() {
@@ -430,6 +451,10 @@ function selectEntry(entry, event) {
 }
 
 function onBodyClick(event) {
+  if (suppressClick) {
+    suppressClick = false;
+    return;
+  }
   if (event.target.closest('.file-card, .file-list__row, button, a, input')) return;
   clearSelection();
 }
@@ -437,6 +462,61 @@ function onBodyClick(event) {
 function clearSelection() {
   selected.clear();
   anchorIndex.value = -1;
+}
+
+function startMarquee(event) {
+  if (event.button !== 0) return;
+  if (event.target.closest('.file-card, .file-list__row, .file-toolbar, .file-statusbar, .file-selection-bar, button, a, input')) return;
+  marqueeAdditive = event.ctrlKey || event.metaKey;
+  if (!marqueeAdditive) selected.clear();
+  anchorIndex.value = -1;
+  marqueeMoved.value = false;
+  suppressClick = false;
+  marquee.value = { startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY };
+  document.body.classList.add('is-marquee');
+  window.addEventListener('pointermove', onMarqueeMove);
+  window.addEventListener('pointerup', endMarquee, { once: true });
+  window.addEventListener('pointercancel', endMarquee, { once: true });
+}
+
+function onMarqueeMove(event) {
+  if (!marquee.value) return;
+  marquee.value.x = event.clientX;
+  marquee.value.y = event.clientY;
+  if (Math.abs(marquee.value.x - marquee.value.startX) < 4 && Math.abs(marquee.value.y - marquee.value.startY) < 4) {
+    return;
+  }
+  marqueeMoved.value = true;
+  const box = {
+    left: Math.min(marquee.value.startX, marquee.value.x),
+    right: Math.max(marquee.value.startX, marquee.value.x),
+    top: Math.min(marquee.value.startY, marquee.value.y),
+    bottom: Math.max(marquee.value.startY, marquee.value.y),
+  };
+  if (!marqueeAdditive) selected.clear();
+  document.querySelectorAll('.file-browser__body [data-file-path]').forEach((element) => {
+    const rect = element.getBoundingClientRect();
+    const intersects = rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top;
+    if (intersects) {
+      const path = element.getAttribute('data-file-path');
+      if (path) selected.add(path);
+    }
+  });
+}
+
+function endMarquee() {
+  if (marqueeMoved.value) suppressClick = true;
+  marquee.value = null;
+  marqueeMoved.value = false;
+  document.body.classList.remove('is-marquee');
+  stopMarqueeListeners();
+  window.setTimeout(() => { suppressClick = false; }, 0);
+}
+
+function stopMarqueeListeners() {
+  window.removeEventListener('pointermove', onMarqueeMove);
+  window.removeEventListener('pointerup', endMarquee);
+  window.removeEventListener('pointercancel', endMarquee);
 }
 
 function openContextMenu(event, entry) {
@@ -738,6 +818,12 @@ async function dropOnTree(entry) {
 
 async function movePaths(destination) {
   if (dragPaths.value.length === 0) return;
+  if (dragPaths.value.some((path) => destination === path || destination.startsWith(path + '/'))) {
+    dragPaths.value = [];
+    internalDrag.value = false;
+    ui.warning('Impossible de déplacer un élément dans un dossier sélectionné (ou dans son propre contenu).');
+    return;
+  }
   try {
     const result = await files.move(rootId.value, dragPaths.value, destination);
     await reload();

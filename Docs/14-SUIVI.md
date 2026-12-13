@@ -136,13 +136,15 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 ## 8. Lot 3 livré
 
 - Sélection façon explorateur Windows : clic simple = sélection, double-clic =
-  ouverture ; Ctrl/Cmd et Shift pour la sélection multiple.
+  ouverture ; Ctrl/Cmd et Shift pour la sélection multiple ; sélection
+  rectangulaire par clic-glissé sur le fond.
 - Barre de sélection permanente, hauteur fixe, sans décalage du contenu.
 - Création de fichiers/dossiers, renommage, copie/coupe/collage, déplacement,
   suppression définitive avec confirmation, permissions (chmod).
 - Upload de tous types, sans limite applicative, avec modale de file d’attente
   et progression par fichier ; dépôt de fichiers et de dossiers.
-- Glisser-déposer interne (fichiers vers dossier, arborescence, fil d’Ariane).
+- Glisser-déposer interne (fichiers vers dossier, arborescence, fil d’Ariane),
+  avec blocage total si la cible est un dossier sélectionné ou son contenu.
 - Favoris personnels pour fichiers et dossiers.
 - Fichiers cachés affichés par défaut ; grille compacte ; navigateur de
   fichiers pleine largeur et pleine hauteur avec défilement interne.

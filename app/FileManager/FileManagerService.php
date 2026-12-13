@@ -267,13 +267,21 @@ final class FileManagerService
         if (!is_dir($destinationPath)) {
             throw new HttpException(404, 'NOT_FOUND', 'Dossier de destination introuvable.');
         }
+        // Précontrôle global : si la cible est un dossier sélectionné (ou son
+        // contenu), aucune partie de la sélection ne doit bouger.
+        foreach ($paths as $path) {
+            if ($path === '') {
+                continue;
+            }
+            $source = $this->resolver->resolve($root, $path);
+            if ($destinationPath === $source || str_starts_with($destinationPath . DIRECTORY_SEPARATOR, $source . DIRECTORY_SEPARATOR)) {
+                throw new HttpException(400, 'VALIDATION', 'Impossible de déplacer un élément dans un dossier sélectionné ou dans son propre contenu.');
+            }
+        }
         return $this->applyMany($paths, function (string $path) use ($root, $destinationPath): void {
             $source = $this->resolver->resolve($root, $path);
             if ($source === $root->path) {
                 throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être déplacée.');
-            }
-            if ($destinationPath === $source || str_starts_with($destinationPath . DIRECTORY_SEPARATOR, $source . DIRECTORY_SEPARATOR)) {
-                throw new HttpException(400, 'VALIDATION', 'Impossible de déplacer un dossier dans lui-même.');
             }
             $target = $destinationPath . DIRECTORY_SEPARATOR . basename($source);
             if ($target === $source) {
