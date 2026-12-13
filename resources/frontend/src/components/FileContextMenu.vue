@@ -15,6 +15,18 @@
         <button v-if="menu.entry.type === 'file' && selectedCount <= 1" type="button" class="file-context-menu__item" role="menuitem" @click="choose('download')">
           <i class="bi bi-download" aria-hidden="true" /> Télécharger
         </button>
+        <button v-if="menu.entry.type === 'file'" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('edit')">
+          <i class="bi bi-pencil-square" aria-hidden="true" /> Modifier
+        </button>
+        <button v-if="menu.entry.name.toLowerCase().endsWith('.zip')" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('extract-here')">
+          <i class="bi bi-file-earmark-zip" aria-hidden="true" /> Extraire ici
+        </button>
+        <button v-if="menu.entry.name.toLowerCase().endsWith('.zip')" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('extract-folder')">
+          <i class="bi bi-folder-symlink" aria-hidden="true" /> Extraire dans un dossier du même nom
+        </button>
+        <button type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('compress')">
+          <i class="bi bi-file-zip" aria-hidden="true" /> Compresser
+        </button>
         <div class="file-context-menu__separator" />
         <button v-if="selectedCount === 1" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('rename')">
           <i class="bi bi-pencil" aria-hidden="true" /> Renommer

@@ -29,6 +29,7 @@ final class RootCollection
         array $excludedNames,
         public readonly int $pageSize,
         public readonly int $maxPreviewBytes,
+        public readonly int $maxEditBytes,
     ) {
         foreach ($roots as $root) {
             $this->roots[$root->id] = $root;
@@ -49,6 +50,7 @@ final class RootCollection
 
         $pageSize = self::integer($section['list_page_size'] ?? 1000, 10, 1000, 'list_page_size');
         $maxPreview = self::integer($section['max_preview_bytes'] ?? 1048576, 1024, 10485760, 'max_preview_bytes');
+        $maxEdit = self::integer($section['max_edit_bytes'] ?? 2097152, 1024, 10485760, 'max_edit_bytes');
 
         $excluded = $section['excluded_names'] ?? ['.git', '.svn', '.hg', 'node_modules'];
         if (!is_array($excluded) || !array_is_list($excluded)) {
@@ -126,7 +128,7 @@ final class RootCollection
             $roots[] = new Root($id, trim($label), $real, $readOnly);
         }
 
-        return new self($roots, $excludedNames, $pageSize, $maxPreview);
+        return new self($roots, $excludedNames, $pageSize, $maxPreview, $maxEdit);
     }
 
     /** @return list<Root> */

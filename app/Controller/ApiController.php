@@ -159,6 +159,26 @@ final class ApiController
             'files.read' => $this->files()->read(
                 $this->requiredString($body, 'root', 40),
                 $this->requiredString($body, 'path', 4096),
+                $this->optionalBool($body, 'for_edit', false),
+            ),
+            'files.write' => $this->files()->write(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+                $this->requiredString($body, 'content', 10485760),
+                $this->requiredString($body, 'base_hash', 64),
+                $this->optionalString($body, 'eol', 'LF', 4),
+            ),
+            'files.zip' => $this->files()->zip(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredPaths($body),
+                $this->requiredString($body, 'name', 255),
+                $this->optionalString($body, 'destination', '', 4096),
+            ),
+            'files.unzip' => $this->files()->unzip(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+                $this->optionalString($body, 'destination', '', 4096),
+                $this->optionalString($body, 'mode', 'subfolder', 12),
             ),
             'files.create' => $this->files()->create(
                 $this->requiredString($body, 'root', 40),

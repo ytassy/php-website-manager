@@ -152,6 +152,8 @@
         <button v-if="clipboard" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="paste"><i class="bi bi-clipboard-check" aria-hidden="true" /> Coller</button>
         <button type="button" class="btn btn-sm btn-outline-danger" :disabled="files.readOnly" @click="deleteSelected"><i class="bi bi-trash" aria-hidden="true" /> Supprimer</button>
         <button v-if="selected.size === 1 && selectedEntries[0]?.type === 'file'" type="button" class="btn btn-sm btn-outline-secondary" @click="downloadSelected"><i class="bi bi-download" aria-hidden="true" /> Télécharger</button>
+        <button v-if="selectedEntries.some((entry) => entry.type === 'file')" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="openEditorSelected"><i class="bi bi-pencil-square" aria-hidden="true" /> Modifier</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="compressSelected"><i class="bi bi-file-zip" aria-hidden="true" /> Compresser</button>
         <button v-if="selected.size === 1" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="chmodSelected"><i class="bi bi-shield-lock" aria-hidden="true" /> Permissions</button>
         <button v-if="selected.size === 1" type="button" class="btn btn-sm btn-outline-secondary" @click="favoriteSelectedEntry"><i :class="favoriteSelected ? 'bi bi-star-fill text-warning' : 'bi bi-star'" aria-hidden="true" /> Favori</button>
         <button type="button" class="btn btn-sm btn-link ms-auto" @click="clearSelection">Désélectionner</button>
@@ -283,6 +285,15 @@
       @close="preview = null"
     />
 
+    <FileEditorWindow
+      v-if="editorEntries.length > 0"
+      :root="rootId"
+      :entries="editorEntries"
+      @close="editorEntries = []"
+      @saved="onEditorSaved"
+      @tab-closed="onEditorTabClosed"
+    />
+
     <input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput">
     <input ref="folderInput" class="visually-hidden" type="file" webkitdirectory multiple @change="onFolderInput">
   </div>
@@ -296,9 +307,10 @@ import FileContextMenu from '../components/FileContextMenu.vue';
 import ChmodModal from '../components/ChmodModal.vue';
 import UploadModal from '../components/UploadModal.vue';
 import FilePreviewModal from '../components/FilePreviewModal.vue';
+import FileEditorWindow from '../components/FileEditorWindow.vue';
 import { useFilesStore } from '../stores/files.js';
 import { useUiStore } from '../stores/ui.js';
-import { fileIcon, fileUrl, formatDate, formatSize } from '../lib/files.js';
+import { fileIcon, fileUrl, formatDate, formatSize, isText } from '../lib/files.js';
 
 const files = useFilesStore();
 const ui = useUiStore();
@@ -314,6 +326,7 @@ const breadcrumbs = ref([]);
 const total = ref(0);
 const page = ref(1);
 const preview = ref(null);
+const editorEntries = ref([]);
 const viewMode = ref(window.localStorage.getItem('wm.files.view') === 'list' ? 'list' : 'grid');
 const storedSidebarWidth = Number(window.localStorage.getItem('wm.files.sidebar-width'));
 const sidebarWidth = ref(Number.isFinite(storedSidebarWidth) && storedSidebarWidth > 0 ? clampSidebarWidth(storedSidebarWidth) : 280);
@@ -432,6 +445,8 @@ async function openEntryFromTree(entry) {
 function openEntry(entry) {
   if (entry.type === 'dir') {
     open(rootId.value, entry.path);
+  } else if (isText(entry) && !files.readOnly) {
+    openEditor([entry]);
   } else {
     preview.value = { root: rootId.value, entry };
   }
@@ -577,6 +592,10 @@ async function handleContextAction(action) {
   switch (action) {
     case 'open': openSelected(); break;
     case 'download': downloadSelected(); break;
+    case 'edit': openEditorSelected(); break;
+    case 'compress': compressSelected(); break;
+    case 'extract-here': extractEntry(entry, 'here'); break;
+    case 'extract-folder': extractEntry(entry, 'subfolder'); break;
     case 'rename': renameSelected(); break;
     case 'copy': copySelected(); break;
     case 'cut': cutSelected(); break;
@@ -601,6 +620,67 @@ function downloadSelected() {
     return;
   }
   window.location.href = fileUrl(rootId.value, selectedEntries.value[0].path, false);
+}
+
+function openEditorSelected() {
+  openEditor(selectedEntries.value);
+}
+
+function openEditor(entries) {
+  const textFiles = entries.filter((entry) => entry.type === 'file');
+  if (textFiles.length === 0) {
+    ui.warning('Sélectionnez au moins un fichier à modifier.');
+    return;
+  }
+  const existing = new Set(editorEntries.value.map((entry) => entry.path));
+  const incoming = textFiles.filter((entry) => !existing.has(entry.path));
+  if (incoming.length === 0) return;
+  if (editorEntries.value.length + incoming.length > 12) {
+    ui.warning('L’éditeur est limité à 12 onglets à la fois.');
+  }
+  editorEntries.value = [...editorEntries.value, ...incoming].slice(0, 12);
+  contextMenu.value = null;
+}
+
+function onEditorTabClosed(path) {
+  editorEntries.value = editorEntries.value.filter((entry) => entry.path !== path);
+}
+
+async function onEditorSaved() {
+  if (rootId.value !== null) {
+    await open(rootId.value, path.value, false);
+  }
+}
+
+async function compressSelected() {
+  if (files.readOnly || selectedEntries.value.length === 0) return;
+  const defaultName = selectedEntries.value.length === 1
+    ? `${selectedEntries.value[0].name.replace(/\.[^.]+$/, '')}.zip`
+    : 'archive.zip';
+  const name = await ui.askInput('Compresser', 'Nom de l’archive', defaultName);
+  if (!name) return;
+  try {
+    await files.zip(rootId.value, selectedEntries.value.map((entry) => entry.path), name, path.value);
+    await reload();
+    ui.toast('Archive créée.');
+  } catch (error) {
+    ui.error(error?.message || 'La création de l’archive a échoué.');
+  }
+}
+
+async function extractEntry(entry = null, mode = 'subfolder') {
+  const target = entry ?? (selectedEntries.value.length === 1 ? selectedEntries.value[0] : null);
+  if (!target || target.type !== 'file' || !target.name.toLowerCase().endsWith('.zip')) {
+    ui.warning('Sélectionnez une archive ZIP à extraire.');
+    return;
+  }
+  try {
+    await files.unzip(rootId.value, target.path, '', mode);
+    await reload();
+    ui.toast(mode === 'here' ? 'Archive extraite ici.' : 'Archive extraite dans un dossier du même nom.');
+  } catch (error) {
+    ui.error(error?.message || 'L’extraction de l’archive a échoué.');
+  }
 }
 
 async function renameSelected() {
@@ -845,7 +925,19 @@ function onResizeKeydown(event) {
   window.localStorage.setItem('wm.files.sidebar-width', String(sidebarWidth.value));
 }
 
+function isUsefulDropTarget(destination) {
+  if (!internalDrag.value) return true;
+  if (dragPaths.value.length === 0) return false;
+  if (destination === path.value) return false;
+  return dragPaths.value.every((source) => destination !== source && !destination.startsWith(source + '/'));
+}
+
 function setDropTarget(root, path) {
+  if (!isUsefulDropTarget(path)) {
+    clearDropTarget(root, null);
+    backgroundDrop.value = false;
+    return;
+  }
   dropTargetRoot.value = root;
   dropTargetPath.value = path;
   backgroundDrop.value = false;
@@ -862,6 +954,11 @@ function onCentralDragOver(event) {
   if (!internalDrag.value) return;
   if (event.target.closest('.file-card, .file-list__row')) {
     backgroundDrop.value = false;
+    return;
+  }
+  if (!isUsefulDropTarget(path.value)) {
+    backgroundDrop.value = false;
+    clearDropTarget(rootId.value, null);
     return;
   }
   setDropTarget(rootId.value, path.value);
@@ -885,6 +982,9 @@ function startDrag(event, entry) {
   }
   internalDrag.value = true;
   dragPaths.value = [...selected];
+  dropTargetRoot.value = null;
+  dropTargetPath.value = null;
+  backgroundDrop.value = false;
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', dragPaths.value.join('\n'));
 }
@@ -902,7 +1002,7 @@ async function dropOnEntry(event, entry) {
   dropTargetPath.value = null;
   backgroundDrop.value = false;
   if (internalDrag.value) {
-    if (entry.type === 'dir') await movePaths(entry.path);
+    if (entry.type === 'dir' && isUsefulDropTarget(entry.path)) await movePaths(entry.path);
     return;
   }
   const dropped = await collectDroppedEntries(event.dataTransfer);
@@ -914,7 +1014,7 @@ async function dropOnFolder(event, destination) {
   dropTargetPath.value = null;
   backgroundDrop.value = false;
   if (internalDrag.value) {
-    await movePaths(destination);
+    if (isUsefulDropTarget(destination)) await movePaths(destination);
     return;
   }
   const dropped = await collectDroppedEntries(event.dataTransfer);
@@ -926,7 +1026,7 @@ async function dropOnRoot(event, root) {
   dropTargetPath.value = null;
   backgroundDrop.value = false;
   if (internalDrag.value) {
-    await movePaths('');
+    if (isUsefulDropTarget('')) await movePaths('');
     return;
   }
   const dropped = await collectDroppedEntries(event.dataTransfer);
@@ -937,7 +1037,7 @@ async function dropOnTree(entry) {
   dropTargetRoot.value = null;
   dropTargetPath.value = null;
   backgroundDrop.value = false;
-  if (internalDrag.value) await movePaths(entry.path);
+  if (internalDrag.value && isUsefulDropTarget(entry.path)) await movePaths(entry.path);
 }
 
 async function movePaths(destination) {

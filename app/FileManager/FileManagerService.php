@@ -114,7 +114,7 @@ final class FileManagerService
     }
 
     /** @return array<string, mixed> */
-    public function read(string $rootId, string $path): array
+    public function read(string $rootId, string $path, bool $forEdit = false): array
     {
         $root = $this->root($rootId);
         $absolute = $this->resolver->resolve($root, $path);
@@ -125,11 +125,19 @@ final class FileManagerService
         if ($stat === false || ($stat['mode'] & 0170000) !== 0100000) {
             throw new HttpException(403, 'FORBIDDEN', 'Fichier invalide.');
         }
-        if ($stat['size'] > $this->roots->maxPreviewBytes) {
-            throw new HttpException(413, 'TOO_LARGE', 'Fichier trop volumineux pour l\'aperçu.');
+        $maxBytes = $forEdit ? $this->roots->maxEditBytes : $this->roots->maxPreviewBytes;
+        if ($stat['size'] > $maxBytes) {
+            throw new HttpException(413, 'TOO_LARGE', $forEdit
+                ? 'Fichier trop volumineux pour l’éditeur.'
+                : 'Fichier trop volumineux pour l’aperçu.');
         }
-        $contents = AtomicFile::read($absolute, $this->roots->maxPreviewBytes);
+        try {
+            $contents = AtomicFile::read($absolute, $maxBytes);
+        } catch (\RuntimeException) {
+            throw new HttpException(500, 'INTERNAL', 'Lecture du fichier impossible.');
+        }
         $binary = str_contains($contents, "\0") || !mb_check_encoding($contents, 'UTF-8');
+        $eol = str_contains($contents, "\r\n") ? 'CRLF' : 'LF';
 
         return [
             'root' => $root->id,
@@ -141,6 +149,64 @@ final class FileManagerService
             'binary' => $binary,
             'content' => $binary ? null : $contents,
             'extension' => strtolower(pathinfo($absolute, PATHINFO_EXTENSION)),
+            'language' => $this->language($absolute),
+            'eol' => $eol,
+            'editable' => !$binary && !$root->readOnly && is_writable($absolute),
+            'truncated' => false,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function write(string $rootId, string $path, string $content, string $baseHash, string $eol = 'LF'): array
+    {
+        $root = $this->root($rootId);
+        $this->assertWritable($root);
+        if (!in_array($eol, ['LF', 'CRLF'], true)) {
+            throw new HttpException(400, 'VALIDATION', 'Fin de ligne invalide.');
+        }
+        if (strlen($content) > $this->roots->maxEditBytes) {
+            throw new HttpException(413, 'TOO_LARGE', 'Contenu trop volumineux.');
+        }
+        $absolute = $this->resolver->resolve($root, $path);
+        if (!is_file($absolute)) {
+            throw new HttpException(404, 'NOT_FOUND', 'Fichier introuvable.');
+        }
+        $stat = @lstat($absolute);
+        if ($stat === false || ($stat['mode'] & 0170000) !== 0100000) {
+            throw new HttpException(403, 'FORBIDDEN', 'Fichier invalide.');
+        }
+        if (str_contains($content, "\0") || !mb_check_encoding($content, 'UTF-8')) {
+            throw new HttpException(400, 'VALIDATION', 'Le contenu doit être un texte UTF-8 sans octet nul.');
+        }
+        try {
+            $current = AtomicFile::read($absolute, $this->roots->maxEditBytes);
+        } catch (\RuntimeException) {
+            throw new HttpException(500, 'INTERNAL', 'Lecture du fichier impossible.');
+        }
+        if (!hash_equals(hash('sha256', $current), $baseHash)) {
+            throw new HttpException(409, 'CONFLICT', 'Le fichier a été modifié entre-temps. Rechargez-le avant d’enregistrer.');
+        }
+        $normalized = str_replace(["\r\n", "\r"], "\n", $content);
+        if ($eol === 'CRLF') {
+            $normalized = str_replace("\n", "\r\n", $normalized);
+        }
+        if (strlen($normalized) > $this->roots->maxEditBytes) {
+            throw new HttpException(413, 'TOO_LARGE', 'Contenu trop volumineux.');
+        }
+        $mode = ($stat['mode'] & 0777) ?: 0644;
+        try {
+            AtomicFile::write($absolute, $normalized, $mode);
+        } catch (\RuntimeException) {
+            throw new HttpException(500, 'INTERNAL', 'Enregistrement impossible.');
+        }
+        clearstatcache(true, $absolute);
+        $after = @lstat($absolute);
+        return [
+            'path' => $this->resolver->relative($root, $absolute),
+            'hash' => hash('sha256', $normalized),
+            'size' => $after === false ? strlen($normalized) : (int) $after['size'],
+            'mtime' => gmdate('c', $after === false ? time() : $after['mtime']),
+            'eol' => $eol,
         ];
     }
 
@@ -179,6 +245,255 @@ final class FileManagerService
         ];
     }
 
+
+
+    /**
+     * @param list<string> $paths
+     * @return array<string, mixed>
+     */
+    public function zip(string $rootId, array $paths, string $name, string $destination = ''): array
+    {
+        $root = $this->root($rootId);
+        $this->assertWritable($root);
+        PathResolver::assertName($name);
+        if (!str_ends_with(strtolower($name), '.zip')) {
+            $name .= '.zip';
+        }
+        $destinationPath = $this->resolver->resolve($root, $destination);
+        if (!is_dir($destinationPath)) {
+            throw new HttpException(404, 'NOT_FOUND', 'Dossier de destination introuvable.');
+        }
+        $target = $destinationPath . DIRECTORY_SEPARATOR . $name;
+        $this->assertTarget($root, $target);
+        $temporary = $destinationPath . DIRECTORY_SEPARATOR . '.wm-zip-' . bin2hex(random_bytes(8));
+        $zip = new \ZipArchive();
+        if ($zip->open($temporary, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            throw new HttpException(500, 'INTERNAL', 'Création de l’archive impossible.');
+        }
+        $entries = 0;
+        $bytes = 0;
+        try {
+            foreach ($paths as $path) {
+                if ($path === '') {
+                    throw new HttpException(400, 'VALIDATION', 'Chemin d’archive invalide.');
+                }
+                $source = $this->resolver->resolve($root, $path);
+                if ($source === $root->path) {
+                    throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être archivée.');
+                }
+                $this->addToZip($zip, $source, basename($source), $entries, $bytes, 0);
+            }
+            if ($entries === 0) {
+                throw new HttpException(400, 'VALIDATION', 'Aucun élément à archiver.');
+            }
+            if (!$zip->close()) {
+                throw new HttpException(500, 'INTERNAL', 'Finalisation de l’archive impossible.');
+            }
+        } catch (\Throwable $error) {
+            @$zip->close();
+            @unlink($temporary);
+            throw $error;
+        }
+        @chmod($temporary, 0644);
+        if (!@rename($temporary, $target)) {
+            @unlink($temporary);
+            throw new HttpException(500, 'INTERNAL', 'Publication de l’archive impossible.');
+        }
+        return $this->entry($root, $target);
+    }
+
+    /** @return array<string, mixed> */
+    public function unzip(string $rootId, string $path, string $destination = '', string $mode = 'subfolder'): array
+    {
+        $root = $this->root($rootId);
+        $this->assertWritable($root);
+        if (!in_array($mode, ['subfolder', 'here'], true)) {
+            throw new HttpException(400, 'VALIDATION', 'Mode d’extraction invalide.');
+        }
+        $archivePath = $this->resolver->resolve($root, $path);
+        if (!is_file($archivePath)) {
+            throw new HttpException(404, 'NOT_FOUND', 'Archive introuvable.');
+        }
+        $parent = $destination === ''
+            ? dirname($archivePath)
+            : $this->resolver->resolve($root, $destination);
+        if (!is_dir($parent)) {
+            throw new HttpException(404, 'NOT_FOUND', 'Dossier de destination introuvable.');
+        }
+        $base = $parent;
+        $createdBase = false;
+        if ($mode === 'subfolder') {
+            $stem = pathinfo($archivePath, PATHINFO_FILENAME);
+            $base = $parent . DIRECTORY_SEPARATOR . $stem;
+            $this->assertTarget($root, $base);
+            if (!@mkdir($base, 0755)) {
+                throw new HttpException(500, 'INTERNAL', 'Création du dossier d’extraction impossible.');
+            }
+            $createdBase = true;
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($archivePath) !== true) {
+            if ($createdBase) @rmdir($base);
+            throw new HttpException(400, 'VALIDATION', 'Archive ZIP invalide.');
+        }
+        try {
+            $count = $zip->numFiles;
+            if ($count > 10000) {
+                throw new HttpException(413, 'TOO_LARGE', 'Archive trop volumineuse (nombre d’entrées).');
+            }
+            $total = 0;
+            $targets = [];
+            for ($i = 0; $i < $count; $i++) {
+                $stat = $zip->statIndex($i);
+                if ($stat === false) {
+                    throw new HttpException(400, 'VALIDATION', 'Entrée ZIP illisible.');
+                }
+                $name = $this->safeZipName((string) $stat['name']);
+                if ($name === '') {
+                    continue;
+                }
+                $total += (int) $stat['size'];
+                if ($total > 2 * 1024 * 1024 * 1024) {
+                    throw new HttpException(413, 'TOO_LARGE', 'Archive décompressée trop volumineuse.');
+                }
+                $opsys = 0;
+                $attributes = 0;
+                if ($zip->getExternalAttributesIndex($i, $opsys, $attributes) && $opsys === 3
+                    && (($attributes >> 16) & 0170000) === 0120000) {
+                    throw new HttpException(400, 'VALIDATION', 'Les liens symboliques ne sont pas extraits.');
+                }
+                $target = $base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
+                $this->resolver->assertInside($root, $target);
+                if (file_exists($target) || is_link($target)) {
+                    throw new HttpException(409, 'CONFLICT', 'Un élément de l’archive existe déjà : ' . $name);
+                }
+                $targets[] = ['name' => $name, 'zip_name' => (string) $stat['name'], 'target' => $target, 'dir' => str_ends_with((string) $stat['name'], '/')];
+            }
+            foreach ($targets as $item) {
+                if ($item['dir']) {
+                    $this->makeZipDirectory($item['target'], $root);
+                    continue;
+                }
+                $this->extractZipEntry($zip, $item['zip_name'], $item['target'], $root);
+            }
+            $zip->close();
+        } catch (\Throwable $error) {
+            @$zip->close();
+            if ($createdBase) {
+                $this->removePath($base, 0);
+            }
+            throw $error;
+        }
+        return [
+            'path' => $this->resolver->relative($root, $base),
+            'entries' => count($targets),
+            'mode' => $mode,
+        ];
+    }
+
+    private function addToZip(\ZipArchive $zip, string $source, string $archiveName, int &$entries, int &$bytes, int $depth): void
+    {
+        if ($depth > 64) {
+            throw new HttpException(500, 'INTERNAL', 'Arborescence trop profonde.');
+        }
+        if (is_link($source)) {
+            return;
+        }
+        if (is_file($source)) {
+            $size = (int) (filesize($source) ?: 0);
+            if ($entries >= 10000 || $bytes + $size > 2 * 1024 * 1024 * 1024) {
+                throw new HttpException(413, 'TOO_LARGE', 'Archive trop volumineuse.');
+            }
+            if (!@$zip->addFile($source, $archiveName)) {
+                throw new HttpException(500, 'INTERNAL', 'Ajout à l’archive impossible.');
+            }
+            ++$entries;
+            $bytes += $size;
+            return;
+        }
+        if (!is_dir($source)) {
+            return;
+        }
+        $zip->addEmptyDir($archiveName);
+        ++$entries;
+        $names = @scandir($source);
+        if ($names === false) {
+            throw new HttpException(500, 'INTERNAL', 'Dossier illisible.');
+        }
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..' || $this->excluded($name)) {
+                continue;
+            }
+            $this->addToZip($zip, $source . DIRECTORY_SEPARATOR . $name, $archiveName . '/' . $name, $entries, $bytes, $depth + 1);
+        }
+    }
+
+    private function safeZipName(string $name): string
+    {
+        $name = str_replace('\\', '/', $name);
+        if ($name === '' || str_contains($name, "\0") || str_starts_with($name, '/')
+            || preg_match('/\A[A-Za-z]:/', $name) === 1) {
+            throw new HttpException(400, 'VALIDATION', 'Chemin d’archive interdit.');
+        }
+        $clean = [];
+        foreach (explode('/', $name) as $part) {
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                throw new HttpException(400, 'VALIDATION', 'Chemin d’archive interdit.');
+            }
+            $clean[] = $part;
+        }
+        return implode('/', $clean);
+    }
+
+    private function makeZipDirectory(string $target, Root $root): void
+    {
+        $this->resolver->assertInside($root, $target);
+        if (!@mkdir($target, 0755, true) && !is_dir($target)) {
+            throw new HttpException(500, 'INTERNAL', 'Création du dossier d’extraction impossible.');
+        }
+        @chmod($target, 0755);
+    }
+
+    private function extractZipEntry(\ZipArchive $zip, string $name, string $target, Root $root): void
+    {
+        $this->resolver->assertInside($root, $target);
+        $directory = dirname($target);
+        if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new HttpException(500, 'INTERNAL', 'Création du dossier d’extraction impossible.');
+        }
+        $stream = $zip->getStream($name);
+        if ($stream === false) {
+            throw new HttpException(500, 'INTERNAL', 'Lecture de l’entrée ZIP impossible.');
+        }
+        $temporary = $target . '.tmp.' . bin2hex(random_bytes(8));
+        $out = @fopen($temporary, 'xb');
+        if ($out === false) {
+            fclose($stream);
+            throw new HttpException(500, 'INTERNAL', 'Écriture de l’entrée ZIP impossible.');
+        }
+        try {
+            while (!feof($stream)) {
+                $chunk = fread($stream, 1048576);
+                if ($chunk === false || ($chunk !== '' && fwrite($out, $chunk) === false)) {
+                    throw new HttpException(500, 'INTERNAL', 'Écriture de l’entrée ZIP impossible.');
+                }
+            }
+            fflush($out);
+            if (function_exists('fsync')) @fsync($out);
+        } finally {
+            fclose($out);
+            fclose($stream);
+        }
+        @chmod($temporary, 0644);
+        if (is_link($target) || !@rename($temporary, $target)) {
+            @unlink($temporary);
+            throw new HttpException(500, 'INTERNAL', 'Publication de l’entrée ZIP impossible.');
+        }
+        @chmod($target, 0644);
+    }
 
     /** @return array<string, mixed> */
     public function create(string $rootId, string $path, string $name, string $type): array
@@ -549,6 +864,31 @@ final class FileManagerService
             }
             $this->applyMode($path . DIRECTORY_SEPARATOR . $name, $mode, true, $depth + 1);
         }
+    }
+
+    private function language(string $absolute): string
+    {
+        $name = strtolower(basename($absolute));
+        if ($name === '.htaccess') {
+            return 'Apache';
+        }
+        $extension = strtolower(pathinfo($absolute, PATHINFO_EXTENSION));
+        return match ($extension) {
+            'php', 'phtml', 'php3', 'php4', 'php5' => 'PHP',
+            'css' => 'CSS',
+            'scss', 'sass' => 'SCSS',
+            'js', 'mjs', 'cjs' => 'JavaScript',
+            'json' => 'JSON',
+            'html', 'htm' => 'HTML',
+            'md', 'markdown' => 'Markdown',
+            'sql' => 'SQL',
+            'xml', 'svg' => 'XML',
+            'yml', 'yaml' => 'YAML',
+            'ini', 'conf', 'cnf' => 'Configuration',
+            'sh', 'bash' => 'Shell',
+            'twig' => 'Twig',
+            default => 'Texte',
+        };
     }
 
     private function assertWritable(Root $root): void

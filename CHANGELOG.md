@@ -4,6 +4,25 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.4.0] — 2026-12-13
+
+### Ajouté
+
+- Éditeur CodeMirror multi-onglets dans une fenêtre flottante non bloquante,
+  déplaçable, redimensionnable, agrandissable et fermable ; double-clic d’un
+  fichier texte ouvre l’éditeur, un binaire/image ouvre l’aperçu ; les fichiers
+  texte s’ajoutent en onglets sans fermer l’explorateur.
+- Ouverture depuis l’aperçu ou une sélection multiple, sauvegarde atomique avec
+  contrôle de conflit, LF/CRLF, langage, recherche et retour à la ligne.
+- Création et extraction de ZIP avec deux choix (**ici** ou **dans un dossier du même nom**), protection zip-slip, refus des liens symboliques, limites de
+  taille et de nombre d’entrées.
+- API `files.write`, `files.zip`, `files.unzip` et lecture dédiée à l’édition.
+
+### Corrigé
+
+- L’écriture d’un fichier ne modifie plus les permissions du dossier parent.
+- La confirmation de fermeture de l’éditeur passe au-dessus de la fenêtre.
+
 ## [0.3.0] — 2026-12-13
 
 ### Ajouté
@@ -19,7 +38,7 @@ projet utilise un versionnement sémantique.
 - Glisser-déposer interne et externe, favoris personnels ; blocage total
   d’un déplacement vers un dossier sélectionné ou son contenu.
 - Indicateur visuel de cible pendant le survol (arborescence, dossiers,
-  fil d’Ariane, zone centrale).
+  fil d’Ariane, zone centrale), masqué pour les dépôts sans effet.
 - Arborescence redimensionnable par glisser, largeur mémorisée, accessible au
   clavier et réinitialisable par double-clic.
 - Fichiers cachés affichés par défaut ; grille compacte ; navigateur plein

@@ -15,7 +15,12 @@ final class AtomicFile
             throw new RuntimeException('Chemin de fichier invalide.');
         }
         $directory = dirname($path);
-        Paths::directory($directory);
+        if (is_link($directory)) {
+            throw new RuntimeException('Le répertoire cible est un lien symbolique.');
+        }
+        if (!is_dir($directory)) {
+            Paths::directory($directory);
+        }
 
         $temporary = $path . '.tmp.' . bin2hex(random_bytes(8));
         $handle = @fopen($temporary, 'xb');

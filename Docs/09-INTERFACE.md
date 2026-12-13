@@ -58,7 +58,7 @@
 | `/login` | Connexion | Public |
 | `/login/2fa` | Code de double authentification | Session intermédiaire |
 | `/files` | Gestionnaire de fichiers | Authentifié |
-| `/files/edit` | Modale d'édition (au-dessus de `/files`) | Authentifié |
+| `/files/edit` | Fenêtre d'édition (au-dessus de `/files`) | Authentifié |
 | `/backups` | Tableau de bord des groupes | Authentifié |
 | `/backups/jobs` | Historique des tâches | Authentifié |
 | `/backups/archives` | Archives locales et S3 | Authentifié |
@@ -161,13 +161,15 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 | Conflit | Liste des collisions, choix Remplacer / Ignorer / Renommer / Appliquer à tous. |
 | Permissions | Octal, symbolique, presets, avertissements. |
 | Compresser | Nom du ZIP, destination, nombre d'entrées, taille estimée. |
-| Extraire | Destination, mode, avertissement zip slip. |
+| Extraire ici / dans un dossier du même nom | Deux actions distinctes ; avertissement zip slip. |
 | Progression | Barre, fichier courant, vitesse, annuler si possible. |
 
 ### 5.6 Éditeur multi-onglets
 
-- Modale plein écran, fond assombri, **100vw × 100vh**, bord à bord,
-  indépendante du conteneur `.app-main` et de sa largeur maximale.
+- Fenêtre flottante non bloquante, déplaçable et redimensionnable ; taille par
+  défaut 1100 × 760 px, bouton agrandir/restaurer, indépendante du conteneur
+  `.app-main`. L’explorateur reste utilisable derrière ; les fichiers texte
+  s’ajoutent en onglets.
 - En-tête : icône, chemin relatif, bouton fermer.
 - Barre d'outils : enregistrer, tout enregistrer, annuler, rétablir,
   rechercher, remplacer, aller à la ligne, indentation, paramètres.
@@ -310,7 +312,7 @@ Toasts : succès d'une opération courte, 3 secondes, empilables, avec action
 | `FileTree` / `FileTreeNode` | Arborescence paresseuse, DnD. |
 | `FileGrid` / `FileList` | Présentation, sélection, DnD. |
 | `FileContextMenu` | Menu contextuel accessible. |
-| `FileEditorModal` | Modale multi-onglets CodeMirror. |
+| `FileEditorWindow` | Fenêtre multi-onglets CodeMirror déplaçable/redimensionnable. |
 | `CodeEditor` | Enveloppe CodeMirror, langage, statut. |
 | `UploadQueue` | Progression des uploads. |
 | `JobCard` | Progression et journal d'une tâche. |

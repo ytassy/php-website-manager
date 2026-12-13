@@ -8,9 +8,9 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
 > **Statut : développement.** Les lots 1 (socle, authentification, coquille),
-> 2 (explorateur) et 3 (opérations fichiers) sont livrés. L’éditeur de code,
-> les archives ZIP, les sauvegardes et la restauration arrivent par lots
-> successifs ; voir la feuille de route.
+> 2 (explorateur), 3 (opérations fichiers) et 4 (éditeur de code, ZIP) sont
+> livrés. Les sauvegardes et la restauration arrivent par lots successifs ;
+> voir la feuille de route.
 
 ## Fonctionnalités prévues
 
@@ -20,7 +20,8 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   déplacement, suppression, permissions, ZIP/dézip, téléchargement.
   Navigation, aperçu, téléchargement, création, renommage, copie/collage,
   suppression, permissions, upload progressif, glisser-déposer et favoris sont
-  disponibles ; l’éditeur de code arrive au lot 4.
+  disponibles ; l’éditeur CodeMirror flottant et les archives ZIP sont
+  également disponibles.
 - **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.

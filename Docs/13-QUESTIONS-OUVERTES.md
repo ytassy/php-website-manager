@@ -284,9 +284,10 @@ v1. Les sauvegardes du site couvrent la récupération.
 **Question** : les onglets doivent-ils être restaurés après un rechargement de
 page ? Faut-il un thème sombre ? Une minimap ?
 
-**Décision** : éditeur CodeMirror multi-onglets au lot 4 ; modale plein écran
-100vw × 100vh, bord à bord, indépendante du conteneur ; onglets conservés
-pendant la session ; thème clair v1.
+**Décision** : éditeur CodeMirror multi-onglets au lot 4 dans une **fenêtre
+flottante non bloquante**, déplaçable, redimensionnable et agrandissable ;
+100vw × 100vh uniquement en mode agrandi ; onglets conservés pendant la
+session ; thème clair v1.
 
 **Impact** : tranché (lot 4).
 

@@ -93,6 +93,7 @@ return [
         'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
         'list_page_size' => 1000,
         'max_preview_bytes' => 1048576,
+        'max_edit_bytes' => 2097152,
     ],
     'backups' => ['groups' => []],
     's3' => ['disks' => []],

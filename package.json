@@ -1,7 +1,7 @@
 {
   "name": "php-website-manager",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Interface de PHP Website Manager",
   "license": "MIT",
@@ -12,8 +12,21 @@
     "icons": "node scripts/build-icons.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-php": "^6.0.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "bootstrap": "5.3.9",
     "bootstrap-icons": "1.13.2",
+    "codemirror": "^6.0.2",
     "pinia": "4.1.0",
     "vue": "3.5.47",
     "vue-router": "5.7.1"

@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.3.0 |
-| Lots terminés | 0 (conception), 1 (socle, auth, UI), 2 (explorateur), 3 (opérations fichiers) |
-| Lot en cours | Aucun ; prochaine étape : lot 4 |
-| Prochain jalon | Lot 4 — éditeur CodeMirror et archives ZIP |
+| Version | 0.4.0 |
+| Lots terminés | 0 (conception), 1 (socle, auth, UI), 2 (explorateur), 3 (opérations), 4 (éditeur et ZIP) |
+| Lot en cours | Aucun ; prochaine étape : lot 5 |
+| Prochain jalon | Lot 5 — moteur de sauvegarde |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -22,8 +22,8 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 1 — Socle, auth, UI | Terminé | Socle PHP, config `base_path`, Docker, sessions, CSRF, 2FA, Vue, comptes, tests. |
 | 2 — Explorateur lecture | Terminé | API fichiers, arborescence, liste, aperçu, téléchargement, fixture de démonstration. |
 | 3 — Opérations fichiers | Terminé | Création, renommage, copie/coupe/collage, suppression, permissions, upload progressif, favoris, DnD. |
-| 4 — Éditeur et ZIP | À faire | Prochain lot ; dépend du lot 3. |
-| 5 — Moteur sauvegarde | À faire | Décisions principales tranchées ; dépend du lot 4. |
+| 4 — Éditeur et ZIP | Terminé | Éditeur CodeMirror multi-onglets en fenêtre flottante, écriture atomique, ZIP/dézip sécurisés. |
+| 5 — Moteur sauvegarde | À faire | Prochain lot ; dépend du lot 4. |
 | 6 — S3 et notifications | À faire | Dépend du lot 5. |
 | 7 — Sources distantes | À faire | Reste Q14, Q15. |
 | 8 — Restauration | À faire | Reste Q7, Q8. |
@@ -57,7 +57,7 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Suppression définitive avec confirmation, sans corbeille. | Q22 |
 | 2026-12-13 | Presse-papiers interne copier/couper/coller. | Q3 lot 3 |
 | 2026-12-13 | Fichiers cachés affichés par défaut ; 1 000 par page avec « Tout afficher ». | Q20 |
-| 2026-12-13 | Éditeur CodeMirror plein écran au lot 4. | Q24 |
+| 2026-12-13 | Éditeur CodeMirror en fenêtre flottante non bloquante, déplaçable et redimensionnable. | Q24 |
 
 Les autres ADR sont au statut « proposé » jusqu'à validation explicite.
 
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations).
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP).
 
 Commandes vérifiées :
 
@@ -151,15 +151,31 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - Tests E2E : sélection, double-clic, création, renommage, chmod, upload,
   copie/collage, favori et suppression.
 
-## 9. Prochaines actions
+## 9. Lot 4 livré
 
-1. Démarrer le lot 4 : éditeur CodeMirror multi-onglets plein écran, puis ZIP.
+- Éditeur CodeMirror multi-onglets dans une **fenêtre flottante non
+  bloquante**, déplaçable, redimensionnable, agrandissable et fermable ;
+  double-clic d’un fichier texte = éditeur, binaire/image = aperçu.
+- Ouverture depuis l’aperçu ou depuis une sélection multiple ; sauvegarde
+  atomique avec `base_hash`, détection de conflit, fins de ligne LF/CRLF,
+  langage détecté, recherche et retour à la ligne.
+- ZIP : compression des éléments sélectionnés, extraction **ici** ou **dans un sous-dossier**,
+  protection zip-slip, refus des liens symboliques, limites d’entrées et de
+  taille.
+- Correction : l’écriture d’un fichier ne modifie plus les permissions du
+  dossier parent.
+- Tests E2E : ouverture, édition, sauvegarde, déplacement/redimensionnement de
+  la fenêtre, compression et extraction.
+
+## 10. Prochaines actions
+
+1. Démarrer le lot 5 : moteur de sauvegarde.
 2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
 3. Conserver Q7, Q8, Q14, Q15, Q36 pour les lots concernés.
 4. Ajouter les tests d’intégration Docker à la CI si les services externes
    deviennent nécessaires.
 
-## 10. Règles de suivi
+## 11. Règles de suivi
 
 - Un lot n'est `Terminé` que lorsque ses critères d'acceptation et la
   Definition of Done sont satisfaits.

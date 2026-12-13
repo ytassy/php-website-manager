@@ -4,7 +4,7 @@ const imageExtensions = new Set(['apng', 'avif', 'bmp', 'gif', 'ico', 'jfif', 'j
 const textExtensions = new Set([
   'php', 'phtml', 'inc', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'ts',
   'json', 'html', 'htm', 'xml', 'md', 'markdown', 'txt', 'yml', 'yaml', 'sql',
-  'ini', 'conf', 'env',
+  'ini', 'conf', 'env', 'sh', 'bash', 'twig', 'tpl', 'log',
 ]);
 
 export function extension(entry) {

@@ -193,7 +193,7 @@ un chemin. `path` est relatif à la racine, avec `/`.
 | `files.roots` | `{}` | `roots: [{id,label,read_only}]` |
 | `files.tree` | `{root,path,show_hidden}` | `{entries: [{name,path,has_children}]}` |
 | `files.list` | `{root,path,page,size,sort,direction,show_hidden,all}` | `{entries, page, page_size, total, has_more, breadcrumbs}` |
-| `files.read` | `{root,path}` | `{content, hash, size, mtime, binary, extension, name, path, root}` (les champs d’édition arrivent au lot 4). |
+| `files.read` | `{root,path,for_edit}` | `{content, hash, size, mtime, binary, extension, name, path, root, language, eol, editable, truncated}`. |
 | `files.favorites` | `{}` | `{favorites: […]}` personnels. |
 
 Entrée de listage :
@@ -221,14 +221,14 @@ renvoie tout le dossier ; sinon `size` vaut 1 000 par défaut.
 | Action | Corps | Notes |
 | --- | --- | --- |
 | `files.create` | `{root,path,name,type}` | `type`: `file` ou `dir` ; conflit `409`. |
-| `files.write` | `{root,path,content,base_hash,eol}` | `409 CONFLICT` si hash différent. |
+| `files.write` | `{root,path,content,base_hash,eol}` | `409 CONFLICT` si hash différent ; écriture atomique, taille limitée par `max_edit_bytes`. |
 | `files.rename` | `{root,path,new_name}` | Collision `409`. |
 | `files.move` | `{root,paths,destination}` | Résultat par élément. |
 | `files.copy` | `{root,paths,destination}` | Résultat par élément. |
 | `files.delete` | `{root,paths}` | Résultat par élément. |
 | `files.chmod` | `{root,path,mode,recursive}` | `mode` octal en chaîne. |
-| `files.zip` | `{root,paths,name,destination}` | Crée un ZIP non chiffré. |
-| `files.unzip` | `{root,path,destination,mode}` | `mode`: `subfolder` ou `here`. |
+| `files.zip` | `{root,paths,name,destination}` | Crée un ZIP non chiffré, sans liens symboliques ; limites 10 000 entrées / 2 Go. |
+| `files.unzip` | `{root,path,destination,mode}` | `mode`: `subfolder` ou `here` ; protection zip-slip, refus des liens symboliques et des collisions. |
 | `files.upload` | multipart | `root`, `path`, `overwrite`, `file` ; tous types, aucune limite applicative. Une requête par fichier pour la progression. |
 | `files.favorite.add` | `{kind,root,path,label}` | `kind`: `dir` ou `file` (les favoris de racine sont prévus). |
 | `files.favorite.remove` | `{root,path}` | Idempotent. |

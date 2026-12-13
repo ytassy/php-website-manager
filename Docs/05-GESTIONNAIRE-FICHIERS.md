@@ -10,7 +10,7 @@ KodExplorer — dans le navigateur :
 - sélection multiple, menu contextuel, glisser-déposer ;
 - opérations immédiates (renommer, supprimer, compresser, extraire,
   permissions, télécharger) ;
-- édition de code dans une **modale plein écran à onglets**, y compris les
+- édition de code dans une **fenêtre flottante à onglets**, déplaçable et redimensionnable, y compris les
   fichiers `.htaccess`.
 
 L'interface reste en français, sans surcharge de fonctions inutiles.
@@ -31,7 +31,7 @@ L'interface reste en français, sans surcharge de fonctions inutiles.
 | Téléverser fichiers et dossiers | Oui | Glisser-déposer OS, sélecteur, progression. |
 | Télécharger fichier / dossier | Oui | Dossier = ZIP temporaire. |
 | Compresser en ZIP | Oui | Sélection multiple. |
-| Extraire un ZIP | Oui | Sous-dossier, protection zip slip. |
+| Extraire un ZIP | Oui | Ici ou dans un sous-dossier, protection zip slip. |
 | Permissions (chmod) | Oui | Presets + octal, avertissements. |
 | Éditer du code (PHP, CSS, SCSS, JS, TXT, `.htaccess`, etc.) | Oui | CodeMirror 6, modale à onglets. |
 | Aperçu image | Oui | Lightbox, sans exécution de HTML. |
@@ -174,7 +174,8 @@ sur les grandes paginations, avec un cache de la page courante.
 | Coller | Presse-papiers non vide, dossier courant modifiable | Copie ou déplace. |
 | Supprimer | Sélection, racine modifiable | Confirmation ; confirmation renforcée pour dossier non vide. |
 | Compresser en ZIP | Sélection | Crée une archive dans le dossier courant. |
-| Extraire | 1 fichier `.zip` | Extrait dans un sous-dossier. |
+| Extraire ici | 1 fichier `.zip` | Extrait dans le dossier courant. |
+| Extraire dans un dossier du même nom | 1 fichier `.zip` | Extrait dans un sous-dossier du nom de l’archive. |
 | Permissions | 1 élément, racine modifiable | Modale chmod. |
 | Ajouter aux favoris / Retirer | 1 élément | Met à jour les favoris. |
 | Nouveau dossier | Dossier courant modifiable | Modale de création. |
@@ -206,7 +207,8 @@ sur les grandes paginations, avec un cache de la page courante.
   sans déplacement partiel.
 - Pendant le survol, la cible valide est signalée par un liseré/fond bleu :
   nœuds de l'arborescence, dossiers de la grille, fil d'Ariane et zone centrale
-  vide.
+  vide. Aucun indicateur n’est affiché pour un dépôt sans effet : dossier
+  courant, élément sur lui-même, ou sous-dossier d’un élément sélectionné.
 - Dépôt sur le dossier courant : sans effet (pas de déplacement inutile).
 - Déplacement entre racines : `rename` si même système de fichiers, sinon
   copie récursive contrôlée puis suppression après succès complet. En cas
@@ -317,8 +319,9 @@ sur les grandes paginations, avec un cache de la page courante.
 - **Compresser** : sélection → `archive.zip` dans le dossier courant ; nom
   modifiable ; collision confirmée. Compression avec `ZipArchive`, sans
   chiffrement (le chiffrement est réservé aux archives de sauvegarde).
-- **Extraire** : fichier `.zip` → sous-dossier du même nom (sans `.zip`), ou
-  dossier courant si l'utilisateur choisit « Extraire ici ».
+- **Extraire ici** : fichier `.zip` → dossier courant.
+- **Extraire dans un dossier du même nom** : fichier `.zip` → sous-dossier du
+  même nom (sans `.zip`).
 - Validation de chaque entrée (chemin, type, taille, ratio) avant création ;
   extraction vers un temporaire puis déplacement.
 - Un ZIP contenant un lien symbolique est refusé pour les entrées concernées,
@@ -331,7 +334,7 @@ sur les grandes paginations, avec un cache de la page courante.
 
 ### 11.1 Présentation
 
-L'éditeur s'ouvre dans une **modale plein écran**, au-dessus de l'explorateur,
+L'éditeur s'ouvre dans une **fenêtre flottante non bloquante**, au-dessus de l'explorateur ; on peut continuer à naviguer et ouvrir d'autres fichiers en onglets,
 comme dans KodExplorer :
 
 ```text
@@ -349,9 +352,14 @@ comme dans KodExplorer :
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Modale `fullScreen` **100vw × 100vh**, bord à bord, indépendante du
-  conteneur `.app-main` et de sa largeur maximale ; en-tête avec le chemin
-  relatif.
+- Fenêtre flottante 1100 × 760 px par défaut, **déplaçable par sa barre de
+  titre** et redimensionnable par la poignée inférieure droite ; bouton
+  agrandir/restaurer (100vw × 100vh) et fermeture. Indépendante du conteneur
+  `.app-main`. Double-clic sur la barre de titre pour agrandir/restaurer.
+- Le fond de la fenêtre n’assombrit pas l’application et ne bloque pas les
+  clics : l’explorateur reste utilisable. Un fichier texte ouvert en double-clic
+  s’ajoute aux onglets de l’éditeur au lieu de rouvrir un aperçu.
+- En-tête avec le chemin relatif, onglets, barre d’outils, pied de statut.
 - Onglets des fichiers ouverts, dans l'ordre d'ouverture ; chaque onglet
   affiche le nom, une étoile ou un point si modifié, et une croix de fermeture.
 - Le dernier onglet fermé ferme la modale.

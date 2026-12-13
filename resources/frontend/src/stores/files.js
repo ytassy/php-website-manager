@@ -80,8 +80,17 @@ export const useFilesStore = defineStore('files', {
       this.tree[key] = Array.isArray(data.entries) ? data.entries : [];
       return this.tree[key];
     },
-    async read(rootId, path) {
-      return await api('files.read', { root: rootId, path }, { silent: true });
+    async read(rootId, path, forEdit = false) {
+      return await api('files.read', { root: rootId, path, for_edit: forEdit }, { silent: true });
+    },
+    async save(rootId, path, content, baseHash, eol) {
+      return await api('files.write', { root: rootId, path, content, base_hash: baseHash, eol }, { silent: true });
+    },
+    async zip(rootId, paths, name, destination = '') {
+      return await api('files.zip', { root: rootId, paths, name, destination }, { silent: true });
+    },
+    async unzip(rootId, path, destination = '', mode = 'subfolder') {
+      return await api('files.unzip', { root: rootId, path, destination, mode }, { silent: true });
     },
     async loadFavorites() {
       const data = await api('files.favorites', {}, { silent: true });
