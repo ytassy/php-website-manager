@@ -16,6 +16,7 @@ import DashboardPage from './pages/DashboardPage.vue';
 import FilesPage from './pages/FilesPage.vue';
 import BackupsPage from './pages/BackupsPage.vue';
 import RestorePage from './pages/RestorePage.vue';
+import SystemPage from './pages/SystemPage.vue';
 import AccountPage from './pages/AccountPage.vue';
 import UsersPage from './pages/UsersPage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
@@ -61,6 +62,12 @@ const routes = [
     path: '/account',
     name: 'account',
     component: AccountPage,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/system',
+    name: 'system',
+    component: SystemPage,
     meta: { requiresAuth: true },
   },
   {

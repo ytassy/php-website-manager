@@ -78,3 +78,23 @@
   font-weight: 800;
   line-height: 1;
 }
+
+.dashboard-security {
+  border-left: 4px solid var(--bs-warning);
+}
+
+.dashboard-security__list {
+  display: grid;
+  gap: 0.65rem;
+  padding-left: 1.25rem;
+  color: var(--wm-primary-deep);
+
+  strong {
+    display: block;
+    margin-bottom: 0.1rem;
+  }
+
+  code {
+    white-space: nowrap;
+  }
+}

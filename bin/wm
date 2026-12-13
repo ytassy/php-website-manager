@@ -33,7 +33,8 @@ function usage(): void
     echo "  restore:files                Restaure des fichiers d'une archive\n";
     echo "  restore:db                   Restaure une base d'une archive\n";
     echo "  restore:resume               Reprend une session\n";
-    echo "  restore:list                 Liste les sessions\n\n";
+    echo "  restore:list                 Liste les sessions\n";
+    echo "  logs:prune                   Purge les journaux de plus de N jours\n\n";
     echo "Options user:create : --id= --email= --name= [--two-factor] [--password-stdin]\n";
     echo "Options user:password : --id= [--password-stdin] [--temporary]\n";
 }
@@ -139,6 +140,14 @@ if ($command === 'config:check') {
 
 $config = config();
 Paths::ensure($config->dataDir(), $config->archiveDir());
+
+if ($command === 'logs:prune') {
+    $days = (int) ($options['days'] ?? 90);
+    if ($days < 1) fail('--days doit être supérieur à 0.');
+    $deleted = \WebsiteManager\Support\SystemLogs::prune($config->dataDir(), $days);
+    echo $deleted . " fichier(s) de journal supprimé(s).\n";
+    exit(0);
+}
 
 if (in_array($command, ['restore:files', 'restore:db', 'restore:resume', 'restore:list'], true)) {
     $service = new \WebsiteManager\Backup\RestoreService($config, new \WebsiteManager\Backup\BackupConfiguration($config));

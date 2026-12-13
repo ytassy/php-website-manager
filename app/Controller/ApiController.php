@@ -20,6 +20,7 @@ use WebsiteManager\Http\HttpException;
 use WebsiteManager\Http\Request;
 use WebsiteManager\Http\Response;
 use WebsiteManager\Support\PasswordGenerator;
+use WebsiteManager\Support\SystemLogs;
 
 /** Contrôleur JSON unique de l'API. */
 final class ApiController
@@ -151,6 +152,12 @@ final class ApiController
                 $this->requiredString($body, 'password', 1024),
             ),
             'settings.info' => $this->settingsInfo(),
+            'system.logs' => ['logs' => SystemLogs::tail(
+                $this->context->config->dataDir(),
+                $this->optionalString($body, 'type', 'app', 8),
+                $this->optionalInt($body, 'limit') ?? 100,
+            )],
+            'system.logs.prune' => $this->pruneLogs($this->optionalInt($body, 'days') ?? 90),
             'settings.users' => $this->usersList(),
             'settings.user.create' => $this->userCreate($body),
             'settings.user.update' => $this->userUpdate($body),
@@ -166,19 +173,16 @@ final class ApiController
                 $this->optionalString($body, 'prefix', '', 512),
             ),
             'backups.notifications.test' => $this->testNotification($this->requiredString($body, 'channel', 12)),
-            'backups.start' => $this->backupsRunner()->start($this->requiredString($body, 'group', 40), 'ui'),
+            'backups.start' => $this->startBackup($body),
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
             'backups.archives' => ['archives' => $this->backupsRunner()->archives()],
             'restore.inspect' => $this->restore()->inspect($this->requiredString($body, 'archive', 255)),
-            'restore.start' => $this->restore()->start(
-                $body,
-                $this->context->auth->requireAccount()->id,
-            ),
+            'restore.start' => $this->startRestore($body),
             'restore.step' => $this->restore()->step($this->requiredString($body, 'id', 36)),
             'restore.get' => $this->restore()->get($this->requiredString($body, 'id', 36)),
             'restore.list' => ['sessions' => $this->restore()->list(30)],
-            'restore.cancel' => $this->restore()->cancel($this->requiredString($body, 'id', 36)),
+            'restore.cancel' => $this->cancelRestore($body),
             'files.roots' => ['roots' => $this->files()->roots()],
             'files.tree' => $this->files()->tree(
                 $this->requiredString($body, 'root', 40),
@@ -290,6 +294,45 @@ final class ApiController
     {
         $this->context->auth->logout();
         return ['authenticated' => false, 'message' => 'Vous êtes déconnecté.'];
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function startBackup(array $body): array
+    {
+        $group = $this->requiredString($body, 'group', 40);
+        $job = $this->backupsRunner()->start($group, 'ui');
+        $this->context->audit->record('backups.start', 'success', $this->context->auth->requireAccount()->id, ['group' => $group, 'job' => $job['id'] ?? null]);
+        return $job;
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function startRestore(array $body): array
+    {
+        $session = $this->restore()->start($body, $this->context->auth->requireAccount()->id);
+        $this->context->audit->record('restore.start', 'success', $this->context->auth->requireAccount()->id, ['group' => $session['group'] ?? null, 'archive' => $session['archive']['name'] ?? null]);
+        return $session;
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function cancelRestore(array $body): array
+    {
+        $session = $this->restore()->cancel($this->requiredString($body, 'id', 36));
+        $this->context->audit->record('restore.cancel', 'success', $this->context->auth->requireAccount()->id, ['id' => $session['id'] ?? null]);
+        return $session;
+    }
+
+    /** @return array<string, mixed> */
+    private function pruneLogs(int $days): array
+    {
+        $deleted = SystemLogs::prune($this->context->config->dataDir(), $days);
+        $this->context->audit->record('system.logs.prune', 'success', $this->context->auth->requireAccount()->id, ['days' => $days, 'deleted' => $deleted]);
+        return ['deleted' => $deleted, 'days' => $days];
     }
 
     /** @return array<string, mixed> */

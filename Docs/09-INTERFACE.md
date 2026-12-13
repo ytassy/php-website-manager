@@ -64,6 +64,7 @@
 | `/restore/:id` | Session de restauration | Authentifié |
 | `/settings` | Réglages généraux | Authentifié |
 | `/settings/users` | Comptes | Authentifié |
+| `/system` | Journal et audit | Authentifié |
 | `/settings/connections` | Tests de connexion | Authentifié |
 | `/settings/system` | Système et journal | Authentifié |
 | `/account` | Mon compte | Authentifié |

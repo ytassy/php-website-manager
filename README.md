@@ -7,12 +7,9 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-> **Statut : développement.** Les lots 1 à 8 sont livrés en mode local, dont les
-> sauvegardes locales/S3, les sources distantes et la restauration
-> fichiers/base progressive. La restauration depuis S3 est hors v1 ; le
-> durcissement et la publication restent au lot 9.
+**Version 0.9.0 (release candidate).** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
-## Fonctionnalités prévues
+## Fonctionnalités
 
 - **Gestionnaire de fichiers** inspiré d'un explorateur de bureau :
   arborescence de racines configurables, favoris, grille/liste, sélection
@@ -28,7 +25,7 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   sources IMAP, Google Drive et Search Console.
 - **Restauration** : archives locales, fichiers (écrasement ou dossier
   alternatif), bases JSONL, sessions reprises et sauvegarde de sécurité.
-- **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
+- **Éditeur de code multi-onglets** dans une fenêtre flottante : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.
 - **Sauvegardes** de dossiers de site, bases de données, boîtes IMAP, documents
@@ -37,8 +34,8 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   JSONL pour une restauration progressive.
 - **Envoi S3** compatible Amazon, Scaleway, OVH, MinIO, etc.
 - **Notifications** Telegram, Discord et Slack.
-- **Restauration** de bases et de fichiers pilotée par l'interface, par étapes,
-  sans timeout, avec sauvegarde de sécurité et reprise.
+- **Restauration locale** de bases et de fichiers pilotée par l'interface, par
+  étapes, avec sauvegarde de sécurité et reprise. S3 non pris en charge en v1.
 - **Double authentification par e-mail** optionnelle par utilisateur.
 - **Déclenchement des sauvegardes** par interface, URL ou CLI.
 - **Installation sur hébergement mutualisé** : Apache/PHP 8.3+, pas de Node ni
@@ -52,6 +49,12 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 - multilinguisme (interface en français) ;
 - planificateur interne : un cron externe peut appeler l'URL ou le CLI ;
 - restauration vers IMAP ou Google Drive.
+
+## Installation
+
+- [`INSTALL.md`](INSTALL.md) — installation production et mutualisé.
+- [`SECURITY.md`](SECURITY.md) — sécurité et signalement.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — développement et tests.
 
 ## Démarrage rapide (développement)
 
@@ -72,9 +75,9 @@ l'application dans un sous-dossier `/manager` :
 Le compte initial `admin` et son mot de passe sont créés au premier démarrage
 et affichés par le script. Les codes 2FA arrivent dans Mailpit.
 
-## Documentation
+## Documentation de conception
 
-La conception complète est dans [`Docs/`](Docs/README.md) :
+La conception interne est dans [`Docs/`](Docs/README.md) :
 
 - [`Docs/01-PROJET.md`](Docs/01-PROJET.md) — périmètre et vocabulaire ;
 - [`Docs/02-ARCHITECTURE.md`](Docs/02-ARCHITECTURE.md) — architecture ;
@@ -123,9 +126,10 @@ L'installation sera documentée dans `INSTALL.md` au lot de publication :
 > **Conseil de sécurité.** Installez l'application dans un sous-dossier non
 > devinable du domaine plutôt qu'à la racine : les robots testent massivement
 > la racine et les chemins connus. Complétez avec une protection HTTP Basic ou
-> une liste d'IP sur `index.php` et `api.php`. Le détail des règles Apache est
-> fourni en commentaire dans `public/.htaccess`. Un chemin discret ne remplace
-> jamais l'authentification.
+> une liste d'IP sur `index.php` et `api.php`. Si le cron le permet, protégez
+> aussi `runjobs.php`. Le détail des règles Apache est fourni en commentaire
+> dans `public/.htaccess`. Un chemin discret ne remplace jamais
+> l'authentification.
 
 ## Développement
 

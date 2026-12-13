@@ -297,6 +297,8 @@ files: fichiers[]
 | `restore.step` | `{id}` | Exécute une étape et renvoie la session. |
 | `restore.get` / `restore.list` | `{id}` / `{}` | État / sessions. |
 | `restore.cancel` | `{id}` | Annule la session. |
+| `system.logs` | `{type,limit}` | Journal `app` ou `audit`. |
+| `system.logs.prune` | `{days}` | Purge les journaux anciens. |
 
 
 

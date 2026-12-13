@@ -278,6 +278,8 @@ alertantes.
 
 ## 12. Lot 9 — Durcissement et publication
 
+**Statut** : code livré le 2026-12-13 (journal, docs, CI, release) ; validation OVH/charge restante.
+
 **Objectif** : rendre la v1 publiable et maintenable.
 
 **Livrables**

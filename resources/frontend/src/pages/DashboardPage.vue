@@ -21,8 +21,8 @@
             </div>
             <h2 class="h5 mt-3">Gestionnaire de fichiers</h2>
             <p class="text-muted mb-0">
-              Explorateur en lecture : navigation, arborescence, aperçu et téléchargement.
-              Les opérations d’écriture arrivent au lot suivant.
+              Navigation, arborescence, aperçu, édition, upload, opérations de
+              fichiers, permissions et favoris.
             </p>
           </div>
         </section>
@@ -40,9 +40,34 @@
             </div>
             <h2 class="h5 mt-3">Sauvegardes locales</h2>
             <p class="text-muted mb-0">
-              Groupes, archives ZIP AES-256, manifeste et historique des tâches.
-              Les sources IMAP, Drive, GSC et S3 arrivent dans les lots suivants.
+              Groupes, archives ZIP AES-256, manifeste, historique des tâches,
+              upload S3 et notifications.
             </p>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-12">
+        <section class="card dashboard-security">
+          <div class="card-body">
+            <div class="dashboard-card__head">
+              <span class="dashboard-card__icon"><i class="bi bi-shield-lock" aria-hidden="true" /></span>
+              <span class="badge text-bg-warning">À faire à l’installation</span>
+            </div>
+            <h2 class="h5 mt-3">Recommandations de sécurité</h2>
+            <ol class="dashboard-security__list mb-0">
+              <li>
+                <strong>Installez PHP Website Manager dans un sous-dossier non devinable</strong>
+                du domaine, plutôt qu’à la racine. Les robots testent massivement la racine
+                et les chemins connus. Ce sous-dossier ne remplace jamais l’authentification.
+              </li>
+              <li>
+                <strong>Protégez au minimum <code>index.php</code> et <code>api.php</code> par HTTP Basic</strong>
+                ou par une liste d’IP. Si votre cron le permet, protégez aussi
+                <code>runjobs.php</code>. Les exemples Apache sont commentés dans
+                <code>public/.htaccess</code> ; le fichier <code>.htpasswd</code> doit rester hors de <code>public/</code>.
+              </li>
+            </ol>
           </div>
         </section>
       </div>

@@ -382,3 +382,11 @@ La procédure est documentée dans `INSTALL.md`.
 - Rétention et notifications activées.
 - Sauvegardes de sécurité testées.
 - Aucun identifiant de démonstration.
+
+
+## CI et release
+
+- `.github/workflows/ci.yml` : PHP 8.3/8.4, tests, PHPStan, audits, build front.
+- `.github/workflows/release.yml` : release sur tag `v*`.
+- `scripts/build-release.sh` : `composer install --no-dev`, assets Vite, vendor,
+  archive ZIP et SHA-256.

@@ -28,6 +28,8 @@ jobs:
         run: composer install --no-interaction --prefer-dist
       - name: Valider composer.json
         run: composer validate --strict
+      - name: Audit Composer
+        run: composer audit --no-interaction
       - name: Tests unitaires
         run: vendor/bin/phpunit --testsuite unit
       - name: Analyse statique
@@ -44,5 +46,7 @@ jobs:
           cache: npm
       - name: Installer les dépendances
         run: npm ci --no-audit --no-fund
+      - name: Audit npm (production)
+        run: npm audit --omit=dev
       - name: Construire les assets
         run: npm run build

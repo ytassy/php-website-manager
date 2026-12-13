@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.8.0 |
-| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes), 6 (S3/notifications), 7 (sources distantes), 8 (restauration) |
-| Lot en cours | Aucun ; S3 hors v1 |
-| Prochain jalon | Lot 9 — durcissement et publication |
+| Version | 0.9.0 |
+| Lots terminés | 0 à 9 (code, UI, CI, release) |
+| Lot en cours | Aucun ; validation charge/OVH à effectuer |
+| Prochain jalon | Release 1.0 après validation OVH et charge |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -27,7 +27,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 6 — S3 et notifications | Terminé | Upload S3, sidecar, rétention, tests, canaux Telegram/Discord/Slack. |
 | 7 — Sources distantes | Terminé | IMAP, Drive, Search Console, miroirs et UI des sources. |
 | 8 — Restauration | Terminé (local) | Fichiers, base progressive avec budget de temps, sessions, UI/CLI, sécurité. S3 hors v1. |
-| 9 — Durcissement et release | À faire | Prochain lot ; dépend de tous les lots. |
+| 9 — Durcissement et release | Terminé (code) | Journal/audit, docs publiques, CI, release ; validation OVH/charge restante. |
 
 Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration). Aller-retour fichiers/base et sauvegarde de sécurité testés.
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration, journal). Aller-retour fichiers/base et sauvegarde de sécurité testés.
 
 Commandes vérifiées :
 
@@ -218,13 +218,14 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - CLI `restore:files`, `restore:db`, `restore:resume`, `restore:list`.
 - Aller-retour fichiers + base vérifié.
 
-## 14. Prochaines actions
+## 14. Lot 9 livré (code)
 
-1. Démarrer le lot 9 : durcissement, tests de charge et publication.
-2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
-3. Conserver Q14, Q15, Q36 pour les lots concernés.
-4. Ajouter les tests d’intégration Docker à la CI si les services externes
-   deviennent nécessaires.
+- Journal applicatif et audit consultables dans `/system`, purge CLI/UI.
+- Documentation publique : INSTALL, SECURITY, CONTRIBUTING, README.
+- CI PHP 8.3/8.4 + frontend, audits Composer/npm.
+- Workflow de release et script de construction vendor + assets + checksum.
+- Audit des dépendances : aucune vulnérabilité signalée.
+- Validation restante : charge réelle et installation OVH/Apache propre.
 
 ## 15. Règles de suivi
 

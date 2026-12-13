@@ -4,6 +4,25 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.0] — 2026-12-13
+
+### Ajouté
+
+- Page Système : journal applicatif et audit, avec purge configurable.
+- API `system.logs` et `system.logs.prune`, commande `logs:prune`.
+- Documentation publique : INSTALL, SECURITY, CONTRIBUTING, README nettoyé.
+- CI PHP 8.3/8.4 + frontend, audits Composer/npm.
+- Workflow de release et script de construction vendor + assets + checksum.
+- Audit des dépendances : aucune vulnérabilité signalée.
+
+### Modifié
+
+- Version 0.9.0 release candidate.
+- Audit des actions de sauvegarde/restauration.
+
+### Reste à valider
+
+- Tests de charge réels et installation sur un hébergement mutualisé type OVH.
 ## [0.8.0] — 2026-12-13
 
 ### Ajouté
