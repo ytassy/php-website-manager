@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.1.0 |
-| Lots terminés | 0 (conception), 1 (socle, authentification, coquille UI) |
-| Lot en cours | Aucun ; prochaine étape : lot 2 |
-| Prochain jalon | Lot 2 — explorateur de fichiers en lecture |
+| Version | 0.3.0 |
+| Lots terminés | 0 (conception), 1 (socle, auth, UI), 2 (explorateur), 3 (opérations fichiers) |
+| Lot en cours | Aucun ; prochaine étape : lot 4 |
+| Prochain jalon | Lot 4 — éditeur CodeMirror et archives ZIP |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -20,9 +20,9 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | --- | --- | --- |
 | 0 — Conception | Terminé | Documentation complète, décisions proposées, questions listées. |
 | 1 — Socle, auth, UI | Terminé | Socle PHP, config `base_path`, Docker, sessions, CSRF, 2FA, Vue, comptes, tests. |
-| 2 — Explorateur lecture | À faire | Prochain lot ; réutilise la coquille et l’API. |
-| 3 — Opérations fichiers | À faire | Dépend du lot 2. |
-| 4 — Éditeur et ZIP | À faire | Dépend du lot 3. |
+| 2 — Explorateur lecture | Terminé | API fichiers, arborescence, liste, aperçu, téléchargement, fixture de démonstration. |
+| 3 — Opérations fichiers | Terminé | Création, renommage, copie/coupe/collage, suppression, permissions, upload progressif, favoris, DnD. |
+| 4 — Éditeur et ZIP | À faire | Prochain lot ; dépend du lot 3. |
 | 5 — Moteur sauvegarde | À faire | Décisions principales tranchées ; dépend du lot 4. |
 | 6 — S3 et notifications | À faire | Dépend du lot 5. |
 | 7 — Sources distantes | À faire | Reste Q14, Q15. |
@@ -53,6 +53,11 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Sous-dossier `/manager` supporté par `app.base_path`. | Q4 |
 | 2026-12-13 | Ports Docker de l’exemple : 8088, 3000, 8025, 1025, 3307. | Cadrage Docker |
 | 2026-12-13 | Sessions fichiers, CSRF, Argon2id et 2FA e-mail. | ADR-002, ADR-004 |
+| 2026-12-13 | Upload tous types, limites de l’hébergement uniquement, progression par fichier. | Q20 |
+| 2026-12-13 | Suppression définitive avec confirmation, sans corbeille. | Q22 |
+| 2026-12-13 | Presse-papiers interne copier/couper/coller. | Q3 lot 3 |
+| 2026-12-13 | Fichiers cachés affichés par défaut ; 1 000 par page avec « Tout afficher ». | Q20 |
+| 2026-12-13 | Éditeur CodeMirror plein écran au lot 4. | Q24 |
 
 Les autres ADR sont au statut « proposé » jusqu'à validation explicite.
 
@@ -97,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 19 tests unitaires, test HTTP de fumée, parcours Playwright.
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations).
 
 Commandes vérifiées :
 
@@ -115,15 +120,44 @@ Mailpit `:8025`, MariaDB `:3307`. Parcours navigateur Playwright : connexion,
 Points à surveiller pour le lot 2 : listage paginé, résolution de chemins,
 arborescence paresseuse, téléchargements et CSP sur les aperçus.
 
-## 7. Prochaines actions
+## 7. Lot 2 livré
 
-1. Démarrer le lot 2 : explorateur en lecture seule.
+- Configuration de racines `file_manager.roots`, validation stricte, chemins
+  canoniques et refus des liens symboliques/traversées.
+- API `files.roots`, `files.tree`, `files.list`, `files.read` et
+  `files.download`.
+- Explorateur Vue : arborescence paresseuse, grille/liste, fil d’Ariane,
+  fichiers cachés, tri, pagination, aperçu texte/image et téléchargement.
+- Fixture `docker/dev/fixtures/site` pour les essais locaux.
+- Tests de sécurité de chemins et parcours navigateur (aperçu, cachés,
+  téléchargement), sans erreur console.
+- Footer relié au dépôt GitHub ; surfaces de formulaire et tableaux blancs.
+
+## 8. Lot 3 livré
+
+- Sélection façon explorateur Windows : clic simple = sélection, double-clic =
+  ouverture ; Ctrl/Cmd et Shift pour la sélection multiple.
+- Barre de sélection permanente, hauteur fixe, sans décalage du contenu.
+- Création de fichiers/dossiers, renommage, copie/coupe/collage, déplacement,
+  suppression définitive avec confirmation, permissions (chmod).
+- Upload de tous types, sans limite applicative, avec modale de file d’attente
+  et progression par fichier ; dépôt de fichiers et de dossiers.
+- Glisser-déposer interne (fichiers vers dossier, arborescence, fil d’Ariane).
+- Favoris personnels pour fichiers et dossiers.
+- Fichiers cachés affichés par défaut ; grille compacte ; navigateur de
+  fichiers pleine largeur et pleine hauteur avec défilement interne.
+- Tests E2E : sélection, double-clic, création, renommage, chmod, upload,
+  copie/collage, favori et suppression.
+
+## 9. Prochaines actions
+
+1. Démarrer le lot 4 : éditeur CodeMirror multi-onglets plein écran, puis ZIP.
 2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
 3. Conserver Q7, Q8, Q14, Q15, Q36 pour les lots concernés.
 4. Ajouter les tests d’intégration Docker à la CI si les services externes
    deviennent nécessaires.
 
-## 8. Règles de suivi
+## 10. Règles de suivi
 
 - Un lot n'est `Terminé` que lorsque ses critères d'acceptation et la
   Definition of Done sont satisfaits.

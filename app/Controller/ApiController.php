@@ -8,6 +8,8 @@ use Throwable;
 use WebsiteManager\Auth\Account;
 use WebsiteManager\Auth\AccountException;
 use WebsiteManager\Context;
+use WebsiteManager\FileManager\FileManagerConfigurationException;
+use WebsiteManager\FileManager\FileManagerService;
 use WebsiteManager\Http\HttpException;
 use WebsiteManager\Http\Request;
 use WebsiteManager\Http\Response;
@@ -33,15 +35,30 @@ final class ApiController
         try {
             if ($request->method === 'GET') {
                 $action = $request->action();
-                if (!in_array($action, ['session', 'session.get'], true)) {
-                    throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
-                }
                 $this->assertOrigin($request);
-                Response::json($this->success($this->sessionData(), $requestId));
+                if (in_array($action, ['session', 'session.get'], true)) {
+                    Response::json($this->success($this->sessionData(), $requestId));
+                }
+                if ($action === 'files.download') {
+                    $this->downloadFile();
+                }
+                throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
             }
 
             if (!$request->isPost()) {
                 throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
+            }
+
+            $contentType = strtolower($request->header('content-type') ?? '');
+            if (str_starts_with($contentType, 'multipart/form-data')) {
+                $action = isset($_POST['action']) && is_string($_POST['action']) ? $_POST['action'] : '';
+                $this->assertOrigin($request);
+                $this->assertCsrf($request, $_POST);
+                $this->requireAccountForAction($action);
+                if ($action !== 'files.upload') {
+                    throw new HttpException(400, 'UNKNOWN_ACTION', 'Action multipart inconnue.');
+                }
+                Response::json($this->success($this->uploadFile(), $requestId));
             }
 
             $body = $request->jsonBody();
@@ -50,14 +67,7 @@ final class ApiController
             $this->assertCsrf($request, $body);
 
             if (in_array($action, self::PUBLIC_ACTIONS, true) === false) {
-                if ($this->context->session->isTwoFactorPending()) {
-                    throw new HttpException(403, 'TWO_FACTOR_REQUIRED', 'La double authentification est requise.');
-                }
-                $account = $this->context->auth->requireAccount();
-                if ($account->mustChangePassword
-                    && !in_array($action, ['account.password', 'account.profile', 'account.two_factor'], true)) {
-                    throw new HttpException(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe temporaire avant de continuer.');
-                }
+                $this->requireAccountForAction($action);
             }
 
             $data = $this->dispatch($action, $body);
@@ -130,6 +140,66 @@ final class ApiController
             'settings.user.create' => $this->userCreate($body),
             'settings.user.update' => $this->userUpdate($body),
             'settings.user.reset' => $this->userReset($body),
+            'files.roots' => ['roots' => $this->files()->roots()],
+            'files.tree' => $this->files()->tree(
+                $this->requiredString($body, 'root', 40),
+                $this->optionalString($body, 'path', '', 4096),
+                $this->optionalBool($body, 'show_hidden', false),
+            ),
+            'files.list' => $this->files()->list(
+                $this->requiredString($body, 'root', 40),
+                $this->optionalString($body, 'path', '', 4096),
+                $this->optionalInt($body, 'page') ?? 1,
+                $this->optionalInt($body, 'size'),
+                $this->optionalString($body, 'sort', 'name', 20),
+                $this->optionalString($body, 'direction', 'asc', 8),
+                $this->optionalBool($body, 'show_hidden', false),
+                $this->optionalBool($body, 'all', false),
+            ),
+            'files.read' => $this->files()->read(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+            ),
+            'files.create' => $this->files()->create(
+                $this->requiredString($body, 'root', 40),
+                $this->optionalString($body, 'path', '', 4096),
+                $this->requiredString($body, 'name', 255),
+                $this->requiredString($body, 'type', 8),
+            ),
+            'files.rename' => $this->files()->rename(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+                $this->requiredString($body, 'new_name', 255),
+            ),
+            'files.copy' => $this->files()->copy(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredPaths($body),
+                $this->optionalString($body, 'destination', '', 4096),
+            ),
+            'files.move' => $this->files()->move(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredPaths($body),
+                $this->optionalString($body, 'destination', '', 4096),
+            ),
+            'files.delete' => $this->files()->delete(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredPaths($body),
+            ),
+            'files.chmod' => $this->files()->chmod(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+                $this->requiredString($body, 'mode', 4),
+                $this->optionalBool($body, 'recursive', false),
+            ),
+            'files.favorites' => ['favorites' => $this->files()->favorites($this->context->auth->requireAccount()->id)],
+            'files.favorite.add' => $this->files()->addFavorite(
+                $this->context->auth->requireAccount()->id,
+                $this->requiredString($body, 'kind', 8),
+                $this->requiredString($body, 'root', 40),
+                $this->optionalString($body, 'path', '', 4096),
+                $this->optionalString($body, 'label', '', 120),
+            ),
+            'files.favorite.remove' => $this->removeFavorite($body),
             default => throw new HttpException(400, 'UNKNOWN_ACTION', 'Action inconnue.'),
         };
     }
@@ -247,9 +317,128 @@ final class ApiController
         return ['user' => $account->sanitized(), 'temporary_password' => $password];
     }
 
+    private function requireAccountForAction(string $action): \WebsiteManager\Auth\Account
+    {
+        if (in_array($action, self::PUBLIC_ACTIONS, true)) {
+            throw new HttpException(401, 'AUTH_REQUIRED', 'Authentification requise.');
+        }
+        if ($this->context->session->isTwoFactorPending()) {
+            throw new HttpException(403, 'TWO_FACTOR_REQUIRED', 'La double authentification est requise.');
+        }
+        $account = $this->context->auth->requireAccount();
+        if ($account->mustChangePassword
+            && !in_array($action, ['account.password', 'account.profile', 'account.two_factor'], true)) {
+            throw new HttpException(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe temporaire avant de continuer.');
+        }
+        return $account;
+    }
+
+    /** @return array<string, mixed> */
+    private function uploadFile(): array
+    {
+        $root = isset($_POST['root']) && is_string($_POST['root']) ? $_POST['root'] : '';
+        $path = isset($_POST['path']) && is_string($_POST['path']) ? $_POST['path'] : '';
+        $overwrite = isset($_POST['overwrite']) && $_POST['overwrite'] === '1';
+        if ($root === '' || strlen($root) > 40 || strlen($path) > 4096) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètres d’upload invalides.');
+        }
+        $file = $_FILES['file'] ?? null;
+        if (!is_array($file) || !isset($file['error'], $file['tmp_name'], $file['name'], $file['size'])) {
+            throw new HttpException(400, 'VALIDATION', 'Aucun fichier reçu.');
+        }
+        $error = (int) $file['error'];
+        if ($error !== UPLOAD_ERR_OK) {
+            if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+                throw new HttpException(413, 'TOO_LARGE', 'Le fichier dépasse la limite de l’hébergement.');
+            }
+            throw new HttpException(400, 'VALIDATION', 'Le téléversement a échoué.');
+        }
+        $temporary = $file['tmp_name'];
+        $name = $file['name'];
+        $size = $file['size'];
+        if (!is_string($temporary) || !is_string($name) || !is_int($size) || !is_uploaded_file($temporary)) {
+            throw new HttpException(400, 'VALIDATION', 'Fichier téléversé invalide.');
+        }
+        $entry = $this->files()->upload($root, $path, basename($name), $temporary, $size, $overwrite);
+        return ['entry' => $entry];
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    private function removeFavorite(array $body): array
+    {
+        $this->files()->removeFavorite(
+            $this->context->auth->requireAccount()->id,
+            $this->requiredString($body, 'root', 40),
+            $this->optionalString($body, 'path', '', 4096),
+        );
+        return ['removed' => true];
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return list<string>
+     */
+    private function requiredPaths(array $body): array
+    {
+        $paths = $body['paths'] ?? null;
+        if (!is_array($paths) || !array_is_list($paths) || $paths === [] || count($paths) > 500) {
+            throw new HttpException(400, 'VALIDATION', 'Sélection de fichiers invalide.');
+        }
+        $clean = [];
+        foreach ($paths as $path) {
+            if (!is_string($path) || $path === '' || strlen($path) > 4096) {
+                throw new HttpException(400, 'VALIDATION', 'Chemin de sélection invalide.');
+            }
+            $clean[] = $path;
+        }
+        return $clean;
+    }
+
     private function requireAdmin(): void
     {
         $this->context->auth->requireAccount();
+    }
+
+    private function files(): FileManagerService
+    {
+        try {
+            return new FileManagerService($this->context->config);
+        } catch (FileManagerConfigurationException $error) {
+            $this->context->logger->error('Configuration du gestionnaire de fichiers invalide.', [
+                'error' => $error->getMessage(),
+            ]);
+            throw new HttpException(503, 'UNAVAILABLE', 'Le gestionnaire de fichiers est indisponible.');
+        }
+    }
+
+    private function downloadFile(): never
+    {
+        $account = $this->context->auth->requireAccount();
+        if ($account->mustChangePassword) {
+            throw new HttpException(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe temporaire avant de continuer.');
+        }
+        $rootId = $this->context->request->queryParam('root');
+        $path = $this->context->request->queryParam('path') ?? '';
+        if (!is_string($rootId) || $rootId === '' || strlen($rootId) > 40 || strlen($path) > 4096) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètres de téléchargement invalides.');
+        }
+        $file = $this->files()->open($rootId, $path);
+        $inline = $this->context->request->queryParam('inline') === '1';
+        $name = $file['name'];
+        $asciiName = preg_replace('/[^\x20-\x7e]/', '_', $name) ?: 'fichier';
+        $disposition = $inline ? 'inline' : 'attachment';
+        header('Content-Type: ' . $file['mime']);
+        header('Content-Length: ' . $file['size']);
+        header('Content-Disposition: ' . $disposition . '; filename="' . addcslashes($asciiName, '"\\') . '"; filename*=UTF-8\'\'' . rawurlencode($name));
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: DENY');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+        fpassthru($file['handle']);
+        fclose($file['handle']);
+        exit;
     }
 
     /** @param array<string, mixed> $body */
@@ -319,6 +508,30 @@ final class ApiController
             return $default;
         }
         if (!is_bool($body[$key])) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
+        }
+        return $body[$key];
+    }
+
+    /** @param array<string, mixed> $body */
+    private function optionalString(array $body, string $key, string $default, int $max): string
+    {
+        if (!array_key_exists($key, $body) || $body[$key] === null) {
+            return $default;
+        }
+        if (!is_string($body[$key]) || strlen($body[$key]) > $max) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
+        }
+        return $body[$key];
+    }
+
+    /** @param array<string, mixed> $body */
+    private function optionalInt(array $body, string $key): ?int
+    {
+        if (!array_key_exists($key, $body)) {
+            return null;
+        }
+        if (!is_int($body[$key])) {
             throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
         }
         return $body[$key];

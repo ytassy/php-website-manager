@@ -11,6 +11,9 @@
         <RouterLink class="app-nav__link" :to="{ name: 'dashboard' }">
           <i class="bi bi-speedometer2" aria-hidden="true" /> <span>Accueil</span>
         </RouterLink>
+        <RouterLink class="app-nav__link" :to="{ name: 'files' }">
+          <i class="bi bi-folder2-open" aria-hidden="true" /> <span>Fichiers</span>
+        </RouterLink>
         <RouterLink class="app-nav__link" :to="{ name: 'users' }">
           <i class="bi bi-people" aria-hidden="true" /> <span>Utilisateurs</span>
         </RouterLink>
@@ -48,20 +51,27 @@
       <RouterLink :to="{ name: 'account' }" class="app-banner__link">Changer maintenant</RouterLink>
     </div>
 
-    <main id="main-content" class="app-main">
+    <main id="main-content" :class="['app-main', { 'app-main--full': route.name === 'files' }]">
       <slot />
     </main>
 
     <footer class="app-footer">
       <span>{{ appName }} {{ version }}</span>
-      <span class="text-muted">Interface en français</span>
+      <a
+        class="app-footer__link"
+        href="https://github.com/ytassy/php-website-manager"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <i class="bi bi-github" aria-hidden="true" /> Voir le code sur GitHub
+      </a>
     </footer>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { boot, assetUrl } from '../lib/boot.js';
 import { useAuthStore } from '../stores/auth.js';
 import { useUiStore } from '../stores/ui.js';
@@ -69,6 +79,7 @@ import { useUiStore } from '../stores/ui.js';
 const auth = useAuthStore();
 const ui = useUiStore();
 const router = useRouter();
+const route = useRoute();
 const appName = boot.app_name || 'PHP Website Manager';
 const version = boot.version || '';
 const menuOpen = ref(false);

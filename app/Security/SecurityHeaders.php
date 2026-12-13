@@ -14,7 +14,7 @@ final class SecurityHeaders
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: no-referrer');
         header('X-Frame-Options: DENY');
-        header('Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()');
+        header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
         header('Cache-Control: no-store, private');
 
         if ($config->https()) {
@@ -38,7 +38,7 @@ final class SecurityHeaders
             $img .= ' ' . $vite;
         }
 
-        $csp = "default-src 'none'; script-src " . $script
+        $csp = "default-src 'none'; manifest-src 'self'; script-src " . $script
             . '; style-src ' . $style
             . '; img-src ' . $img
             . '; font-src ' . $font

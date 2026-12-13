@@ -4,6 +4,53 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.3.0] — 2026-12-13
+
+### Ajouté
+
+- Sélection multiple façon explorateur Windows : clic simple, double-clic
+  d’ouverture, Ctrl/Cmd et Shift, barre de sélection permanente.
+- Création, renommage, copie, coupe, collage, déplacement et suppression
+  définitive avec confirmation.
+- Permissions (chmod) avec presets et option récursive.
+- Upload de tous types avec progression globale et par fichier, sélection
+  multiple et dépôt de dossiers.
+- Glisser-déposer interne et externe, favoris personnels.
+- Fichiers cachés affichés par défaut ; grille compacte ; navigateur plein
+  largeur et pleine hauteur.
+- API : opérations fichiers, upload multipart, favoris.
+
+### Modifié
+
+- Cartes, en-têtes et pieds de cartes sur fond blanc.
+- Éditeur/aperçu plein écran, hors du conteneur `.app-main`.
+- Page Fichiers en pleine largeur et hauteur de page avec défilement interne.
+- Pagination par 1 000 fichiers avec option « Tout afficher ».
+- CSP : `manifest-src` et suppression de `interest-cohort`.
+
+## [0.2.0] — 2026-12-13
+
+### Ajouté
+
+- Explorateur de fichiers en lecture seule : racines configurables,
+  arborescence paresseuse, grille/liste, fil d’Ariane, tri, pagination,
+  fichiers cachés.
+- API `files.roots`, `files.tree`, `files.list`, `files.read` et
+  `files.download`.
+- Aperçu des fichiers texte et des images, téléchargement sécurisé.
+- Résolution confinée des chemins, refus des traversées et des liens
+  symboliques.
+- Site de démonstration `docker/dev/fixtures/site`.
+- Tests de sécurité des chemins et parcours navigateur de l’explorateur.
+
+### Modifié
+
+- Footer relié au dépôt GitHub.
+- Fonds des champs de formulaire et des tableaux en blanc.
+- En-têtes CSP : `manifest-src` ajouté et directive `interest-cohort` retirée.
+- Documentation de sécurité : installation dans un sous-dossier non devinable
+  et exemples de protection Basic/IP dans `public/.htaccess`.
+
 ## [0.1.0] — 2026-12-13
 
 ### Ajouté

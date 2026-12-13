@@ -106,7 +106,7 @@ L'interface reste en français, sans surcharge de fonctions inutiles.
 
 ### 5.1 Grille
 
-- Vignette d'environ 120 × 110 px, icône 48 px, nom sur deux lignes maximum.
+- Vignette compacte de 108 px de large, icône 2,25 rem, nom sur deux lignes maximum.
 - Dossiers : icône dossier jaune ; fichiers : icône selon l'extension.
 - Les images peuvent afficher une vignette uniquement si `thumbnails=true` et
   si une route de vignette légère existe (phase 2). Par défaut, icône de type.
@@ -121,25 +121,32 @@ sur les grandes paginations, avec un cache de la page courante.
 
 ### 5.3 Pagination / grandes listes
 
-- `list_page_size` par défaut 200.
+- `list_page_size` par défaut 1 000.
 - L'API renvoie `total`, `page`, `has_more`.
-- Défilement infini avec sentinelle, ou bouton « Charger plus » ; le choix est
-  une préférence locale.
-- Un dossier contenant des dizaines de milliers d'entrées reste utilisable ;
-  le tri et le comptage sont faits par le serveur.
-- Le fil d'Ariane reste cliquable pendant le chargement.
+- Un dossier de 1 000 entrées ou moins est affiché entièrement.
+- Au-delà, le bouton **« Tout afficher »** charge l'intégralité du dossier ;
+  les flèches de page restent disponibles pour revenir à une pagination de
+  1 000 entrées.
+- Le tri et le comptage sont faits par le serveur ; le fil d'Ariane reste
+  cliquable pendant le chargement.
 
 ### 5.4 Sélection
 
-- Clic : sélection exclusive.
+- **Clic simple : sélectionne** l'élément, sans l'ouvrir, comme dans
+  l'explorateur Windows.
+- **Double-clic : ouvre** le fichier ou entre dans le dossier.
 - Ctrl/Cmd + clic : ajout/retrait.
-- Shift + clic : plage dans l'ordre affiché.
+- Shift + clic : plage **depuis l'ancre** (le premier élément cliqué sans
+  Shift), même après plusieurs Maj+clic successifs ; l'ancre ne se déplace
+  pas tant que Shift reste enfoncé.
 - Ctrl/Cmd + A : tout sélectionner sur la page chargée.
 - Échap : désélectionner, fermer le menu.
 - Clic sur le fond : désélectionner.
 - Sélection par rectangle en glissant sur le fond (phase 2, comme dans
   l'explorateur Windows) ; en v1, Ctrl/Cmd et Shift couvrent les besoins.
-- Le pied de zone affiche « N élément(s) · M sélectionné(s) ».
+- La **barre de sélection est toujours visible**, même vide, avec une hauteur
+  fixe : le contenu ne se décale pas au premier clic. Elle affiche
+  « Aucun élément sélectionné » ou « N sélectionné(s) ».
 - Les actions du menu contextuel s'appliquent à toute la sélection.
 
 ### 5.5 Tri et affichage
@@ -147,8 +154,8 @@ sur les grandes paginations, avec un cache de la page courante.
 - Tri : nom, type, taille, date ; ascendant/descendant.
 - Dossiers avant fichiers par défaut (`directories_first`).
 - Tri naturel insensible à la casse pour les noms.
-- Option « Afficher les fichiers cachés » (préférence locale, non persistée
-  côté serveur).
+- Option « Afficher les fichiers cachés », **cochée par défaut** ; préférence
+  locale, non persistée côté serveur.
 - Taille lisible (`o`, `Ko`, `Mo`, `Go`) ; date au format français.
 
 ## 6. Menu contextuel
@@ -219,16 +226,18 @@ sur les grandes paginations, avec un cache de la page courante.
 ## 8. Upload
 
 - Bouton **Téléverser** avec menu : « Fichiers… », « Dossier… ».
-- Sélecteur multiple ; sélection de dossier si supportée.
-- File d'attente visible : nom, taille, état, progression, erreur.
-- Un fichier à la fois côté serveur pour limiter la mémoire, mais plusieurs
-  requêtes séquentielles ou deux en parallèle côté client.
-- Limites : `max_upload_bytes`, `max_upload_files`, extensions autorisées,
-  quotas PHP affichés si inférieurs à la configuration.
-- Écrasement : demande explicite ; option « renommer automatiquement »
-  (`fichier (1).php`) si l'utilisateur le choisit.
-- Après upload : rafraîchissement du dossier et sélection des fichiers
-  déposés.
+- Tous les types de fichiers sont acceptés (PHP, `.htaccess`, ZIP, médias) ;
+  aucune limite applicative supplémentaire. La seule limite est celle de PHP /
+  de l'hébergement (`upload_max_filesize`, `post_max_size`).
+- Pour un glisser-déposer de dossier ou une sélection multiple, une modale
+  affiche la liste des fichiers, la taille, l'état et **une barre de
+  progression par fichier** ; une barre globale récapitule l'avancement.
+- Les fichiers sont envoyés un par un pour que la progression de chacun reste
+  exacte ; le dossier d'accueil du dépôt est recréé côté serveur.
+- Écrasement : case « Remplacer les fichiers existants », désactivée par
+  défaut ; sinon conflit explicite.
+- Après upload : rafraîchissement du dossier, conservation de la modale pour
+  lire les résultats.
 - Aucun upload dans une racine `read_only`.
 - Un rejet serveur ne laisse aucun fichier partiel : écriture temporaire puis
   `rename`.
@@ -334,7 +343,9 @@ comme dans KodExplorer :
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Modale `fullScreen`, fermable, avec en-tête affichant le chemin relatif.
+- Modale `fullScreen` **100vw × 100vh**, bord à bord, indépendante du
+  conteneur `.app-main` et de sa largeur maximale ; en-tête avec le chemin
+  relatif.
 - Onglets des fichiers ouverts, dans l'ordre d'ouverture ; chaque onglet
   affiche le nom, une étoile ou un point si modifié, et une croix de fermeture.
 - Le dernier onglet fermé ferme la modale.
@@ -527,3 +538,12 @@ entrées avant de commencer lorsque c'est possible.
 - [ ] Aucun fichier partiel ne subsiste après un échec d'upload ou d'écriture.
 - [ ] Les actions sensibles sont auditées.
 - [ ] Les tests de traversée, zip slip et lien symbolique passent.
+
+
+## 18. Barre de sélection permanente
+
+La barre située sous la barre d'outils est rendue en permanence, même sans
+sélection, avec une hauteur fixe de 46 px. Elle affiche un texte d'aide quand
+elle est vide. Son contenu défile horizontalement si la fenêtre est étroite.
+Objectif : aucun décalage vertical du contenu au premier clic, donc un
+double-clic fiable.

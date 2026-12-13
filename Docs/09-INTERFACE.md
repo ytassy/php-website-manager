@@ -31,7 +31,12 @@
 - La navigation active est soulignée.
 - Menu utilisateur : Mon compte, Réglages (si admin), Déconnexion.
 - Fil d'Ariane dans les pages qui en ont besoin.
+- Les cartes, en-têtes et pieds de cartes sont sur fond blanc ; les champs et
+  tableaux sont blancs.
+- La page Fichiers est en pleine largeur et en pleine hauteur, avec défilement
+  interne de la zone des fichiers.
 - Les erreurs globales et les sessions expirées sont gérées par l'App.
+- Pied de page : version de l'application et lien vers le dépôt GitHub.
 
 ### 2.1 Marque
 
@@ -159,8 +164,8 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 
 ### 5.6 Éditeur multi-onglets
 
-- Modale plein écran, fond assombri, largeur `100vw - 2rem`, hauteur
-  `100vh - 2rem`.
+- Modale plein écran, fond assombri, **100vw × 100vh**, bord à bord,
+  indépendante du conteneur `.app-main` et de sa largeur maximale.
 - En-tête : icône, chemin relatif, bouton fermer.
 - Barre d'outils : enregistrer, tout enregistrer, annuler, rétablir,
   rechercher, remplacer, aller à la ligne, indentation, paramètres.
@@ -178,6 +183,14 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 - Un onglet non modifié se ferme sans confirmation ; un onglet modifié
   demande confirmation.
 - L'éditeur ne s'ouvre pas pour un fichier binaire ou trop volumineux.
+
+### 5.7 Sélection et barre permanente
+
+- Clic simple = sélection ; double-clic = ouverture.
+- La barre de sélection est toujours affichée, même vide, avec une hauteur
+  fixe de 46 px : le contenu ne se décale pas au premier clic.
+- Actions : Copier, Couper, Coller, Supprimer, Télécharger, Permissions,
+  Favori, Désélectionner.
 
 ## 6. Sauvegardes
 

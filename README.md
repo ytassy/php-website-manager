@@ -7,9 +7,10 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-> **Statut : développement.** Le socle, l'authentification et la coquille
-> applicative sont livrés (lot 1). Les modules de fichiers, de sauvegarde et de
-> restauration arrivent par lots successifs ; voir la feuille de route.
+> **Statut : développement.** Les lots 1 (socle, authentification, coquille),
+> 2 (explorateur) et 3 (opérations fichiers) sont livrés. L’éditeur de code,
+> les archives ZIP, les sauvegardes et la restauration arrivent par lots
+> successifs ; voir la feuille de route.
 
 ## Fonctionnalités prévues
 
@@ -17,6 +18,9 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   arborescence de racines configurables, favoris, grille/liste, sélection
   multiple, menu contextuel, glisser-déposer, upload, renommage, copie,
   déplacement, suppression, permissions, ZIP/dézip, téléchargement.
+  Navigation, aperçu, téléchargement, création, renommage, copie/collage,
+  suppression, permissions, upload progressif, glisser-déposer et favoris sont
+  disponibles ; l’éditeur de code arrive au lot 4.
 - **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.
@@ -108,6 +112,13 @@ L'installation sera documentée dans `INSTALL.md` au lot de publication :
 4. créer un compte administrateur ;
 5. configurer HTTPS et, éventuellement, un cron externe ;
 6. vérifier la configuration et lancer une première sauvegarde.
+
+> **Conseil de sécurité.** Installez l'application dans un sous-dossier non
+> devinable du domaine plutôt qu'à la racine : les robots testent massivement
+> la racine et les chemins connus. Complétez avec une protection HTTP Basic ou
+> une liste d'IP sur `index.php` et `api.php`. Le détail des règles Apache est
+> fourni en commentaire dans `public/.htaccess`. Un chemin discret ne remplace
+> jamais l'authentification.
 
 ## Développement
 

@@ -157,7 +157,7 @@ est moins fiable et ne permet pas de vérifier la remise.
         ],
     ],
     'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
-    'show_hidden_by_default' => false,
+    'show_hidden_by_default' => true,
     'editable_extensions' => [
         'php', 'phtml', 'inc', 'css', 'scss', 'sass', 'less',
         'js', 'mjs', 'ts', 'json', 'html', 'htm', 'xml',
@@ -173,10 +173,11 @@ est moins fiable et ne permet pas de vérifier la remise.
         'htaccess' => 'apache', 'conf' => 'apache', 'ini' => 'ini', 'env' => 'ini',
     ],
     'max_edit_bytes' => 2097152,
+    'max_preview_bytes' => 1048576,
     'max_upload_bytes' => 104857600,
     'max_upload_files' => 50,
     'allowed_upload_extensions' => null, // null = toutes
-    'list_page_size' => 200,
+    'list_page_size' => 1000,
     'zip' => [
         'max_entries' => 10000,
         'max_uncompressed_bytes' => 10737418240,
@@ -570,7 +571,7 @@ return [
         'max_edit_bytes' => 2097152,
         'max_upload_bytes' => 104857600,
         'max_upload_files' => 50,
-        'list_page_size' => 200,
+        'list_page_size' => 1000,
     ],
     'backups' => [
         'encryption' => [

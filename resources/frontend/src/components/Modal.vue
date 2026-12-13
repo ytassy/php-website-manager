@@ -1,9 +1,9 @@
 <template>
   <Teleport to="body">
-    <div class="wm-modal-backdrop" @click.self="onBackdrop">
+    <div :class="['wm-modal-backdrop', { 'wm-modal-backdrop--full': fullScreen }]" @click.self="onBackdrop">
       <section
-        :class="['wm-modal', 'card', `wm-modal--${variant}`]"
-        :style="{ width, maxWidth: 'calc(100vw - 2rem)' }"
+        :class="['wm-modal', 'card', `wm-modal--${variant}`, { 'wm-modal--full': fullScreen }]"
+        :style="{ width: fullScreen ? undefined : width, maxWidth: 'calc(100vw - 2rem)' }"
         role="dialog"
         aria-modal="true"
         :aria-label="title"
@@ -35,6 +35,7 @@ const props = defineProps({
   variant: { type: String, default: 'info' },
   width: { type: String, default: '460px' },
   closable: { type: Boolean, default: true },
+  fullScreen: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close']);
 const dialog = ref(null);

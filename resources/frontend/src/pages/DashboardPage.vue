@@ -17,12 +17,12 @@
           <div class="card-body">
             <div class="dashboard-card__head">
               <span class="dashboard-card__icon"><i class="bi bi-folder2-open" aria-hidden="true" /></span>
-              <span class="badge text-bg-secondary">À venir</span>
+              <RouterLink :to="{ name: 'files' }" class="btn btn-sm btn-outline-primary">Ouvrir</RouterLink>
             </div>
             <h2 class="h5 mt-3">Gestionnaire de fichiers</h2>
             <p class="text-muted mb-0">
-              Explorateur, favoris, édition de code multi-onglets et opérations de fichiers.
-              Ce module sera disponible dans une prochaine version.
+              Explorateur en lecture : navigation, arborescence, aperçu et téléchargement.
+              Les opérations d’écriture arrivent au lot suivant.
             </p>
           </div>
         </section>

@@ -87,6 +87,13 @@ final class Request
         return $this->headers[strtolower($name)] ?? null;
     }
 
+    public function queryParam(string $name): ?string
+    {
+        parse_str($this->query, $query);
+        $value = $query[$name] ?? null;
+        return is_string($value) ? $value : null;
+    }
+
     public function isPost(): bool
     {
         return $this->method === 'POST';

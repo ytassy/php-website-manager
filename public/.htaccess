@@ -1,6 +1,64 @@
 Options -Indexes -MultiViews
 DirectoryIndex index.php
 
+# =============================================================================
+# CONSEIL DE SÉCURITÉ — INSTALLATION DISCRÈTE ET PROTECTION DES ENTRÉES
+# =============================================================================
+#
+# 1. Placer l'application dans un sous-dossier non devinable du domaine
+#    (par exemple /gestion-<suffixe-aléatoire>) plutôt qu'à la racine.
+#    Les robots et scanners testent massivement la racine et les chemins
+#    connus (/admin, /manager, /backup, etc.). Un sous-dossier réduit cette
+#    exposition, mais ne remplace jamais l'authentification.
+#
+#    Configuration correspondante :
+#      - app.base_path = '/gestion-<suffixe-aléatoire>'
+#      - Apache : Alias /gestion-<suffixe-aléatoire> /chemin/absolu/public
+#        <Directory /chemin/absolu/public>
+#            AllowOverride All
+#            Require all granted
+#        </Directory>
+#      - conserver le DocumentRoot du domaine ailleurs, ou faire pointer
+#        l'alias vers public/.
+#      - vérifier que le sous-dossier est bien celui de app.base_path.
+#
+# 2. Protéger les points d'entrée sensibles par HTTP Basic.
+#    Le navigateur demande ces identifiants avant l'écran de connexion de
+#    l'application. Les clients API, les scripts et le cron doivent alors
+#    envoyer l'en-tête Authorization correspondant.
+#
+#    Exemple à adapter puis décommenter :
+#    <FilesMatch "^(index|api)\.php$">
+#        AuthType Basic
+#        AuthName "PHP Website Manager"
+#        AuthUserFile /chemin/absolu/.htpasswd
+#        Require valid-user
+#    </FilesMatch>
+#
+#    Créer le fichier (une seule fois) :
+#      htpasswd -c /chemin/absolu/.htpasswd utilisateur
+#    Puis ajouter les autres comptes sans -c.
+#    Le fichier .htpasswd doit rester hors de public/.
+#
+# 3. Variante par adresse IP, adaptée si le cron ou l'accès est fixe :
+#    <FilesMatch "^(index|api)\.php$">
+#        Require ip 203.0.113.10 2001:db8::/32
+#    </FilesMatch>
+#    Cette variante ne fonctionne pas avec un opérateur mobile ou une IP
+#    dynamique ; dans ce cas préférer HTTP Basic + HTTPS.
+#
+# 4. Le worker runjobs.php possède déjà un jeton à portée limitée. Il peut
+#    aussi être protégé par IP ou Basic si le cron le permet ; ne jamais
+#    désactiver le jeton au profit d'un simple chemin secret.
+#
+# 5. Toujours servir l'application en HTTPS. Les identifiants Basic et les
+#    jetons circulent dans les en-têtes : sans TLS, ils sont interceptables.
+#
+# 6. Après activation, tester : page de connexion, API, envoi 2FA, cron et
+#    restauration. Une protection mal configurée peut bloquer le worker.
+# =============================================================================
+
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
 

@@ -191,10 +191,10 @@ un chemin. `path` est relatif à la racine, avec `/`.
 | Action | Corps | Réponse |
 | --- | --- | --- |
 | `files.roots` | `{}` | `roots: [{id,label,read_only}]` |
-| `files.tree` | `{root,path}` | `{entries: [{name,path,has_children}], has_more}` |
-| `files.list` | `{root,path,page,size,sort,direction,show_hidden}` | `{entries, page, total, has_more, breadcrumbs}` |
-| `files.read` | `{root,path}` | `{content, hash, size, mtime, eol, language, editable, read_only, truncated}` |
-| `files.favorites` | `{}` | `{favorites: […]}` |
+| `files.tree` | `{root,path,show_hidden}` | `{entries: [{name,path,has_children}]}` |
+| `files.list` | `{root,path,page,size,sort,direction,show_hidden,all}` | `{entries, page, page_size, total, has_more, breadcrumbs}` |
+| `files.read` | `{root,path}` | `{content, hash, size, mtime, binary, extension, name, path, root}` (les champs d’édition arrivent au lot 4). |
+| `files.favorites` | `{}` | `{favorites: […]}` personnels. |
 
 Entrée de listage :
 
@@ -213,14 +213,14 @@ Entrée de listage :
 }
 ```
 
-`files.list` ne suit pas les liens ; les entrées symlink sont signalées et
-désactivées.
+`files.list` ne suit pas les liens ; les entrées symlink sont ignorées. `all=true`
+renvoie tout le dossier ; sinon `size` vaut 1 000 par défaut.
 
 ### 6.2 Mutations
 
 | Action | Corps | Notes |
 | --- | --- | --- |
-| `files.create` | `{root,path,name,type}` | `type`: `file` ou `dir`. |
+| `files.create` | `{root,path,name,type}` | `type`: `file` ou `dir` ; conflit `409`. |
 | `files.write` | `{root,path,content,base_hash,eol}` | `409 CONFLICT` si hash différent. |
 | `files.rename` | `{root,path,new_name}` | Collision `409`. |
 | `files.move` | `{root,paths,destination}` | Résultat par élément. |
@@ -229,8 +229,8 @@ désactivées.
 | `files.chmod` | `{root,path,mode,recursive}` | `mode` octal en chaîne. |
 | `files.zip` | `{root,paths,name,destination}` | Crée un ZIP non chiffré. |
 | `files.unzip` | `{root,path,destination,mode}` | `mode`: `subfolder` ou `here`. |
-| `files.upload` | multipart | `root`, `path`, `files[]`; résultat par fichier. |
-| `files.favorite.add` | `{kind,root,path,label}` | `kind`: `root`, `dir`, `file`. |
+| `files.upload` | multipart | `root`, `path`, `overwrite`, `file` ; tous types, aucune limite applicative. Une requête par fichier pour la progression. |
+| `files.favorite.add` | `{kind,root,path,label}` | `kind`: `dir` ou `file` (les favoris de racine sont prévus). |
 | `files.favorite.remove` | `{root,path}` | Idempotent. |
 
 Réponse d'une opération multi-éléments :

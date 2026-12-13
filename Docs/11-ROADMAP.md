@@ -93,6 +93,8 @@ sessions, 2FA et interface de base.
 
 ## 5. Lot 2 — Explorateur en lecture
 
+**Statut** : livré le 2026-12-13 (lecture seule, aperçu, téléchargement).
+
 **Objectif** : naviguer dans les racines en toute sécurité.
 
 **Livrables**
@@ -113,6 +115,8 @@ sessions, 2FA et interface de base.
 - [ ] Le téléchargement ne fuit aucun chemin hors racine.
 
 ## 6. Lot 3 — Opérations fichiers
+
+**Statut** : livré le 2026-12-13 (sélection, opérations, upload, favoris).
 
 **Objectif** : rendre l'explorateur utilisable comme un gestionnaire de
 fichiers.

@@ -81,7 +81,19 @@ return [
         ],
         'from' => ['address' => 'no-reply@example.test', 'name' => 'PHP Website Manager'],
     ],
-    'file_manager' => ['roots' => []],
+    'file_manager' => [
+        'roots' => [
+            [
+                'id' => 'site-demo',
+                'label' => 'Site de démonstration',
+                'path' => '/workspace/docker/dev/fixtures/site',
+                'read_only' => false,
+            ],
+        ],
+        'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
+        'list_page_size' => 1000,
+        'max_preview_bytes' => 1048576,
+    ],
     'backups' => ['groups' => []],
     's3' => ['disks' => []],
     'notifications' => [],

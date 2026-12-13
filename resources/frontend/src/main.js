@@ -13,6 +13,7 @@ import { useUiStore } from './stores/ui.js';
 import LoginPage from './pages/LoginPage.vue';
 import TwoFactorPage from './pages/TwoFactorPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
+import FilesPage from './pages/FilesPage.vue';
 import AccountPage from './pages/AccountPage.vue';
 import UsersPage from './pages/UsersPage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
@@ -34,6 +35,12 @@ const routes = [
     path: '/',
     name: 'dashboard',
     component: DashboardPage,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/files',
+    name: 'files',
+    component: FilesPage,
     meta: { requiresAuth: true },
   },
   {

@@ -13,8 +13,8 @@ personnelle, ni note de travail interne.
 
 | Élément | Valeur |
 | --- | --- |
-| Version | 0.1.0 |
-| Statut | Lot 1 livré — développement par lots |
+| Version | 0.3.0 |
+| Statut | Lots 1 à 3 livrés — développement par lots |
 | Périmètre | Conception et développement par lots |
 | Dernière mise à jour | 2026-12-13 |
 

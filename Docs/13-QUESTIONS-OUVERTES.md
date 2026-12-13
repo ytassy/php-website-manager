@@ -244,30 +244,32 @@ ou une sauvegarde de sécurité récente.
 **Question** : faut-il autoriser l'upload de `.php`, `.phtml`, `.htaccess` et
 d'archives, ou restreindre les extensions ? Quelle taille maximale ?
 
-**Recommandation** : tout autoriser dans les racines éditables, car c'est un
-gestionnaire de site ; liste d'exclusions configurable ; 100 Mo par fichier,
-50 fichiers par envoi. Les `.htaccess` sont éditables (demandé).
+**Décision** : tout autoriser dans les racines éditables (PHP, `.htaccess`,
+archives, médias), sans limite applicative supplémentaire ; seules les limites
+PHP de l'hébergement s'appliquent. L'upload multiple et le dépôt de dossier
+affichent une modale avec une progression par fichier. Les `.htaccess` sont
+éditables (demandé).
 
-**Impact** : important (lots 3, 4).
+**Impact** : tranché (lots 3, 4).
 
 ### Q21 — Favoris
 
 **Question** : les favoris doivent-ils pointer uniquement des dossiers, ou
 aussi des fichiers ? Sont-ils personnels ou partagés ?
 
-**Recommandation** : personnels, racines/dossiers/fichiers, stockés par
-utilisateur.
+**Décision** : personnels, dossiers et fichiers, stockés par utilisateur dans
+`var/users/<id>/favorites.json`.
 
-**Impact** : faible (lot 3).
+**Impact** : tranché (lot 3).
 
 ### Q22 — Corbeille
 
 **Question** : une suppression doit-elle passer par une corbeille ?
 
-**Recommandation** : non en v1 ; confirmation et sauvegardes du site. Une
-corbeille cachée complique les chemins et les quotas.
+**Décision** : suppression définitive avec confirmation ; pas de corbeille en
+v1. Les sauvegardes du site couvrent la récupération.
 
-**Impact** : différé.
+**Impact** : tranché (lot 3).
 
 ### Q23 — Recherche
 
@@ -282,11 +284,11 @@ corbeille cachée complique les chemins et les quotas.
 **Question** : les onglets doivent-ils être restaurés après un rechargement de
 page ? Faut-il un thème sombre ? Une minimap ?
 
-**Recommandation** : onglets conservés pendant la session ; réouverture des
-fichiers récents après rechargement en option ; thème clair v1 ; minimap
-désactivée par défaut.
+**Décision** : éditeur CodeMirror multi-onglets au lot 4 ; modale plein écran
+100vw × 100vh, bord à bord, indépendante du conteneur ; onglets conservés
+pendant la session ; thème clair v1.
 
-**Impact** : faible (lot 4).
+**Impact** : tranché (lot 4).
 
 ---
 

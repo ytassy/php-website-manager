@@ -177,10 +177,10 @@ les dépendances partagées. Les sources de marque restent dans
 
 ### 8.1 Site
 
-Le lot 1 ne fournit pas encore de site de démonstration : le gestionnaire de
-fichiers arrive au lot 2. Le dossier `docker/dev/fixtures/site/` sera ajouté
-avec ce lot (fichiers PHP, CSS, JS, `.htaccess`, images) pour tester l'éditeur,
-les permissions, le ZIP, les uploads et les exclusions.
+`docker/dev/fixtures/site/` contient un petit site de démonstration
+(`index.php`, `contact.php`, CSS, JS, SVG, `.htaccess`, dossier `uploads/`) qui
+permet de tester l'explorateur, les aperçus, les chemins, les fichiers cachés et
+les futures opérations d'écriture.
 
 ### 8.2 Base
 

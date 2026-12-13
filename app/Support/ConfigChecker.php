@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace WebsiteManager\Support;
 
 use WebsiteManager\Config\Configuration;
+use WebsiteManager\FileManager\FileManagerConfigurationException;
+use WebsiteManager\FileManager\FileManagerService;
 
 /** Diagnostic non secret de la configuration et des capacités. */
 final class ConfigChecker
@@ -25,6 +27,7 @@ final class ConfigChecker
         $this->checkPaths();
         $this->checkPermissions();
         $this->checkMail();
+        $this->checkFileManager();
         $this->checkZipEncryption();
         return $this->results;
     }
@@ -92,6 +95,21 @@ final class ConfigChecker
     {
         $mail = $this->config->mail();
         $this->add('ok', 'E-mail', $mail['transport'] === 'smtp' ? 'SMTP configuré' : 'mail() configuré');
+    }
+
+    private function checkFileManager(): void
+    {
+        try {
+            $roots = (new FileManagerService($this->config))->roots();
+        } catch (FileManagerConfigurationException $error) {
+            $this->add('error', 'Gestionnaire de fichiers', $error->getMessage());
+            return;
+        }
+        if ($roots === []) {
+            $this->add('warning', 'Gestionnaire de fichiers', 'aucune racine configurée');
+            return;
+        }
+        $this->add('ok', 'Gestionnaire de fichiers', count($roots) . ' racine(s) accessible(s)');
     }
 
     private function checkZipEncryption(): void

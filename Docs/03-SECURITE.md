@@ -140,13 +140,14 @@ Content-Security-Policy:
   img-src 'self' data: blob:;
   font-src 'self';
   connect-src 'self';
+  manifest-src 'self';
   base-uri 'none';
   form-action 'self';
   frame-ancestors 'none';
   object-src 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
-Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+Permissions-Policy: camera=(), microphone=(), geolocation=()
 X-Frame-Options: DENY
 Cache-Control: no-store, private
 ```
@@ -434,6 +435,19 @@ nommer ses groupes de façon neutre.
   - transmission de `Authorization` si un jeton Bearer est utilisé.
 - `public/` ne contient que les points d'entrée, les assets compilés et
   `robots.txt`. Aucun fichier de configuration, aucun `vendor/`.
+- **Installation discrète** : déployer l'application dans un sous-dossier non
+  devinable du domaine (`/gestion-<suffixe-aléatoire>`) plutôt qu'à la racine.
+  Les robots et scanners testent massivement `/`, `/admin`, `/manager` et les
+  chemins connus. Ce sous-dossier réduit l'exposition mais **ne remplace pas**
+  l'authentification.
+- **Protection des entrées** : ajouter, selon l'hébergement, une
+  authentification HTTP Basic ou une liste d'IP sur `index.php` et `api.php`.
+  Le navigateur demande alors Basic avant l'écran de connexion ; les clients
+  API, scripts et crons doivent envoyer l'en-tête `Authorization`. Le worker
+  `runjobs.php` conserve son jeton et peut aussi être restreint par IP.
+- Les exemples Apache prêts à adapter (Basic, IP, Alias, HTTPS) sont
+  commentés dans `public/.htaccess`. Ne pas décommenter sans tester la
+  connexion, l'API, la 2FA et le worker.
 - Les journaux Apache du mutualisé peuvent contenir les URL : ne jamais mettre
   de secret dans une URL autre que le jeton d'exécution, et documenter sa rotation.
 - Si l'hébergeur le permet, restreindre `api.php` et `index.php` par IP ou par

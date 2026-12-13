@@ -14,6 +14,10 @@ let csrf = boot.csrf || '';
 let unauthorizedHandler = null;
 let errorHandler = null;
 
+export function getCsrf() {
+  return csrf;
+}
+
 export function setCsrf(token) {
   if (typeof token === 'string' && token !== '') {
     csrf = token;
