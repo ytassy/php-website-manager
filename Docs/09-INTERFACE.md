@@ -59,9 +59,7 @@
 | `/login/2fa` | Code de double authentification | Session intermédiaire |
 | `/files` | Gestionnaire de fichiers | Authentifié |
 | `/files/edit` | Fenêtre d'édition (au-dessus de `/files`) | Authentifié |
-| `/backups` | Tableau de bord des groupes | Authentifié |
-| `/backups/jobs` | Historique des tâches | Authentifié |
-| `/backups/archives` | Archives locales et S3 | Authentifié |
+| `/backups` | Groupes, tâches, archives locales | Authentifié |
 | `/restore` | Restaurations actives et archives | Authentifié |
 | `/restore/:id` | Session de restauration | Authentifié |
 | `/settings` | Réglages généraux | Authentifié |

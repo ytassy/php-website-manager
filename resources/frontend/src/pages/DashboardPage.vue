@@ -33,12 +33,12 @@
           <div class="card-body">
             <div class="dashboard-card__head">
               <span class="dashboard-card__icon"><i class="bi bi-shield-check" aria-hidden="true" /></span>
-              <span class="badge text-bg-secondary">À venir</span>
+              <RouterLink :to="{ name: 'backups' }" class="btn btn-sm btn-outline-primary">Ouvrir</RouterLink>
             </div>
-            <h2 class="h5 mt-3">Sauvegardes et restaurations</h2>
+            <h2 class="h5 mt-3">Sauvegardes locales</h2>
             <p class="text-muted mb-0">
-              Archives chiffrées, base de données, IMAP, Google Drive et S3.
-              Le moteur sera ajouté dans une prochaine version.
+              Groupes, archives ZIP AES-256, manifeste et historique des tâches.
+              Les sources IMAP, Drive, GSC et S3 arrivent dans les lots suivants.
             </p>
           </div>
         </section>

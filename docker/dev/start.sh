@@ -17,7 +17,7 @@ set -a
 source .env
 set +a
 
-for name in DB_PASSWORD DB_ROOT_PASSWORD WM_DEV_APP_KEY WM_DEV_ADMIN_PASSWORD WM_DEV_URL_TOKEN; do
+for name in DB_PASSWORD DB_ROOT_PASSWORD WM_DEV_APP_KEY WM_DEV_ADMIN_PASSWORD WM_DEV_URL_TOKEN WM_DEV_BACKUP_KEY WM_DEV_BACKUP_INTEGRITY; do
     if ! grep -q "^${name}=." .env; then
         secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
         if grep -q "^${name}=" .env; then
@@ -95,7 +95,53 @@ return [
         'max_preview_bytes' => 1048576,
         'max_edit_bytes' => 2097152,
     ],
-    'backups' => ['groups' => []],
+    'backups' => [
+        'encryption' => [
+            'enabled' => true,
+            'keys' => [
+                'demo-2026' => ['password' => '${WM_DEV_BACKUP_KEY}', 'created_at' => '2026-12-13'],
+            ],
+        ],
+        'integrity_key' => '${WM_DEV_BACKUP_INTEGRITY}',
+        'retention' => ['local_days' => 31],
+        'max_concurrent_jobs' => 1,
+        'tmp_min_free_bytes' => 0,
+        'definer_policy' => 'strip',
+        'groups' => [
+            'site-demo' => [
+                'label' => 'Site de démonstration',
+                'enabled' => true,
+                'encryption_key' => 'demo-2026',
+                'sources' => [
+                    [
+                        'type' => 'dir',
+                        'id' => 'fichiers',
+                        'label' => 'Fichiers du site',
+                        'path' => '/workspace/docker/dev/fixtures/site',
+                        'archive_path' => 'files/site-demo',
+                        'exclude' => ['.git/**', 'node_modules/**'],
+                        'include' => [],
+                        'max_file_bytes' => null,
+                    ],
+                    [
+                        'type' => 'database',
+                        'id' => 'base',
+                        'label' => 'Base de démonstration',
+                        'host' => 'mariadb',
+                        'port' => 3306,
+                        'database' => 'wm_dev',
+                        'username' => 'wm_dev',
+                        'password' => '${DB_PASSWORD}',
+                        'archive_path' => 'db/demo',
+                        'charset' => 'utf8mb4',
+                        'allow_non_transactional' => false,
+                        'include_tables' => null,
+                        'exclude_tables' => [],
+                    ],
+                ],
+            ],
+        ],
+    ],
     's3' => ['disks' => []],
     'notifications' => [],
 ];

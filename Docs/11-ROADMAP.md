@@ -164,6 +164,8 @@ fichiers.
 
 ## 8. Lot 5 — Moteur de sauvegarde
 
+**Statut** : livré le 2026-12-13 (fichiers + MariaDB, archive AES, UI/CLI/URL).
+
 **Objectif** : sauvegarder fichiers et bases, localement, avec archive
 chiffrée et suivi.
 

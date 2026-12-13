@@ -14,6 +14,9 @@
         <RouterLink class="app-nav__link" :to="{ name: 'files' }">
           <i class="bi bi-folder2-open" aria-hidden="true" /> <span>Fichiers</span>
         </RouterLink>
+        <RouterLink class="app-nav__link" :to="{ name: 'backups' }">
+          <i class="bi bi-cloud-arrow-up" aria-hidden="true" /> <span>Sauvegardes</span>
+        </RouterLink>
         <RouterLink class="app-nav__link" :to="{ name: 'users' }">
           <i class="bi bi-people" aria-hidden="true" /> <span>Utilisateurs</span>
         </RouterLink>

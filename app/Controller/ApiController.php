@@ -6,6 +6,9 @@ namespace WebsiteManager\Controller;
 
 use Throwable;
 use WebsiteManager\Auth\Account;
+use WebsiteManager\Backup\BackupConfiguration;
+use WebsiteManager\Backup\BackupException;
+use WebsiteManager\Backup\BackupRunner;
 use WebsiteManager\Auth\AccountException;
 use WebsiteManager\Context;
 use WebsiteManager\FileManager\FileManagerConfigurationException;
@@ -41,6 +44,9 @@ final class ApiController
                 }
                 if ($action === 'files.download') {
                     $this->downloadFile();
+                }
+                if ($action === 'backups.archive.download') {
+                    $this->downloadArchive();
                 }
                 throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
             }
@@ -92,6 +98,12 @@ final class ApiController
                 'error' => ['code' => 'VALIDATION', 'message' => $error->getMessage()],
                 'request_id' => $requestId,
             ], 400);
+        } catch (BackupException $error) {
+            Response::json([
+                'ok' => false,
+                'error' => ['code' => 'BACKUP_ERROR', 'message' => $error->getMessage()],
+                'request_id' => $requestId,
+            ], 400);
         } catch (Throwable $error) {
             $this->context->logger->error('Erreur API non gérée.', [
                 'error' => get_class($error),
@@ -140,6 +152,11 @@ final class ApiController
             'settings.user.create' => $this->userCreate($body),
             'settings.user.update' => $this->userUpdate($body),
             'settings.user.reset' => $this->userReset($body),
+            'backups.groups' => ['groups' => $this->backups()->groupsForUi()],
+            'backups.start' => $this->backupsRunner()->start($this->requiredString($body, 'group', 40), 'ui'),
+            'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
+            'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
+            'backups.archives' => ['archives' => $this->backupsRunner()->archives()],
             'files.roots' => ['roots' => $this->files()->roots()],
             'files.tree' => $this->files()->tree(
                 $this->requiredString($body, 'root', 40),
@@ -421,6 +438,40 @@ final class ApiController
     private function requireAdmin(): void
     {
         $this->context->auth->requireAccount();
+    }
+
+    private function backups(): BackupConfiguration
+    {
+        return new BackupConfiguration($this->context->config);
+    }
+
+    private function backupsRunner(): BackupRunner
+    {
+        return new BackupRunner($this->context->config, $this->backups());
+    }
+
+    private function downloadArchive(): never
+    {
+        $this->requireAccountForAction('backups.archive.download');
+        $name = $this->context->request->queryParam('archive') ?? '';
+        if (preg_match('/\A[a-z0-9-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) {
+            throw new HttpException(400, 'VALIDATION', 'Nom d’archive invalide.');
+        }
+        $path = $this->context->config->archiveDir() . DIRECTORY_SEPARATOR . $name;
+        if (!is_file($path) || is_link($path)) {
+            throw new HttpException(404, 'NOT_FOUND', 'Archive introuvable.');
+        }
+        $size = filesize($path);
+        header('Content-Type: application/zip');
+        header('Content-Length: ' . (string) $size);
+        header('Content-Disposition: attachment; filename="' . str_replace('"', '', $name) . '"');
+        header("Content-Security-Policy: default-src 'none'; sandbox");
+        header('X-Content-Type-Options: nosniff');
+        $handle = fopen($path, 'rb');
+        if ($handle === false) throw new HttpException(500, 'INTERNAL', 'Archive illisible.');
+        fpassthru($handle);
+        fclose($handle);
+        exit;
     }
 
     private function files(): FileManagerService

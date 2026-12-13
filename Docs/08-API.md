@@ -283,20 +283,19 @@ files: fichiers[]
 | Action | Corps | Réponse |
 | --- | --- | --- |
 | `backups.groups` | `{}` | Groupes (id, label, sources résumées, s3, notifications, restore). |
-| `backups.start` | `{group}` | `{job_id, status, dispatch: "cli|loopback|manual", worker_url}` |
-| `backups.jobs` | `{page, group}` | Liste des tâches (id, groupe, statut, dates, progression). |
-| `backups.job` | `{id}` | État complet de la tâche (sans secret). |
-| `backups.job.log` | `{id, offset}` | Lignes de journal depuis `offset`, `next_offset`. |
-| `backups.archives` | `{source: "local|s3", group, page}` | Archives listées (id, taille, date, chiffrement, intégrité). |
-| `backups.archive.inspect` | `{source, id}` | Manifeste résumé (sources, tables, fichiers, GSC). |
-| `backups.test` | `{target: "database|imap|google|s3|mail|notifications", group?, id?}` | Résultat sans secret. |
-| `backups.retention.preview` | `{group}` | Archives qui seraient supprimées. |
+| `backups.start` | `{group}` | Tâche et `run_url` ; le worker est lancé si possible. |
+| `backups.jobs` | `{}` | Dernières tâches (id, groupe, statut, dates, progression). |
+| `backups.job` | `{id}` | État complet et journal (sans secret). |
+
+| `backups.archives` | `{}` | Archives locales (nom, taille, date, groupe, chiffrement). |
+
+
+
 
 Téléchargement d'archive :
 
 ```text
-GET /api.php?action=backups.archive.download&source=local&id=<nom>
-GET /api.php?action=backups.archive.download&source=s3&id=<clé encodée>
+GET /api.php?action=backups.archive.download&archive=<nom>
 ```
 
 - Streaming avec `Content-Length` lorsque possible.

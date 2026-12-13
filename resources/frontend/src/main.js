@@ -14,6 +14,7 @@ import LoginPage from './pages/LoginPage.vue';
 import TwoFactorPage from './pages/TwoFactorPage.vue';
 import DashboardPage from './pages/DashboardPage.vue';
 import FilesPage from './pages/FilesPage.vue';
+import BackupsPage from './pages/BackupsPage.vue';
 import AccountPage from './pages/AccountPage.vue';
 import UsersPage from './pages/UsersPage.vue';
 import NotFoundPage from './pages/NotFoundPage.vue';
@@ -35,6 +36,12 @@ const routes = [
     path: '/',
     name: 'dashboard',
     component: DashboardPage,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/backups',
+    name: 'backups',
+    component: BackupsPage,
     meta: { requiresAuth: true },
   },
   {

@@ -8,10 +8,10 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.4.0 |
-| Lots terminés | 0 (conception), 1 (socle, auth, UI), 2 (explorateur), 3 (opérations), 4 (éditeur et ZIP) |
-| Lot en cours | Aucun ; prochaine étape : lot 5 |
-| Prochain jalon | Lot 5 — moteur de sauvegarde |
+| Version | 0.5.0 |
+| Lots terminés | 0 (conception), 1 (socle), 2 (explorateur), 3 (opérations), 4 (éditeur/ZIP), 5 (sauvegardes) |
+| Lot en cours | Aucun ; prochaine étape : lot 6 |
+| Prochain jalon | Lot 6 — S3 et notifications |
 | Date de mise à jour | 2026-12-13 |
 
 ## 2. Avancement par lot
@@ -23,8 +23,8 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | 2 — Explorateur lecture | Terminé | API fichiers, arborescence, liste, aperçu, téléchargement, fixture de démonstration. |
 | 3 — Opérations fichiers | Terminé | Création, renommage, copie/coupe/collage, suppression, permissions, upload progressif, favoris, DnD. |
 | 4 — Éditeur et ZIP | Terminé | Éditeur CodeMirror multi-onglets en fenêtre flottante, écriture atomique, ZIP/dézip sécurisés. |
-| 5 — Moteur sauvegarde | À faire | Prochain lot ; dépend du lot 4. |
-| 6 — S3 et notifications | À faire | Dépend du lot 5. |
+| 5 — Moteur sauvegarde | Terminé | Groupes, sources fichiers/base, archive AES, manifeste, sidecar, tâches, URL/CLI, UI, rétention. |
+| 6 — S3 et notifications | À faire | Prochain lot ; dépend du lot 5. |
 | 7 — Sources distantes | À faire | Reste Q14, Q15. |
 | 8 — Restauration | À faire | Reste Q7, Q8. |
 | 9 — Durcissement et release | À faire | Dépend de tous les lots. |
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP).
+- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes).
 
 Commandes vérifiées :
 
@@ -167,15 +167,30 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - Tests E2E : ouverture, édition, sauvegarde, déplacement/redimensionnement de
   la fenêtre, compression et extraction.
 
-## 10. Prochaines actions
+## 10. Lot 5 livré
 
-1. Démarrer le lot 5 : moteur de sauvegarde.
+- Configuration des groupes et sources `dir` et `database`, validation et
+  limites.
+- Tâches JSON, verrous globaux/par groupe, heartbeat, statuts et journaux.
+- Archive ZIP AES-256 avec manifeste, sidecar HMAC, vérification SHA-256 et
+  publication atomique.
+- Source fichiers (exclusions, liens ignorés, dossiers vides) et source MariaDB
+  (JSONL, SQL dérivé, index de restauration, informations).
+- Rétention locale, exécution CLI, URL à jeton et lancement depuis l’UI.
+- Page **Sauvegardes** : groupes, lancement, tâche en cours, historique,
+  archives locales et téléchargement.
+- Tests : base SQL importable, archive chiffrée, rejet d’un mauvais mot de
+  passe, parcours UI, téléchargement.
+
+## 11. Prochaines actions
+
+1. Démarrer le lot 6 : S3 et notifications.
 2. Trancher Q12 (SMTP/mail) et Q33 (proxy) avant la mise en production.
 3. Conserver Q7, Q8, Q14, Q15, Q36 pour les lots concernés.
 4. Ajouter les tests d’intégration Docker à la CI si les services externes
    deviennent nécessaires.
 
-## 11. Règles de suivi
+## 12. Règles de suivi
 
 - Un lot n'est `Terminé` que lorsque ses critères d'acceptation et la
   Definition of Done sont satisfaits.

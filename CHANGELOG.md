@@ -4,6 +4,23 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.5.0] — 2026-12-13
+
+### Ajouté
+
+- Moteur de sauvegarde local par groupes, sources `dir` et `database`.
+- Tâches JSON, verrous, heartbeat, progression, statuts et journaux.
+- Archives ZIP AES-256 avec manifeste, sidecar HMAC et vérification SHA-256.
+- Export MariaDB JSONL + SQL dérivé + index de restauration.
+- Déclenchement UI, CLI et URL à jeton ; rétention locale.
+- Page Sauvegardes : groupes, lancement, tâche en cours, historique, archives
+  et téléchargement.
+- Démonstration MariaDB `demo_notes`.
+
+### Corrigé
+
+- Le worker utilise un chemin PHP valide depuis Apache.
+
 ## [0.4.0] — 2026-12-13
 
 ### Ajouté

@@ -177,6 +177,10 @@ les dépendances partagées. Les sources de marque restent dans
 
 ### 8.1 Site
 
+La base MariaDB de développement contient `wm_dev.demo_notes` (créée par
+`docker/dev/mariadb/001-demo.sql`) pour la source `database` du groupe de
+démonstration.
+
 `docker/dev/fixtures/site/` contient un petit site de démonstration
 (`index.php`, `contact.php`, CSS, JS, SVG, `.htaccess`, dossier `uploads/`) qui
 permet de tester l'explorateur, les aperçus, les chemins, les fichiers cachés et
@@ -202,9 +206,9 @@ limité. La configuration de développement pointera dessus avec
 
 ### 8.5 Configuration
 
-Le lot 1 ne configure aucun groupe de sauvegarde : `backups.groups` est vide.
-Les groupes de démonstration seront ajoutés avec le moteur de sauvegarde
-(lot 5).
+Le groupe de démonstration `site-demo` sauvegarde le site fixture et la base
+`wm_dev` source `demo_notes`. Les sources distantes (IMAP, Drive, GSC) et S3
+restent à configurer dans les lots suivants.
 
 Les identifiants Google ne sont pas fournis. Les tests Google utiliseront un
 client HTTP simulé ; l'intégration réelle se fera avec les credentials de
