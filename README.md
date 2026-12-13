@@ -7,9 +7,9 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-> **Statut : conception.** Le dépôt contient pour l'instant la documentation de
-> conception. Le code sera construit par lots successifs ; voir la feuille de
-> route.
+> **Statut : développement.** Le socle, l'authentification et la coquille
+> applicative sont livrés (lot 1). Les modules de fichiers, de sauvegarde et de
+> restauration arrivent par lots successifs ; voir la feuille de route.
 
 ## Fonctionnalités prévues
 
@@ -39,8 +39,27 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 - ouverture d'un fichier dans le navigateur ;
 - gestion fine des droits (tous les comptes sont administrateurs) ;
 - multilinguisme (interface en français) ;
-- planificateur interne (le cron de l'hébergement déclenche les sauvegardes) ;
+- planificateur interne : un cron externe peut appeler l'URL ou le CLI ;
 - restauration vers IMAP ou Google Drive.
+
+## Démarrage rapide (développement)
+
+L'environnement Docker reprend les ports de l'exemple fourni et sert
+l'application dans un sous-dossier `/manager` :
+
+```bash
+./docker/dev/start.sh
+```
+
+| Service | Adresse |
+| --- | --- |
+| Application | http://localhost:8088/manager/ |
+| Vite (HMR) | http://localhost:3000 |
+| Mailpit | http://localhost:8025 |
+| MariaDB | 127.0.0.1:3307 |
+
+Le compte initial `admin` et son mot de passe sont créés au premier démarrage
+et affichés par le script. Les codes 2FA arrivent dans Mailpit.
 
 ## Documentation
 
@@ -73,7 +92,7 @@ La conception complète est dans [`Docs/`](Docs/README.md) :
 - Apache avec `mod_rewrite` (ou configuration équivalente) ;
 - un accès en écriture au dossier `var/`, hors racine web ;
 - HTTPS en production ;
-- un cron pour les sauvegardes planifiées (facultatif mais recommandé).
+- un cron externe pour les sauvegardes planifiées (facultatif ; l’URL et le CLI suffisent).
 
 Aucune base de données n'est nécessaire pour l'application elle-même. Les bases
 sauvegardées sont celles des sites.
@@ -83,17 +102,19 @@ sauvegardées sont celles des sites.
 L'installation sera documentée dans `INSTALL.md` au lot de publication :
 
 1. extraire la release hors du dossier public ;
-2. pointer le DocumentRoot sur `public/` ;
+2. pointer le DocumentRoot sur `public/` — ou, pour un sous-dossier,
+   configurer un alias `/manager` vers `public/` et `app.base_path` ;
 3. copier `config/Configuration.sample.php` vers `config/Configuration.php` ;
 4. créer un compte administrateur ;
-5. configurer HTTPS et le cron ;
+5. configurer HTTPS et, éventuellement, un cron externe ;
 6. vérifier la configuration et lancer une première sauvegarde.
 
 ## Développement
 
-L'environnement Docker sera décrit dans
-[`Docs/10-DEV-DOCKER.md`](Docs/10-DEV-DOCKER.md). Il fournira PHP/Apache,
-MariaDB, Mailpit, MinIO, Node/Vite et des données de démonstration.
+L'environnement Docker est décrit dans
+[`docker/dev/README.md`](docker/dev/README.md) et
+[`Docs/10-DEV-DOCKER.md`](Docs/10-DEV-DOCKER.md). Il fournit PHP/Apache,
+MariaDB, Mailpit, Node/Vite et un compte administrateur de démonstration.
 
 ## Licence
 

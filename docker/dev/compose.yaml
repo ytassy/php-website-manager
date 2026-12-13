@@ -1,0 +1,100 @@
+name: php-website-manager-dev
+
+x-node: &node
+  image: node:24-bookworm-slim
+  user: "${DEV_UID:?Lancer start.sh}:${DEV_GID:?Lancer start.sh}"
+  working_dir: /workspace
+  environment:
+    HOME: /tmp
+    npm_config_cache: /workspace/docker/dev/containers_datas/npm
+  volumes:
+    - ../..:/workspace
+    - ./containers_datas/node_modules:/workspace/node_modules
+    - ./containers_datas/npm:/workspace/docker/dev/containers_datas/npm
+
+services:
+  web:
+    build:
+      context: ./php
+    ports:
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${HTTP_PORT:-8088}:80"
+    environment:
+      DEV_UID: ${DEV_UID:?Lancer start.sh}
+      DEV_GID: ${DEV_GID:?Lancer start.sh}
+      APACHE_RUN_USER: www-data
+      APACHE_RUN_GROUP: www-data
+    volumes:
+      - ../..:/workspace
+    working_dir: /workspace
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1/manager/api.php?action=session"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+
+  mariadb:
+    image: mariadb:11.4
+    ports:
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${DB_PORT:-3307}:3306"
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-wm_dev}
+      MARIADB_USER: ${DB_USER:-wm_dev}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Lancer start.sh}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Lancer start.sh}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./mariadb/001-demo.sql:/docker-entrypoint-initdb.d/001-demo.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${MAILPIT_PORT:-8025}:8025"
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${SMTP_PORT:-1025}:1025"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
+
+  composer:
+    image: composer:2
+    profiles: ["tools"]
+    user: "${DEV_UID:?Lancer start.sh}:${DEV_GID:?Lancer start.sh}"
+    working_dir: /workspace
+    environment:
+      COMPOSER_HOME: /tmp/composer
+    volumes:
+      - ../..:/workspace
+      - ./containers_datas/composer:/tmp/composer
+
+  node:
+    <<: *node
+    profiles: ["tools"]
+
+  vite:
+    <<: *node
+    profiles: ["dev"]
+    ports:
+      - "${DOCKER_HOST_IP:-127.0.0.1}:${VITE_PORT:-3000}:3000"
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "3000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/src/main.js').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+
+volumes:
+  mariadb-data:
+  mailpit-data:

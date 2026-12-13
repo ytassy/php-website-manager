@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WebsiteManager\Support;
+
+use WebsiteManager\Config\Configuration;
+
+/** Diagnostic non secret de la configuration et des capacités. */
+final class ConfigChecker
+{
+    /** @var list<array{level:string,label:string,detail:string}> */
+    private array $results = [];
+
+    public function __construct(private readonly Configuration $config)
+    {
+    }
+
+    /** @return list<array{level:string,label:string,detail:string}> */
+    public function run(): array
+    {
+        $this->results = [];
+        $this->checkPhp();
+        $this->checkExtensions();
+        $this->checkPaths();
+        $this->checkPermissions();
+        $this->checkMail();
+        $this->checkZipEncryption();
+        return $this->results;
+    }
+
+    /** @return array<string, mixed> */
+    public function summary(): array
+    {
+        $results = $this->run();
+        $errors = array_values(array_filter($results, static fn (array $r): bool => $r['level'] === 'error'));
+        return [
+            'ok' => $errors === [],
+            'checks' => $results,
+            'php' => PHP_VERSION,
+            'dev' => $this->config->isDev(),
+            'base_path' => $this->config->basePath(),
+            'timezone' => $this->config->timezone(),
+            'data_dir_writable' => is_writable($this->config->dataDir()),
+            'disk_free' => @disk_free_space($this->config->dataDir()) ?: null,
+        ];
+    }
+
+    private function checkPhp(): void
+    {
+        $this->add(version_compare(PHP_VERSION, '8.3.0', '>=') ? 'ok' : 'error', 'PHP', PHP_VERSION . ' (8.3 minimum)');
+    }
+
+    private function checkExtensions(): void
+    {
+        foreach (['json', 'mbstring', 'openssl', 'session', 'filter', 'curl', 'fileinfo'] as $extension) {
+            $this->add(extension_loaded($extension) ? 'ok' : 'error', 'Extension ' . $extension,
+                extension_loaded($extension) ? 'chargée' : 'absente');
+        }
+        $this->add(class_exists(\PDO::class) ? 'ok' : 'error', 'PDO', class_exists(\PDO::class) ? 'disponible' : 'absent');
+    }
+
+    private function checkPaths(): void
+    {
+        foreach (['data_dir' => $this->config->dataDir(), 'users_file' => dirname($this->config->usersFile())] as $label => $path) {
+            $ok = is_dir($path) && is_writable($path);
+            $this->add($ok ? 'ok' : 'error', 'Chemin ' . $label, $ok ? 'inscriptible' : 'non inscriptible');
+        }
+    }
+
+    private function checkPermissions(): void
+    {
+        $files = [
+            'Configuration.php' => $this->config->root() . '/config/Configuration.php',
+            'users.json' => $this->config->usersFile(),
+        ];
+        foreach ($files as $label => $path) {
+            if (!is_file($path)) {
+                $this->add($label === 'users.json' ? 'warning' : 'error', 'Permissions ' . $label,
+                    $label === 'users.json' ? 'fichier absent (créer un compte)' : 'fichier absent');
+                continue;
+            }
+            $perms = @fileperms($path);
+            $mode = $perms === false ? null : ($perms & 0777);
+            $ok = $mode !== null && ($mode & 0077) === 0;
+            $this->add($ok ? 'ok' : 'warning', 'Permissions ' . $label,
+                $mode === null ? 'inconnues' : sprintf('%04o', $mode) . ($ok ? '' : ' — attendu 0600'));
+        }
+    }
+
+    private function checkMail(): void
+    {
+        $mail = $this->config->mail();
+        $this->add('ok', 'E-mail', $mail['transport'] === 'smtp' ? 'SMTP configuré' : 'mail() configuré');
+    }
+
+    private function checkZipEncryption(): void
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            $this->add('warning', 'ZIP AES-256', 'extension zip absente (sauvegardes chiffrées indisponibles)');
+            return;
+        }
+        if (!defined('ZipArchive::EM_AES_256')) {
+            $this->add('warning', 'ZIP AES-256', 'chiffrement non exposé par cette installation');
+            return;
+        }
+        $path = tempnam(sys_get_temp_dir(), 'wm-zip-');
+        if ($path === false) {
+            $this->add('warning', 'ZIP AES-256', 'test impossible');
+            return;
+        }
+        @unlink($path);
+        try {
+            $zip = new \ZipArchive();
+            if ($zip->open($path, \ZipArchive::CREATE) !== true) {
+                throw new \RuntimeException('open');
+            }
+            $zip->addFromString('probe.txt', 'ok');
+            $ok = $zip->setEncryptionName('probe.txt', \ZipArchive::EM_AES_256, 'mot-de-passe-de-test');
+            $zip->close();
+            if (!$ok) {
+                throw new \RuntimeException('encrypt');
+            }
+            $this->add('ok', 'ZIP AES-256', 'chiffrement disponible');
+        } catch (\Throwable) {
+            $this->add('warning', 'ZIP AES-256', 'test de chiffrement en échec');
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    private function add(string $level, string $label, string $detail): void
+    {
+        $this->results[] = ['level' => $level, 'label' => $label, 'detail' => $detail];
+    }
+}

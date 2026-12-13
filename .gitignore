@@ -1,0 +1,34 @@
+# Dépendances et artefacts
+/vendor/
+/node_modules/
+/public/assets/
+/public/favicon-16.png
+/public/favicon-32.png
+/public/apple-touch-icon.png
+/public/icon-192.png
+/public/icon-512.png
+/public/icon-maskable-512.png
+/public/site.webmanifest
+/public/brand/
+
+# Configuration réelle et secrets
+/config/Configuration.php
+/config/users.json
+/config/users.json.*
+/config/*.tmp.*
+/config/credentials/*
+!/config/credentials/.gitkeep
+
+# État d'exécution
+/var/
+
+# Environnement local
+/docker/dev/.env
+/docker/dev/containers_datas/
+
+# Outils
+.phpunit.result.cache
+.phpunit.cache/
+/build/
+*.log
+.DS_Store

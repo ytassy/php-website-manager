@@ -57,6 +57,8 @@ les décisions.
 
 ## 4. Lot 1 — Socle, authentification, coquille UI
 
+**Statut** : livré le 2026-12-13 (tests unitaires, HTTP et navigateur).
+
 **Objectif** : disposer d'une application démarrable, sûre, avec comptes,
 sessions, 2FA et interface de base.
 

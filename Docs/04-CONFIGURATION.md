@@ -69,6 +69,7 @@ return [
 | --- | --- | --- | --- |
 | `name` | string | `PHP Website Manager` | Nom affiché. |
 | `url` | string | — | URL de base HTTPS, sans slash final. Sert au déclenchement interne et aux liens des e-mails. |
+| `base_path` | string | `''` | Sous-dossier d'installation (`/manager`), vide pour la racine. Utilisé par le routeur, l'API, les cookies et les assets. |
 | `timezone` | string | `Europe/Paris` | Fuseau d'affichage et de nommage des archives. |
 | `dev` | bool | `false` | Mode développement. Jamais déduit automatiquement. |
 | `data_dir` | string | `dirname(__DIR__) . '/var'` | État privé. |
@@ -504,10 +505,11 @@ restauration sélectionne la clé grâce au `key_id` du fichier `.meta.json`.
 
 ## 7. Mode développement
 
-`docker/dev/start.sh` génère `config/Configuration.php` à partir de
-`Configuration.sample.php` si le fichier est absent, en remplaçant :
+`docker/dev/start.sh` génère un `config/Configuration.php` de développement
+si le fichier est absent (il ne copie pas le sample, qui contient des
+placeholders de production). Il utilise :
 
-- URL par `http://127.0.0.1:8080` ;
+- URL par `http://localhost:8088` et chemin `/manager` ;
 - base par les identifiants du service MariaDB de développement ;
 - chemins par ceux du conteneur ;
 - secrets par des valeurs aléatoires conservées dans `docker/dev/.env` ;

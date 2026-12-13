@@ -83,6 +83,7 @@ Règles :
 | 403 | `CSRF_INVALID` | Jeton CSRF absent ou invalide. |
 | 403 | `FORBIDDEN` | Action interdite (racine lecture seule, cible non autorisée). |
 | 403 | `TWO_FACTOR_REQUIRED` | Session intermédiaire, 2FA non validée. |
+| 403 | `PASSWORD_CHANGE_REQUIRED` | Mot de passe temporaire à changer avant toute autre action. |
 | 404 | `NOT_FOUND` | Fichier, groupe, archive, tâche ou session introuvable. |
 | 409 | `CONFLICT` | Conflit de nom, d'édition, de version. |
 | 409 | `JOB_BUSY` | Tâche ou restauration déjà en cours. |
@@ -343,8 +344,8 @@ les options :
 | `settings.user.create` | `{id,email,display_name,two_factor}` | Mot de passe temporaire généré, affiché une fois. |
 | `settings.user.update` | `{id,email,display_name,two_factor,active}` | Compte mis à jour. |
 | `settings.user.reset` | `{id}` | Mot de passe temporaire affiché une fois. |
-| `settings.audit` | `{page, from, to, action, user}` | Lignes d'audit paginées. |
-| `settings.logs` | `{page, level, from, to}` | Journal applicatif paginé. |
+| `settings.audit` | `{page, from, to, action, user}` | Lignes d'audit paginées (prévu lot 9). |
+| `settings.logs` | `{page, level, from, to}` | Journal applicatif paginé (prévu lot 9). |
 
 Les actions `settings.user.*` sont toutes administrateur ; elles sont
 auditées. Un compte ne peut pas se désactiver lui-même s'il est le dernier

@@ -1,0 +1,118 @@
+<template>
+  <div class="page">
+    <header class="page__header">
+      <div>
+        <p class="page__eyebrow">Tableau de bord</p>
+        <h1>Bonjour {{ auth.displayName || auth.user?.id }}</h1>
+        <p class="page__subtitle">Votre espace de gestion est prêt.</p>
+      </div>
+      <RouterLink :to="{ name: 'account' }" class="btn btn-outline-primary">
+        <i class="bi bi-person-gear" aria-hidden="true" /> Mon compte
+      </RouterLink>
+    </header>
+
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <div class="dashboard-card__head">
+              <span class="dashboard-card__icon"><i class="bi bi-folder2-open" aria-hidden="true" /></span>
+              <span class="badge text-bg-secondary">À venir</span>
+            </div>
+            <h2 class="h5 mt-3">Gestionnaire de fichiers</h2>
+            <p class="text-muted mb-0">
+              Explorateur, favoris, édition de code multi-onglets et opérations de fichiers.
+              Ce module sera disponible dans une prochaine version.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-lg-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <div class="dashboard-card__head">
+              <span class="dashboard-card__icon"><i class="bi bi-shield-check" aria-hidden="true" /></span>
+              <span class="badge text-bg-secondary">À venir</span>
+            </div>
+            <h2 class="h5 mt-3">Sauvegardes et restaurations</h2>
+            <p class="text-muted mb-0">
+              Archives chiffrées, base de données, IMAP, Google Drive et S3.
+              Le moteur sera ajouté dans une prochaine version.
+            </p>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-lg-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <h2 class="h6">Votre compte</h2>
+            <dl class="row mb-0 mt-3">
+              <dt class="col-4 text-muted fw-normal">Identifiant</dt>
+              <dd class="col-8">{{ auth.user?.id }}</dd>
+              <dt class="col-4 text-muted fw-normal">E-mail</dt>
+              <dd class="col-8">{{ auth.user?.email }}</dd>
+              <dt class="col-4 text-muted fw-normal">Double authentification</dt>
+              <dd class="col-8">
+                <span :class="auth.isTwoFactorEnabled ? 'text-success' : 'text-muted'">
+                  {{ auth.isTwoFactorEnabled ? 'Activée' : 'Désactivée' }}
+                </span>
+              </dd>
+            </dl>
+          </div>
+        </section>
+      </div>
+
+      <div class="col-lg-6">
+        <section class="card h-100">
+          <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center">
+              <h2 class="h6 mb-0">Système</h2>
+              <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="loadingInfo" @click="loadInfo">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true" /> Actualiser
+              </button>
+            </div>
+            <div v-if="info" class="mt-3">
+              <p class="mb-1 small"><span class="text-muted">PHP :</span> {{ info.php }}</p>
+              <p class="mb-1 small"><span class="text-muted">Base d’URL :</span> {{ info.base_path || '/' }}</p>
+              <p class="mb-1 small"><span class="text-muted">Dossier de données accessible :</span>
+                <span :class="info.data_dir_writable ? 'text-success' : 'text-danger'">{{ info.data_dir_writable ? 'oui' : 'non' }}</span>
+              </p>
+              <p v-if="!info.ok" class="text-danger small mb-0">
+                <i class="bi bi-exclamation-triangle" aria-hidden="true" /> Certains contrôles nécessitent votre attention.
+              </p>
+            </div>
+            <p v-else class="text-muted small mb-0 mt-3">Chargement du diagnostic…</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue';
+import { useAuthStore } from '../stores/auth.js';
+import { useUsersStore } from '../stores/users.js';
+import { useUiStore } from '../stores/ui.js';
+
+const auth = useAuthStore();
+const users = useUsersStore();
+const ui = useUiStore();
+const info = ref(null);
+const loadingInfo = ref(false);
+
+async function loadInfo() {
+  loadingInfo.value = true;
+  try {
+    info.value = await users.loadInfo();
+  } catch (error) {
+    ui.error(error.message || 'Le diagnostic n’a pas pu être chargé.');
+  } finally {
+    loadingInfo.value = false;
+  }
+}
+
+onMounted(loadInfo);
+</script>

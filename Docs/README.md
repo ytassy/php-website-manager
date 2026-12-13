@@ -13,9 +13,9 @@ personnelle, ni note de travail interne.
 
 | Élément | Valeur |
 | --- | --- |
-| Version de conception | 0.1 |
-| Statut | Proposition soumise à validation |
-| Périmètre | Conception avant développement |
+| Version | 0.1.0 |
+| Statut | Lot 1 livré — développement par lots |
+| Périmètre | Conception et développement par lots |
 | Dernière mise à jour | 2026-12-13 |
 
 Les décisions encore ouvertes sont regroupées dans

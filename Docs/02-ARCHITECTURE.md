@@ -71,6 +71,7 @@ php-website-manager/
 │   ├── icon-512.png
 │   ├── icon-maskable-512.png
 │   ├── site.webmanifest
+│   ├── brand/                   Logo et icônes (générés)
 │   └── assets/                  Build Vite versionné dans les releases
 ├── resources/
 │   ├── frontend/                Sources Vue, Vite, SCSS

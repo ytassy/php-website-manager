@@ -304,7 +304,6 @@ utilisent un autre outil.
 | `psr/log` | ^3 | MIT | Journalisation | Interfaces. |
 | `phpunit/phpunit` | ^11 | BSD-3-Clause | Tests | Dev. |
 | `phpstan/phpstan` | ^2 | MIT | Analyse statique | Dev. |
-| `friendsofphp/php-cs-fixer` | ^3 | MIT | Formatage | Dev. |
 
 Aucune dépendance GPL/AGPL n'est acceptée. `druidfi/mysqldump-php` (GPL-3.0)
 est explicitement écarté. PHPMailer (LGPL-2.1) est évité au profit de
@@ -322,11 +321,8 @@ est explicitement écarté. PHPMailer (LGPL-2.1) est évité au profit de
 | `sass` | MIT | SCSS. |
 | `bootstrap` | MIT | CSS. |
 | `bootstrap-icons` | MIT | Icônes. |
-| `codemirror`, `@codemirror/lang-*` | MIT | Éditeur : PHP, HTML, XML, CSS, Sass, JS/TS, JSON, Markdown, YAML, SQL. |
-| `@codemirror/legacy-modes` | MIT | Mode Apache Conf pour `.htaccess` et fichiers de configuration. |
-| `axios` | MIT | Client HTTP. |
-| `vitest` | MIT | Tests front. |
-| `@playwright/test` | Apache-2.0 | E2E (dev). |
+| `codemirror`, `@codemirror/lang-*` | MIT | Éditeur (prévu lot 4) : PHP, HTML, XML, CSS, Sass, JS/TS, JSON, Markdown, YAML, SQL. |
+| `@codemirror/legacy-modes` | MIT | Mode Apache Conf pour `.htaccess` (prévu lot 4). |
 | `sharp` | Apache-2.0 | Génération des favicons et icônes PWA (dev/CI). |
 
 Pas de jQuery, pas de Font Awesome, pas de CDN, pas de Google Fonts.
@@ -342,7 +338,7 @@ nécessairement le code :
 - store `ui` avec attente/message/question/input/toast ;
 - arborescence récursive paresseuse avec DnD ;
 - éditeur CodeMirror et barre d'état ;
-- client API axios avec interception CSRF et erreurs.
+- client API fetch avec gestion CSRF et erreurs.
 
 **Condition** : confirmer que le code source de l'échantillon RIA peut être
 publié sous MIT (voir questions ouvertes). À défaut, réimplémentation propre

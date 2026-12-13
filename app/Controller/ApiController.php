@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WebsiteManager\Controller;
+
+use Throwable;
+use WebsiteManager\Auth\Account;
+use WebsiteManager\Auth\AccountException;
+use WebsiteManager\Context;
+use WebsiteManager\Http\HttpException;
+use WebsiteManager\Http\Request;
+use WebsiteManager\Http\Response;
+use WebsiteManager\Support\PasswordGenerator;
+
+/** Contrôleur JSON unique de l'API. */
+final class ApiController
+{
+    /** @var list<string> */
+    private const PUBLIC_ACTIONS = [
+        'session.get', 'session', 'auth.login', 'auth.verify', 'auth.resend', 'auth.logout',
+    ];
+
+    public function __construct(private readonly Context $context)
+    {
+    }
+
+    public function handle(): never
+    {
+        $request = $this->context->request;
+        $requestId = $request->requestId;
+
+        try {
+            if ($request->method === 'GET') {
+                $action = $request->action();
+                if (!in_array($action, ['session', 'session.get'], true)) {
+                    throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
+                }
+                $this->assertOrigin($request);
+                Response::json($this->success($this->sessionData(), $requestId));
+            }
+
+            if (!$request->isPost()) {
+                throw new HttpException(405, 'METHOD_NOT_ALLOWED', 'Méthode HTTP non autorisée.');
+            }
+
+            $body = $request->jsonBody();
+            $action = $request->action($body);
+            $this->assertOrigin($request);
+            $this->assertCsrf($request, $body);
+
+            if (in_array($action, self::PUBLIC_ACTIONS, true) === false) {
+                if ($this->context->session->isTwoFactorPending()) {
+                    throw new HttpException(403, 'TWO_FACTOR_REQUIRED', 'La double authentification est requise.');
+                }
+                $account = $this->context->auth->requireAccount();
+                if ($account->mustChangePassword
+                    && !in_array($action, ['account.password', 'account.profile', 'account.two_factor'], true)) {
+                    throw new HttpException(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe temporaire avant de continuer.');
+                }
+            }
+
+            $data = $this->dispatch($action, $body);
+            Response::json($this->success($data, $requestId));
+        } catch (HttpException $error) {
+            $headers = [];
+            if ($error->status === 429 && isset($error->details['retry_after'])) {
+                $headers['Retry-After'] = (string) $error->details['retry_after'];
+            }
+            Response::json([
+                'ok' => false,
+                'error' => [
+                    'code' => $error->errorCode,
+                    'message' => $error->getMessage(),
+                    'details' => $error->details,
+                ],
+                'request_id' => $requestId,
+            ], $error->status, $headers);
+        } catch (AccountException $error) {
+            Response::json([
+                'ok' => false,
+                'error' => ['code' => 'VALIDATION', 'message' => $error->getMessage()],
+                'request_id' => $requestId,
+            ], 400);
+        } catch (Throwable $error) {
+            $this->context->logger->error('Erreur API non gérée.', [
+                'error' => get_class($error),
+                'detail' => $error->getMessage(),
+            ]);
+            Response::json([
+                'ok' => false,
+                'error' => ['code' => 'INTERNAL', 'message' => 'Une erreur interne est survenue.'],
+                'request_id' => $requestId,
+            ], 500);
+        }
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function dispatch(string $action, array $body): array
+    {
+        return match ($action) {
+            'session.get', 'session' => $this->sessionData(),
+            'auth.login' => $this->context->auth->login(
+                $this->requiredString($body, 'username', 254),
+                $this->requiredString($body, 'password', 1024),
+                $this->context->request->ip,
+            ),
+            'auth.verify' => $this->context->auth->verifyTwoFactor(
+                $this->requiredString($body, 'code', 12),
+                $this->context->request->ip,
+            ),
+            'auth.resend' => $this->context->auth->resendTwoFactor($this->context->request->ip),
+            'auth.logout' => $this->logout(),
+            'account.profile' => $this->context->auth->updateProfile(
+                $this->requiredString($body, 'display_name', 80),
+                $this->requiredString($body, 'email', 254),
+            ),
+            'account.password' => $this->context->auth->changePassword(
+                $this->requiredString($body, 'current_password', 1024),
+                $this->requiredString($body, 'new_password', 1024),
+            ),
+            'account.two_factor' => $this->context->auth->setTwoFactor(
+                $this->requiredBool($body, 'enabled'),
+                $this->requiredString($body, 'password', 1024),
+            ),
+            'settings.info' => $this->settingsInfo(),
+            'settings.users' => $this->usersList(),
+            'settings.user.create' => $this->userCreate($body),
+            'settings.user.update' => $this->userUpdate($body),
+            'settings.user.reset' => $this->userReset($body),
+            default => throw new HttpException(400, 'UNKNOWN_ACTION', 'Action inconnue.'),
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function sessionData(): array
+    {
+        $account = $this->context->auth->currentAccount();
+        $pending = $this->context->session->pendingTwoFactor();
+        return [
+            'authenticated' => $account !== null,
+            'user' => $account?->sanitized(),
+            'csrf' => $this->context->csrf->token(),
+            'two_factor_required' => $pending !== null,
+            'email_hint' => $pending['email_hint'] ?? null,
+            'must_change_password' => $account === null ? false : $account->mustChangePassword,
+            'app' => [
+                'name' => $this->context->config->appName(),
+                'version' => $this->context->config->version(),
+                'base_path' => $this->context->config->basePath(),
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function logout(): array
+    {
+        $this->context->auth->logout();
+        return ['authenticated' => false, 'message' => 'Vous êtes déconnecté.'];
+    }
+
+    /** @return array<string, mixed> */
+    private function settingsInfo(): array
+    {
+        $this->context->accounts->all();
+        return $this->context->checker->summary() + [
+            'users' => count($this->context->accounts->all()),
+            'mail_transport' => $this->context->config->mail()['transport'],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function usersList(): array
+    {
+        $users = array_map(static fn (Account $account): array => $account->sanitized(), $this->context->accounts->all());
+        return ['users' => $users, 'active' => $this->context->accounts->countActive()];
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function userCreate(array $body): array
+    {
+        $this->requireAdmin();
+        $password = PasswordGenerator::generate(20);
+        $account = $this->context->accounts->create(
+            $this->requiredString($body, 'id', 40),
+            $this->requiredString($body, 'email', 254),
+            $this->requiredString($body, 'display_name', 80),
+            $password,
+            $this->optionalBool($body, 'two_factor', false),
+        );
+        $this->context->audit->record('settings.user.create', 'success', $account->id);
+        return ['user' => $account->sanitized(), 'temporary_password' => $password];
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function userUpdate(array $body): array
+    {
+        $this->requireAdmin();
+        $id = $this->requiredString($body, 'id', 40);
+        if ($id === $this->context->session->currentUserId()
+            && array_key_exists('active', $body) && $body['active'] === false) {
+            throw HttpException::conflict('Vous ne pouvez pas désactiver votre propre compte.');
+        }
+        $changes = [];
+        foreach (['email', 'display_name'] as $key) {
+            if (array_key_exists($key, $body)) {
+                $changes[$key] = $this->requiredString($body, $key, $key === 'email' ? 254 : 80);
+            }
+        }
+        foreach (['two_factor', 'active'] as $key) {
+            if (array_key_exists($key, $body)) {
+                $changes[$key] = $this->requiredBool($body, $key);
+            }
+        }
+        $account = $this->context->accounts->update($id, $changes);
+        $current = $this->context->session->currentUserId();
+        if ($current === $id) {
+            if (!$account->active) {
+                $this->context->session->logout();
+            } else {
+                $this->context->session->updateAuthVersion($account->authVersion);
+            }
+        }
+        $this->context->audit->record('settings.user.update', 'success', $id);
+        return ['user' => $account->sanitized()];
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function userReset(array $body): array
+    {
+        $this->requireAdmin();
+        $id = $this->requiredString($body, 'id', 40);
+        $password = PasswordGenerator::generate(20);
+        $account = $this->context->accounts->setPassword($id, $password, true);
+        if ($this->context->session->currentUserId() === $id) {
+            $this->context->session->updateAuthVersion($account->authVersion);
+        }
+        $this->context->audit->record('settings.user.reset', 'success', $id);
+        return ['user' => $account->sanitized(), 'temporary_password' => $password];
+    }
+
+    private function requireAdmin(): void
+    {
+        $this->context->auth->requireAccount();
+    }
+
+    /** @param array<string, mixed> $body */
+    private function assertCsrf(Request $request, array $body): void
+    {
+        $token = $request->header('x-csrf-token');
+        if ($token === null && isset($body['csrf']) && is_string($body['csrf'])) {
+            $token = $body['csrf'];
+        }
+        if (!$this->context->csrf->validate($token)) {
+            throw new HttpException(403, 'CSRF_INVALID', 'Jeton CSRF invalide.');
+        }
+    }
+
+    private function assertOrigin(Request $request): void
+    {
+        $site = $request->fetchSite();
+        if ($site !== null && !in_array($site, ['same-origin', 'none'], true)) {
+            throw new HttpException(403, 'FORBIDDEN', 'Origine de la requête refusée.');
+        }
+        $origin = $request->origin();
+        if ($origin === null) {
+            return;
+        }
+        $expected = parse_url($this->context->config->appUrl());
+        if ($expected === false || !isset($expected['scheme'], $expected['host'])) {
+            throw new HttpException(403, 'FORBIDDEN', 'Origine de la requête refusée.');
+        }
+        $expectedPort = $expected['port'] ?? ($expected['scheme'] === 'https' ? 443 : 80);
+        $actual = parse_url($origin);
+        if ($actual === false || !isset($actual['scheme'], $actual['host'])) {
+            throw new HttpException(403, 'FORBIDDEN', 'Origine de la requête refusée.');
+        }
+        $actualHost = strtolower((string) $actual['host']);
+        $hostAllowed = $actualHost === strtolower((string) $expected['host'])
+            || in_array($actualHost, array_map('strtolower', $this->context->config->trustedHosts()), true);
+        if (!$hostAllowed
+            || strtolower((string) $actual['scheme']) !== strtolower((string) $expected['scheme'])
+            || (int) ($actual['port'] ?? ($actual['scheme'] === 'https' ? 443 : 80)) !== (int) $expectedPort) {
+            throw new HttpException(403, 'FORBIDDEN', 'Origine de la requête refusée.');
+        }
+    }
+
+    /** @param array<string, mixed> $body */
+    private function requiredString(array $body, string $key, int $max): string
+    {
+        $value = $body[$key] ?? null;
+        if (!is_string($value) || $value === '' || strlen($value) > $max || str_contains($value, "\0")) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
+        }
+        return $value;
+    }
+
+    /** @param array<string, mixed> $body */
+    private function requiredBool(array $body, string $key): bool
+    {
+        if (!array_key_exists($key, $body) || !is_bool($body[$key])) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
+        }
+        return $body[$key];
+    }
+
+    /** @param array<string, mixed> $body */
+    private function optionalBool(array $body, string $key, bool $default): bool
+    {
+        if (!array_key_exists($key, $body)) {
+            return $default;
+        }
+        if (!is_bool($body[$key])) {
+            throw new HttpException(400, 'VALIDATION', 'Paramètre invalide : ' . $key);
+        }
+        return $body[$key];
+    }
+
+    /** @param array<string, mixed> $data
+     *  @return array<string, mixed>
+     */
+    private function success(array $data, string $requestId): array
+    {
+        return ['ok' => true, 'data' => $data, 'request_id' => $requestId];
+    }
+}

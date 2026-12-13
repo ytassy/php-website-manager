@@ -25,7 +25,7 @@ sur l'hébergement cible ? `ZipArchive` avec AES-256, `pdo_mysql`, `curl`,
 dans le document 12. Si `intl` ou `fileinfo` manquent, l'application doit
 fonctionner en dégradé (dates en `date()`, types déduits par extension).
 
-**Impact** : bloquant (lot 1, formats, chiffrement).
+**Impact** : tranché (lot 1).
 
 ### Q2 — Moteurs de bases de données cibles
 
@@ -34,7 +34,7 @@ fonctionner en dégradé (dates en `date()`, types déduits par extension).
 **Décision** : MariaDB 10.6+ uniquement. MySQL 8 n'est pas une cible supportée
 en v1 ; l'adaptateur reste isolé pour permettre un ajout ultérieur.
 
-**Impact** : bloquant (lot 5).
+**Impact** : tranché (lot 5).
 
 ### Q3 — Déclenchement et exécution
 
@@ -50,15 +50,11 @@ le lancement manuel.
 
 ### Q4 — Hébergement et serveur web
 
-**Question** : Apache avec `.htaccess` et `mod_rewrite` est-il garanti ? Faut-il
-documenter Nginx ? Faut-il un déploiement en sous-dossier (URL de base non
-racine) ?
+**Décision** : Apache avec `.htaccess` et `mod_rewrite` en cible principale.
+Le sous-dossier est supporté dès le lot 1 via `app.base_path` (`/manager` en
+développement). Nginx sera documenté comme variante ultérieurement.
 
-**Recommandation** : Apache mod_rewrite en cible principale, Nginx documenté
-comme variante. L'application doit fonctionner sous un sous-dossier
-(`app.base_path`).
-
-**Impact** : important (lot 1, routage).
+**Impact** : tranché (lot 1, routage).
 
 ### Q5 — Volumes et limites réelles
 

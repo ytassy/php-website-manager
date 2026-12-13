@@ -15,14 +15,15 @@
 
 | Service | Image / construction | Port local | Rôle |
 | --- | --- | --- | --- |
-| `web` | `php:8.4-apache` + extensions | `8080` | Apache/PHP, API, worker. |
+| `web` | `php:8.4-apache` + extensions | `8088` | Apache/PHP, API, worker ; application servie sous `/manager/`. |
 | `mariadb` | `mariadb:11.4` | `3307` (localhost) | Base de démonstration et base cible. |
 | `mailpit` | `axllent/mailpit` | `8025` (UI), `1025` (SMTP) | Capture des e-mails 2FA. |
-| `minio` | `minio/minio` | `9000` (API), `9001` (console) | S3 compatible. |
-| `minio-init` | `minio/mc` | — | Création du bucket et des identifiants. |
-| `node` | `node:22-bookworm-slim` | — | `npm ci`, build, tests front (profil `tools`). |
-| `vite` | même image Node | `5173` | HMR (profil `dev`). |
-| `dovecot` (optionnel) | image de test IMAP | `1143` | Tests IMAP (profil `imap`). |
+| `composer` | `composer:2` | — | `composer install` (profil `tools`). |
+| `node` | `node:24-bookworm-slim` | — | `npm ci`, build, icônes (profil `tools`). |
+| `vite` | même image Node | `3000` | HMR (profil `dev`). |
+
+MinIO (S3) et le serveur IMAP de test seront ajoutés aux lots 6 et 7. Le lot 1
+ne les démarre pas.
 
 La configuration exacte (noms, ports, volumes, healthchecks, UID/GID) est
 écrite dans `docker/dev/compose.yaml` au lot 1.
@@ -52,7 +53,7 @@ docker/dev/
 ├── php.sh             exécute PHP/Composer avec le bon utilisateur
 ├── npm.sh             exécute npm dans le conteneur Node
 ├── test.sh            suites et contrôles
-├── logs.sh            journaux ciblés
+├── README.md          mode d'emploi
 ├── php/
 │   ├── Dockerfile
 │   ├── apache.conf
@@ -60,11 +61,6 @@ docker/dev/
 │   └── entrypoint.sh
 ├── mariadb/
 │   └── 001-demo.sql
-├── minio/
-│   └── init.sh
-├── fixtures/
-│   ├── site/
-│   └── mail/
 └── containers_datas/  ignoré par Git
 ```
 
@@ -84,32 +80,30 @@ Commandes :
 `start.sh` crée `.env` au premier lancement avec des secrets aléatoires :
 
 ```dotenv
-HTTP_PORT=8080
+DOCKER_HOST_IP=127.0.0.1
+HTTP_PORT=8088
 DB_PORT=3307
-DB_NAME=wm_demo
-DB_USER=wm_demo
+DB_NAME=wm_dev
+DB_USER=wm_dev
 DB_PASSWORD=…
 DB_ROOT_PASSWORD=…
 SMTP_PORT=1025
 MAILPIT_PORT=8025
-MINIO_PORT=9000
-MINIO_CONSOLE_PORT=9001
-MINIO_ROOT_USER=wm_minio
-MINIO_ROOT_PASSWORD=…
-S3_BUCKET=wm-backups
-VITE_PORT=5173
-WM_DEV_ARCHIVE_PASSWORD=…
+VITE_PORT=3000
+WM_DEV_APP_KEY=…
+WM_DEV_ADMIN_PASSWORD=…
 WM_DEV_URL_TOKEN=…
-WM_DEV_USER_PASSWORD=…
 ```
 
 - `.env` en `0600`, ignoré par Git.
 - Les secrets ne sont jamais réutilisés en production.
 - `start.sh` refuse une identité root sans variables explicites.
-- `config/Configuration.php` est généré depuis l'exemple avec les valeurs de
-  développement, uniquement s'il est absent. Il reste ignoré par Git.
-- `config/users.json` contient un compte de démonstration avec un mot de passe
-  affiché par `start.sh` (ou lu dans `.env`).
+- `config/Configuration.php` est généré pour le développement avec les valeurs
+  des conteneurs, uniquement s'il est absent (ce n'est pas une copie du sample
+  de production). Il reste ignoré par Git.
+- `config/users.json` est créé par `bin/wm user:create` au premier démarrage ;
+  le mot de passe du compte `admin` est affiché par `start.sh` et conservé dans
+  `docker/dev/.env`.
 
 ## 6. Images et extensions PHP
 
@@ -145,14 +139,14 @@ la base est joignable.
 
 ### 7.1 Développement
 
-- `vite` sert les sources sur `http://localhost:5173`.
+- `vite` sert les sources sur `http://localhost:3000`.
 - `index.php` détecte `app.dev=true` et charge :
   - `/@vite/client` ;
   - `/src/main.js`.
-- La CSP de développement autorise `http://localhost:5173` et
-  `ws://localhost:5173` uniquement en dev.
-- Vite autorise l'origine `http://localhost:8080` (CORS) et le HMR.
-- Les appels API restent sur `http://localhost:8080` (même origine pour la
+- La CSP de développement autorise `http://localhost:3000` et
+  `ws://localhost:3000` uniquement en dev.
+- Vite autorise l'origine `http://localhost:8088` (CORS) et le HMR.
+- Les appels API restent sur `http://localhost:8088` (même origine pour la
   page PHP), ou passent par un proxy Vite si l'on choisit de servir la page
   via Vite. La première solution est retenue : PHP sert la coquille, Vite sert
   les modules.
@@ -183,56 +177,37 @@ les dépendances partagées. Les sources de marque restent dans
 
 ### 8.1 Site
 
-`docker/dev/fixtures/site/` contient un petit site :
-
-```text
-index.php
-contact.php
-assets/style.css
-assets/app.js
-assets/logo.svg
-uploads/.gitkeep
-.htaccess
-README.md
-```
-
-Les fichiers permettent de tester l'éditeur, les permissions, le ZIP, les
-uploads, les chemins et les exclusions.
+Le lot 1 ne fournit pas encore de site de démonstration : le gestionnaire de
+fichiers arrive au lot 2. Le dossier `docker/dev/fixtures/site/` sera ajouté
+avec ce lot (fichiers PHP, CSS, JS, `.htaccess`, images) pour tester l'éditeur,
+les permissions, le ZIP, les uploads et les exclusions.
 
 ### 8.2 Base
 
-`mariadb/001-demo.sql` crée :
-
-- une base `wm_demo` ;
-- des tables InnoDB avec clés primaires, clés étrangères, index, `CHECK` ;
-- une vue, une routine, un déclencheur, un événement (si les droits le
-  permettent) ;
-- des données de volume moyen (par exemple 20 000 lignes) pour tester la
-  restauration par lots ;
-- une table MyISAM pour tester l'option non transactionnelle.
+`mariadb/001-demo.sql` crée une base `wm_demo` et une table InnoDB de
+démonstration. Le jeu sera enrichi au lot 5 avec les clés étrangères, index,
+`CHECK`, vues, routines, déclencheurs, événements, un volume de lignes
+représentatif et une table MyISAM pour tester l'option non transactionnelle.
 
 ### 8.3 Mail
 
-`mailpit` capture les e-mails du flux 2FA. Un jeu de messages peut être
-injecté via l'API Mailpit pour tester l'affichage, mais le miroir IMAP se teste
-avec le profil `imap` (Dovecot) ou des tests d'intégration dédiés.
+`mailpit` capture les e-mails du flux 2FA. Le miroir IMAP sera testé au lot 7
+avec un serveur dédié ou des tests d'intégration.
 
 ### 8.4 S3
 
-`minio` + `minio-init` créent un bucket `wm-backups` et un utilisateur limité
-au bucket. La configuration de développement pointe dessus avec
+MinIO sera ajouté au lot 6 avec un bucket `wm-backups` et un utilisateur
+limité. La configuration de développement pointera dessus avec
 `path_style=true`.
 
 ### 8.5 Configuration
 
-Deux groupes de démonstration :
+Le lot 1 ne configure aucun groupe de sauvegarde : `backups.groups` est vide.
+Les groupes de démonstration seront ajoutés avec le moteur de sauvegarde
+(lot 5).
 
-- `site-demo` : dossier + base, S3 activé, notifications désactivées ;
-- `site-demo-full` : dossier + base + IMAP (si profil actif) + Drive/GSC
-  simulés par des fixtures ou désactivés.
-
-Les identifiants Google ne sont pas fournis. Les tests Google utilisent un
-client HTTP simulé ; l'intégration réelle se fait avec les credentials de
+Les identifiants Google ne sont pas fournis. Les tests Google utiliseront un
+client HTTP simulé ; l'intégration réelle se fera avec les credentials de
 l'utilisateur, hors dépôt.
 
 ## 9. Tests
@@ -260,7 +235,7 @@ Le script :
 4. teste l'authentification (mot de passe + 2FA via l'API Mailpit) ;
 5. teste les fichiers (CRUD, upload, ZIP, chemins) ;
 6. lance une sauvegarde fichiers + base, vérifie l'archive et le chiffrement ;
-7. envoie sur MinIO, vérifie la rétention ;
+7. (lot 6) envoie sur MinIO, vérifie la rétention ;
 8. restaure la base par étapes, avec une interruption simulée ;
 9. vérifie l'absence de secret dans les logs ;
 10. nettoie les données de test.
@@ -298,7 +273,7 @@ GitHub Actions :
 - Composer install + `composer validate` + `composer audit` ;
 - PHPStan niveau 6 ;
 - PHPUnit unitaires ;
-- services MariaDB 11.4, MinIO, Mailpit pour l'intégration ;
+- services MariaDB 11.4 et Mailpit pour l'intégration ; MinIO au lot 6 ;
 - Node 22 : `npm ci`, tests, build ;
 - lint / format ;
 - vérification que le build ne contient aucun sourcemap avec secrets ;
@@ -319,6 +294,7 @@ php-website-manager-1.0.0.zip
 ├── bin/
 ├── config/Configuration.sample.php
 ├── config/users.sample.json
+├── Docs/ressources/    sources de marque (logo, favicon)
 ├── public/
 ├── resources/
 ├── vendor/            (Composer --no-dev, licences incluses)

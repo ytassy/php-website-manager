@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+source ./identity.sh
+umask 077
+
+command -v docker >/dev/null || { echo "Docker est requis." >&2; exit 1; }
+docker compose version >/dev/null
+
+if [[ ! -f .env ]]; then
+    cp .env.example .env
+    chmod 600 .env
+fi
+
+set -a
+source .env
+set +a
+
+for name in DB_PASSWORD DB_ROOT_PASSWORD WM_DEV_APP_KEY WM_DEV_ADMIN_PASSWORD WM_DEV_URL_TOKEN; do
+    if ! grep -q "^${name}=." .env; then
+        secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+        if grep -q "^${name}=" .env; then
+            sed -i "s/^${name}=$/${name}=${secret}/" .env
+        else
+            printf '%s=%s\n' "${name}" "${secret}" >> .env
+        fi
+    fi
+done
+chmod 600 .env
+
+set -a
+source .env
+set +a
+
+for directory in containers_datas containers_datas/node_modules containers_datas/npm containers_datas/composer ../../var ../../config; do
+    mkdir -p "${directory}"
+done
+
+chmod 700 ../../config ../../config/credentials 2>/dev/null || true
+
+if [[ ! -f ../../config/Configuration.php ]]; then
+    cat > ../../config/Configuration.php <<PHP
+<?php
+
+declare(strict_types=1);
+
+return [
+    'schema' => 1,
+    'app' => [
+        'name' => 'PHP Website Manager',
+        'url' => 'http://localhost:8088',
+        'base_path' => '/manager',
+        'timezone' => 'Europe/Paris',
+        'dev' => true,
+        'data_dir' => dirname(__DIR__) . '/var',
+        'archive_dir' => dirname(__DIR__) . '/var/backups',
+        'log_level' => 'debug',
+        'dev_vite_origin' => 'http://localhost:3000',
+    ],
+    'security' => [
+        'app_key' => '${WM_DEV_APP_KEY}',
+        'https' => false,
+        'trusted_hosts' => ['localhost', '127.0.0.1'],
+        'session' => ['name' => 'wm_session', 'idle_minutes' => 120, 'absolute_hours' => 12],
+        'login' => ['max_attempts' => 5, 'window_minutes' => 15],
+        'two_factor' => ['code_ttl_minutes' => 10, 'max_attempts' => 5, 'resend_seconds' => 60],
+        'users_file' => dirname(__DIR__) . '/config/users.json',
+        'max_users' => 20,
+        'worker_tokens' => [],
+    ],
+    'mail' => [
+        'transport' => 'smtp',
+        'smtp' => [
+            'host' => 'mailpit',
+            'port' => 1025,
+            'encryption' => 'none',
+            'username' => '',
+            'password' => '',
+            'timeout' => 10,
+        ],
+        'from' => ['address' => 'no-reply@example.test', 'name' => 'PHP Website Manager'],
+    ],
+    'file_manager' => ['roots' => []],
+    'backups' => ['groups' => []],
+    's3' => ['disks' => []],
+    'notifications' => [],
+];
+PHP
+    chmod 600 ../../config/Configuration.php
+fi
+
+# Dépendances PHP et front, puis assets.
+docker compose run --rm --no-deps composer composer install --no-interaction --prefer-dist
+docker compose run --rm --no-deps node npm ci --no-audit --no-fund
+docker compose run --rm --no-deps node npm run icons
+docker compose build web
+docker compose --profile dev up -d --wait --wait-timeout 240
+
+if [[ ! -f ../../config/users.json ]]; then
+    printf '%s\n%s\n' "${WM_DEV_ADMIN_PASSWORD}" "${WM_DEV_ADMIN_PASSWORD}" | \
+        docker compose run --rm --no-deps --entrypoint php --user "${DEV_UID}:${DEV_GID}" web \
+        bin/wm user:create --id=admin --email=admin@example.test --name=Admin --two-factor --password-stdin
+fi
+
+HTTP_PORT_VALUE="$(grep '^HTTP_PORT=' .env | cut -d= -f2)"
+printf '\nApplication : http://localhost:%s/manager/\n' "${HTTP_PORT_VALUE:-8088}"
+printf 'Mailpit     : http://localhost:%s\n' "$(grep '^MAILPIT_PORT=' .env | cut -d= -f2)"
+printf 'Vite        : http://localhost:%s\n' "$(grep '^VITE_PORT=' .env | cut -d= -f2)"
+printf 'Compte      : admin / %s\n' "${WM_DEV_ADMIN_PASSWORD}"

@@ -361,6 +361,7 @@ nommer ses groupes de façon neutre.
 | --- | --- | --- |
 | Mot de passe des archives | `Configuration.php` (`backups.encryption.keys`) | Jamais API/UI/log. |
 | Clé HMAC des sidecars | `Configuration.php` (`backups.integrity_key`) | Jamais API/UI/log ; authentifie l'intégrité des archives. |
+| Clé applicative | `Configuration.php` (`security.app_key`) | HMAC des codes 2FA ; jamais API/UI/log. |
 | Identifiants S3 | `Configuration.php` | Jamais API ; test de connexion sans affichage. |
 | Identifiants base | `Configuration.php` | Jamais API. |
 | Mot de passe IMAP | `Configuration.php` ou credentials | Jamais API. |

@@ -1,0 +1,27 @@
+{
+  "name": "php-website-manager",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Interface de PHP Website Manager",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run icons && vite build",
+    "preview": "vite preview",
+    "icons": "node scripts/build-icons.mjs"
+  },
+  "dependencies": {
+    "bootstrap": "5.3.9",
+    "bootstrap-icons": "1.13.2",
+    "pinia": "4.1.0",
+    "vue": "3.5.47",
+    "vue-router": "5.7.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.1.1",
+    "sass": "1.109.0",
+    "sharp": "0.35.6",
+    "vite": "8.4.2"
+  }
+}

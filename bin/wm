@@ -1,0 +1,230 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use WebsiteManager\Auth\AccountRepository;
+use WebsiteManager\Auth\PasswordHasher;
+use WebsiteManager\Config\Configuration;
+use WebsiteManager\Config\ConfigurationException;
+use WebsiteManager\Support\ConfigChecker;
+use WebsiteManager\Support\Paths;
+
+$root = dirname(__DIR__);
+require $root . '/vendor/autoload.php';
+
+/** @param list<string> $argv */
+function fail(string $message, int $code = 1): never
+{
+    fwrite(STDERR, $message . "\n");
+    exit($code);
+}
+
+function usage(): void
+{
+    echo "PHP Website Manager — outil en ligne de commande\n\n";
+    echo "Commandes :\n";
+    echo "  config:check                 Vérifie la configuration et les dossiers\n";
+    echo "  user:create                  Crée un compte\n";
+    echo "  user:password                Change le mot de passe d'un compte\n";
+    echo "  user:list                    Liste les comptes\n";
+    echo "  user:enable|user:disable     Active ou désactive un compte\n";
+    echo "  user:2fa                     Active/désactive la 2FA d'un compte\n\n";
+    echo "Options user:create : --id= --email= --name= [--two-factor] [--password-stdin]\n";
+    echo "Options user:password : --id= [--password-stdin] [--temporary]\n";
+}
+
+/** @param list<string> $args
+ *  @return array{options:array<string,string|bool>,positionals:list<string>}
+ */
+function parseArgs(array $args): array
+{
+    $options = [];
+    $positionals = [];
+    foreach ($args as $arg) {
+        if (str_starts_with($arg, '--')) {
+            $pair = substr($arg, 2);
+            if (str_contains($pair, '=')) {
+                [$key, $value] = explode('=', $pair, 2);
+                $options[$key] = $value;
+            } else {
+                $options[$pair] = true;
+            }
+        } else {
+            $positionals[] = $arg;
+        }
+    }
+    return ['options' => $options, 'positionals' => $positionals];
+}
+
+function config(): Configuration
+{
+    global $root;
+    try {
+        return Configuration::fromFile($root . '/config/Configuration.php');
+    } catch (ConfigurationException $error) {
+        fail('Configuration invalide : ' . $error->getMessage());
+    }
+}
+
+function passwordFromInput(bool $stdinOnly, string $prompt = 'Mot de passe : '): string
+{
+    if ($stdinOnly) {
+        $line = fgets(STDIN);
+        if ($line === false) {
+            fail('Aucun mot de passe reçu sur l\'entrée standard.');
+        }
+        return rtrim($line, "\r\n");
+    }
+
+    $isTty = function_exists('stream_isatty') && stream_isatty(STDIN);
+    if ($isTty) {
+        $stty = trim((string) @shell_exec('command -v stty 2>/dev/null'));
+        if ($stty !== '') {
+            @shell_exec('stty -echo');
+            echo $prompt;
+            $line = fgets(STDIN);
+            @shell_exec('stty echo');
+            echo "\n";
+            if ($line === false) {
+                fail('Aucun mot de passe reçu.');
+            }
+            return rtrim($line, "\r\n");
+        }
+    }
+
+    echo $prompt;
+    $line = fgets(STDIN);
+    if ($line === false) {
+        fail('Aucun mot de passe reçu.');
+    }
+    return rtrim($line, "\r\n");
+}
+
+$command = $argv[1] ?? null;
+if ($command === null || in_array($command, ['help', '--help', '-h'], true)) {
+    usage();
+    exit(0);
+}
+
+$parsed = parseArgs(array_slice($argv, 2));
+$options = $parsed['options'];
+
+if ($command === 'config:check') {
+    try {
+        $config = config();
+        Paths::ensure($config->dataDir(), $config->archiveDir());
+    } catch (Throwable $error) {
+        fail('Diagnostic impossible : ' . $error->getMessage());
+    }
+    $results = (new ConfigChecker($config))->run();
+    $errors = 0;
+    foreach ($results as $result) {
+        $mark = match ($result['level']) {
+            'ok' => '[OK]',
+            'warning' => '[ATTENTION]',
+            default => '[ERREUR]',
+        };
+        if ($result['level'] === 'error') {
+            ++$errors;
+        }
+        echo str_pad($mark, 13) . ' ' . $result['label'] . ' : ' . $result['detail'] . "\n";
+    }
+    exit($errors === 0 ? 0 : 2);
+}
+
+$config = config();
+$hasher = new PasswordHasher();
+$accounts = new AccountRepository($config->usersFile(), $hasher, $config->maxUsers());
+
+if ($command === 'user:list') {
+    foreach ($accounts->all() as $account) {
+        printf(
+            "%-20s %-30s %-25s 2FA=%-3s actif=%-3s changement=%s\n",
+            $account->id,
+            $account->email,
+            $account->displayName,
+            $account->twoFactor ? 'oui' : 'non',
+            $account->active ? 'oui' : 'non',
+            $account->mustChangePassword ? 'oui' : 'non',
+        );
+    }
+    exit(0);
+}
+
+if ($command === 'user:create') {
+    $id = (string) ($options['id'] ?? '');
+    $email = (string) ($options['email'] ?? '');
+    $name = (string) ($options['name'] ?? '');
+    if ($id === '' || $email === '' || $name === '') {
+        fail('Options requises : --id= --email= --name=');
+    }
+    $stdin = ($options['password-stdin'] ?? false) === true;
+    $password = passwordFromInput($stdin);
+    if ($stdin) {
+        $confirm = passwordFromInput(true);
+        if (!hash_equals($password, $confirm)) {
+            fail('Les deux mots de passe ne correspondent pas.');
+        }
+    }
+    try {
+        $account = $accounts->create($id, $email, $name, $password, ($options['two-factor'] ?? false) === true);
+        echo "Compte créé : " . $account->id . "\n";
+        exit(0);
+    } catch (Throwable $error) {
+        fail($error->getMessage());
+    }
+}
+
+if ($command === 'user:password') {
+    $id = (string) ($options['id'] ?? '');
+    if ($id === '') {
+        fail('Option requise : --id=');
+    }
+    $stdin = ($options['password-stdin'] ?? false) === true;
+    $password = passwordFromInput($stdin);
+    if ($stdin) {
+        $confirm = passwordFromInput(true);
+        if (!hash_equals($password, $confirm)) {
+            fail('Les deux mots de passe ne correspondent pas.');
+        }
+    }
+    try {
+        $accounts->setPassword($id, $password, ($options['temporary'] ?? false) === true);
+        echo "Mot de passe mis à jour pour " . $id . ".\n";
+        exit(0);
+    } catch (Throwable $error) {
+        fail($error->getMessage());
+    }
+}
+
+if ($command === 'user:enable' || $command === 'user:disable') {
+    $id = (string) ($options['id'] ?? '');
+    if ($id === '') {
+        fail('Option requise : --id=');
+    }
+    try {
+        $accounts->update($id, ['active' => $command === 'user:enable']);
+        echo ($command === 'user:enable' ? 'Compte activé : ' : 'Compte désactivé : ') . $id . ".\n";
+        exit(0);
+    } catch (Throwable $error) {
+        fail($error->getMessage());
+    }
+}
+
+if ($command === 'user:2fa') {
+    $id = (string) ($options['id'] ?? '');
+    if ($id === '' || (!isset($options['enable']) && !isset($options['disable']))) {
+        fail('Options requises : --id= et --enable ou --disable');
+    }
+    try {
+        $accounts->update($id, ['two_factor' => isset($options['enable'])]);
+        echo 'Double authentification ' . (isset($options['enable']) ? 'activée' : 'désactivée') . ' pour ' . $id . ".\n";
+        exit(0);
+    } catch (Throwable $error) {
+        fail($error->getMessage());
+    }
+}
+
+usage();
+fail('Commande inconnue : ' . $command);
