@@ -285,6 +285,18 @@
       @close="preview = null"
     />
 
+    <PasswordPromptModal
+      v-if="passwordPrompt"
+      :title="passwordPrompt.title"
+      :message="passwordPrompt.message"
+      :confirm-label="passwordPrompt.confirmLabel"
+      :confirm="passwordPrompt.confirm"
+      :saving="passwordSaving"
+      :error="passwordError"
+      @close="closePasswordPrompt"
+      @submit="submitPassword"
+    />
+
     <FileEditorWindow
       v-if="editorEntries.length > 0"
       :root="rootId"
@@ -308,6 +320,7 @@ import ChmodModal from '../components/ChmodModal.vue';
 import UploadModal from '../components/UploadModal.vue';
 import FilePreviewModal from '../components/FilePreviewModal.vue';
 import FileEditorWindow from '../components/FileEditorWindow.vue';
+import PasswordPromptModal from '../components/PasswordPromptModal.vue';
 import { useFilesStore } from '../stores/files.js';
 import { useUiStore } from '../stores/ui.js';
 import { fileIcon, fileUrl, formatDate, formatSize, isText } from '../lib/files.js';
@@ -327,6 +340,9 @@ const total = ref(0);
 const page = ref(1);
 const preview = ref(null);
 const editorEntries = ref([]);
+const passwordPrompt = ref(null);
+const passwordSaving = ref(false);
+const passwordError = ref('');
 const viewMode = ref(window.localStorage.getItem('wm.files.view') === 'list' ? 'list' : 'grid');
 const storedSidebarWidth = Number(window.localStorage.getItem('wm.files.sidebar-width'));
 const sidebarWidth = ref(Number.isFinite(storedSidebarWidth) && storedSidebarWidth > 0 ? clampSidebarWidth(storedSidebarWidth) : 280);
@@ -594,6 +610,8 @@ async function handleContextAction(action) {
     case 'download': downloadSelected(); break;
     case 'edit': openEditorSelected(); break;
     case 'compress': compressSelected(); break;
+    case 'compress-encrypted': requestEncryptedCompress(); break;
+    case 'extract-encrypted': requestEncryptedExtract(entry); break;
     case 'extract-here': extractEntry(entry, 'here'); break;
     case 'extract-folder': extractEntry(entry, 'subfolder'); break;
     case 'rename': renameSelected(); break;
@@ -666,6 +684,70 @@ async function compressSelected() {
   } catch (error) {
     ui.error(error?.message || 'La création de l’archive a échoué.');
   }
+}
+
+async function requestEncryptedCompress() {
+  if (files.readOnly || selectedEntries.value.length === 0) return;
+  const defaultName = selectedEntries.value.length === 1
+    ? `${selectedEntries.value[0].name.replace(/\.[^.]+$/, '')}.zip`
+    : 'archive.zip';
+  const name = await ui.askInput('Compresser avec cryptage', 'Nom de l’archive', defaultName);
+  if (!name) return;
+  passwordError.value = '';
+  passwordPrompt.value = {
+    kind: 'compress',
+    name,
+    paths: selectedEntries.value.map((entry) => entry.path),
+    title: 'Mot de passe de l’archive',
+    message: 'Choisissez le mot de passe qui protégera cette archive ZIP AES-256.',
+    confirmLabel: 'Créer l’archive',
+    confirm: true,
+  };
+}
+
+async function requestEncryptedExtract(entry = null) {
+  const target = entry ?? (selectedEntries.value.length === 1 ? selectedEntries.value[0] : null);
+  if (!target || target.type !== 'file' || !target.name.toLowerCase().endsWith('.zip')) {
+    ui.warning('Sélectionnez une archive ZIP à extraire.');
+    return;
+  }
+  passwordError.value = '';
+  passwordPrompt.value = {
+    kind: 'extract',
+    entry: target,
+    title: 'Archive cryptée',
+    message: 'Saisissez le mot de passe de cette archive pour l’extraire ici.',
+    confirmLabel: 'Extraire',
+    confirm: false,
+  };
+}
+
+async function submitPassword(password) {
+  if (!passwordPrompt.value || passwordSaving.value) return;
+  passwordSaving.value = true;
+  passwordError.value = '';
+  try {
+    if (passwordPrompt.value.kind === 'compress') {
+      await files.zip(rootId.value, passwordPrompt.value.paths, passwordPrompt.value.name, path.value, password);
+      await reload();
+      ui.toast('Archive chiffrée créée.');
+    } else {
+      await files.unzip(rootId.value, passwordPrompt.value.entry.path, '', 'here', password);
+      await reload();
+      ui.toast('Archive chiffrée extraite.');
+    }
+    passwordPrompt.value = null;
+  } catch (error) {
+    passwordError.value = error?.message || 'Le mot de passe est incorrect ou l’opération a échoué.';
+  } finally {
+    passwordSaving.value = false;
+  }
+}
+
+function closePasswordPrompt() {
+  if (passwordSaving.value) return;
+  passwordPrompt.value = null;
+  passwordError.value = '';
 }
 
 async function extractEntry(entry = null, mode = 'subfolder') {

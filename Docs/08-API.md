@@ -227,8 +227,8 @@ renvoie tout le dossier ; sinon `size` vaut 1 000 par défaut.
 | `files.copy` | `{root,paths,destination}` | Résultat par élément. |
 | `files.delete` | `{root,paths}` | Résultat par élément. |
 | `files.chmod` | `{root,path,mode,recursive}` | `mode` octal en chaîne. |
-| `files.zip` | `{root,paths,name,destination}` | Crée un ZIP non chiffré, sans liens symboliques ; limites 10 000 entrées / 2 Go. |
-| `files.unzip` | `{root,path,destination,mode}` | `mode`: `subfolder` ou `here` ; protection zip-slip, refus des liens symboliques et des collisions. |
+| `files.zip` | `{root,paths,name,destination,password}` | `password` optionnel → **ZIP AES-256** ; sinon ZIP deflate non chiffré. Limites 10 000 entrées / 2 Go. |
+| `files.unzip` | `{root,path,destination,mode,password}` | `mode`: `subfolder` ou `here` ; `password` pour une archive AES. Protection zip-slip, refus des liens symboliques et des collisions. |
 | `files.upload` | multipart | `root`, `path`, `overwrite`, `file` ; tous types, aucune limite applicative. Une requête par fichier pour la progression. |
 | `files.favorite.add` | `{kind,root,path,label}` | `kind`: `dir` ou `file` (les favoris de racine sont prévus). |
 | `files.favorite.remove` | `{root,path}` | Idempotent. |

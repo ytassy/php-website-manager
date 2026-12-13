@@ -162,6 +162,8 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 | Permissions | Octal, symbolique, presets, avertissements. |
 | Compresser | Nom du ZIP, destination, nombre d'entrées, taille estimée. |
 | Extraire ici / dans un dossier du même nom | Deux actions distinctes ; avertissement zip slip. |
+| Compresser avec cryptage | Modale de mot de passe + confirmation, ZIP AES-256. |
+| Extraire ici l’archive cryptée | Modale de mot de passe, extraction ici. |
 | Progression | Barre, fichier courant, vitesse, annuler si possible. |
 
 ### 5.6 Éditeur multi-onglets

@@ -21,7 +21,7 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   Navigation, aperçu, téléchargement, création, renommage, copie/collage,
   suppression, permissions, upload progressif, glisser-déposer et favoris sont
   disponibles ; l’éditeur CodeMirror flottant et les archives ZIP sont
-  également disponibles.
+  également disponibles, y compris les archives ZIP AES-256 avec mot de passe.
 - **Éditeur de code multi-onglets** dans une modale plein écran : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.

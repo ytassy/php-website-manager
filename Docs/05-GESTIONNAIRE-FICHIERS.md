@@ -174,7 +174,9 @@ sur les grandes paginations, avec un cache de la page courante.
 | Coller | Presse-papiers non vide, dossier courant modifiable | Copie ou déplace. |
 | Supprimer | Sélection, racine modifiable | Confirmation ; confirmation renforcée pour dossier non vide. |
 | Compresser en ZIP | Sélection | Crée une archive dans le dossier courant. |
+| Compresser avec cryptage | Sélection | Archive ZIP AES-256 ; mot de passe demandé. |
 | Extraire ici | 1 fichier `.zip` | Extrait dans le dossier courant. |
+| Extraire ici l’archive cryptée | 1 fichier `.zip` | Demande le mot de passe puis extrait ici. |
 | Extraire dans un dossier du même nom | 1 fichier `.zip` | Extrait dans un sous-dossier du nom de l’archive. |
 | Permissions | 1 élément, racine modifiable | Modale chmod. |
 | Ajouter aux favoris / Retirer | 1 élément | Met à jour les favoris. |
@@ -317,9 +319,14 @@ sur les grandes paginations, avec un cache de la page courante.
 ## 10. Archives ZIP dans l'explorateur
 
 - **Compresser** : sélection → `archive.zip` dans le dossier courant ; nom
-  modifiable ; collision confirmée. Compression avec `ZipArchive`, sans
-  chiffrement (le chiffrement est réservé aux archives de sauvegarde).
+  modifiable ; collision confirmée. Compression deflate avec `ZipArchive`.
+- **Compresser avec cryptage** : archive **ZIP AES-256** ; une modale demande
+  le mot de passe et sa confirmation juste avant la création. Le mot de passe
+  n’est jamais stocké ni journalisé ; HTTPS est requis en production.
 - **Extraire ici** : fichier `.zip` → dossier courant.
+- **Extraire ici l’archive cryptée** : fichier `.zip` chiffré → dossier courant ;
+  modale de mot de passe. Un mot de passe absent ou incorrect renvoie une
+  erreur explicite et ne laisse aucun fichier partiel.
 - **Extraire dans un dossier du même nom** : fichier `.zip` → sous-dossier du
   même nom (sans `.zip`).
 - Validation de chaque entrée (chemin, type, taille, ratio) avant création ;

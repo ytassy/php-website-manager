@@ -86,11 +86,11 @@ export const useFilesStore = defineStore('files', {
     async save(rootId, path, content, baseHash, eol) {
       return await api('files.write', { root: rootId, path, content, base_hash: baseHash, eol }, { silent: true });
     },
-    async zip(rootId, paths, name, destination = '') {
-      return await api('files.zip', { root: rootId, paths, name, destination }, { silent: true });
+    async zip(rootId, paths, name, destination = '', password = '') {
+      return await api('files.zip', { root: rootId, paths, name, destination, password }, { silent: true });
     },
-    async unzip(rootId, path, destination = '', mode = 'subfolder') {
-      return await api('files.unzip', { root: rootId, path, destination, mode }, { silent: true });
+    async unzip(rootId, path, destination = '', mode = 'subfolder', password = '') {
+      return await api('files.unzip', { root: rootId, path, destination, mode, password }, { silent: true });
     },
     async loadFavorites() {
       const data = await api('files.favorites', {}, { silent: true });

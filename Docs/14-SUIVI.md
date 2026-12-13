@@ -159,7 +159,7 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 - Ouverture depuis l’aperçu ou depuis une sélection multiple ; sauvegarde
   atomique avec `base_hash`, détection de conflit, fins de ligne LF/CRLF,
   langage détecté, recherche et retour à la ligne.
-- ZIP : compression des éléments sélectionnés, extraction **ici** ou **dans un sous-dossier**,
+- ZIP : compression deflate, **chiffrement AES-256 avec mot de passe**, extraction **ici** ou **dans un sous-dossier**,
   protection zip-slip, refus des liens symboliques, limites d’entrées et de
   taille.
 - Correction : l’écriture d’un fichier ne modifie plus les permissions du

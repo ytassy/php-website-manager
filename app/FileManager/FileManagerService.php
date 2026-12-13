@@ -251,7 +251,7 @@ final class FileManagerService
      * @param list<string> $paths
      * @return array<string, mixed>
      */
-    public function zip(string $rootId, array $paths, string $name, string $destination = ''): array
+    public function zip(string $rootId, array $paths, string $name, string $destination = '', ?string $password = null): array
     {
         $root = $this->root($rootId);
         $this->assertWritable($root);
@@ -270,6 +270,12 @@ final class FileManagerService
         if ($zip->open($temporary, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
             throw new HttpException(500, 'INTERNAL', 'Création de l’archive impossible.');
         }
+        $encrypted = $password !== null && $password !== '';
+        if ($encrypted && (strlen($password) > 1024 || str_contains($password, "\0"))) {
+            @$zip->close();
+            @unlink($temporary);
+            throw new HttpException(400, 'VALIDATION', 'Mot de passe invalide.');
+        }
         $entries = 0;
         $bytes = 0;
         try {
@@ -281,7 +287,7 @@ final class FileManagerService
                 if ($source === $root->path) {
                     throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être archivée.');
                 }
-                $this->addToZip($zip, $source, basename($source), $entries, $bytes, 0);
+                $this->addToZip($zip, $source, basename($source), $entries, $bytes, 0, $encrypted ? $password : null);
             }
             if ($entries === 0) {
                 throw new HttpException(400, 'VALIDATION', 'Aucun élément à archiver.');
@@ -303,7 +309,7 @@ final class FileManagerService
     }
 
     /** @return array<string, mixed> */
-    public function unzip(string $rootId, string $path, string $destination = '', string $mode = 'subfolder'): array
+    public function unzip(string $rootId, string $path, string $destination = '', string $mode = 'subfolder', ?string $password = null): array
     {
         $root = $this->root($rootId);
         $this->assertWritable($root);
@@ -336,6 +342,13 @@ final class FileManagerService
             if ($createdBase) @rmdir($base);
             throw new HttpException(400, 'VALIDATION', 'Archive ZIP invalide.');
         }
+        if ($password !== null && $password !== '') {
+            if (strlen($password) > 1024 || str_contains($password, "\0") || !$zip->setPassword($password)) {
+                @$zip->close();
+                if ($createdBase) @rmdir($base);
+                throw new HttpException(400, 'VALIDATION', 'Mot de passe invalide.');
+            }
+        }
         try {
             $count = $zip->numFiles;
             if ($count > 10000) {
@@ -351,6 +364,16 @@ final class FileManagerService
                 $name = $this->safeZipName((string) $stat['name']);
                 if ($name === '') {
                     continue;
+                }
+                if ($stat['encryption_method'] !== 0) {
+                    if ($password === null || $password === '') {
+                        throw new HttpException(400, 'PASSWORD_REQUIRED', 'Cette archive est chiffrée : mot de passe requis.');
+                    }
+                    $probe = $zip->getStream((string) $stat['name']);
+                    if ($probe === false) {
+                        throw new HttpException(400, 'INVALID_PASSWORD', 'Mot de passe incorrect.');
+                    }
+                    fclose($probe);
                 }
                 $total += (int) $stat['size'];
                 if ($total > 2 * 1024 * 1024 * 1024) {
@@ -374,7 +397,7 @@ final class FileManagerService
                     $this->makeZipDirectory($item['target'], $root);
                     continue;
                 }
-                $this->extractZipEntry($zip, $item['zip_name'], $item['target'], $root);
+                $this->extractZipEntry($zip, $item['zip_name'], $item['target'], $root, $password !== null && $password !== '');
             }
             $zip->close();
         } catch (\Throwable $error) {
@@ -391,7 +414,7 @@ final class FileManagerService
         ];
     }
 
-    private function addToZip(\ZipArchive $zip, string $source, string $archiveName, int &$entries, int &$bytes, int $depth): void
+    private function addToZip(\ZipArchive $zip, string $source, string $archiveName, int &$entries, int &$bytes, int $depth, ?string $password = null): void
     {
         if ($depth > 64) {
             throw new HttpException(500, 'INTERNAL', 'Arborescence trop profonde.');
@@ -406,6 +429,12 @@ final class FileManagerService
             }
             if (!@$zip->addFile($source, $archiveName)) {
                 throw new HttpException(500, 'INTERNAL', 'Ajout à l’archive impossible.');
+            }
+            if (!$zip->setCompressionName($archiveName, \ZipArchive::CM_DEFLATE)) {
+                throw new HttpException(500, 'INTERNAL', 'Compression de l’archive impossible.');
+            }
+            if ($password !== null && !$zip->setEncryptionName($archiveName, \ZipArchive::EM_AES_256, $password)) {
+                throw new HttpException(500, 'INTERNAL', 'Chiffrement de l’archive impossible.');
             }
             ++$entries;
             $bytes += $size;
@@ -424,7 +453,7 @@ final class FileManagerService
             if ($name === '.' || $name === '..' || $this->excluded($name)) {
                 continue;
             }
-            $this->addToZip($zip, $source . DIRECTORY_SEPARATOR . $name, $archiveName . '/' . $name, $entries, $bytes, $depth + 1);
+            $this->addToZip($zip, $source . DIRECTORY_SEPARATOR . $name, $archiveName . '/' . $name, $entries, $bytes, $depth + 1, $password);
         }
     }
 
@@ -457,7 +486,7 @@ final class FileManagerService
         @chmod($target, 0755);
     }
 
-    private function extractZipEntry(\ZipArchive $zip, string $name, string $target, Root $root): void
+    private function extractZipEntry(\ZipArchive $zip, string $name, string $target, Root $root, bool $encrypted = false): void
     {
         $this->resolver->assertInside($root, $target);
         $directory = dirname($target);
@@ -466,7 +495,9 @@ final class FileManagerService
         }
         $stream = $zip->getStream($name);
         if ($stream === false) {
-            throw new HttpException(500, 'INTERNAL', 'Lecture de l’entrée ZIP impossible.');
+            throw new HttpException($encrypted ? 400 : 500, $encrypted ? 'INVALID_PASSWORD' : 'INTERNAL', $encrypted
+                ? 'Mot de passe requis ou incorrect.'
+                : 'Lecture de l’entrée ZIP impossible.');
         }
         $temporary = $target . '.tmp.' . bin2hex(random_bytes(8));
         $out = @fopen($temporary, 'xb');
