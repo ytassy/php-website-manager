@@ -4,6 +4,22 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.5] — 2026-12-14
+
+### Corrigé
+
+- Éditeur de fichiers : le fond de sélection apparaît aussi pour une sélection
+  tenant sur une seule ligne. Le fond opaque de la ligne active masquait la
+  couche de sélection dessinée sous le contenu par CodeMirror ; il est désormais
+  translucide (même rendu sur fond blanc) et la sélection a une couleur dédiée.
+- Éditeur de fichiers : la position de défilement de chaque onglet est conservée
+  lors d’un changement d’onglet, ainsi que lors du basculement du retour à la
+  ligne.
+- Développement : la racine `site-demo` n’est plus refusée par le gestionnaire de
+  fichiers. Le site de démonstration est monté sur `/srv/site-demo` dans le
+  conteneur web, hors du projet ; `docker/dev/start.sh` migre les configurations
+  déjà générées.
+
 ## [0.9.4] — 2026-12-14
 
 ### Corrigé

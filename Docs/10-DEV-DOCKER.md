@@ -186,6 +186,13 @@ démonstration.
 permet de tester l'explorateur, les aperçus, les chemins, les fichiers cachés et
 les futures opérations d'écriture.
 
+Dans le conteneur `web`, ce dossier est monté sur `/srv/site-demo`, en dehors de
+`/workspace` : le gestionnaire de fichiers refuse par défaut toute racine
+située dans le projet. `/srv/site-demo` est donc le chemin déclaré pour la
+racine `site-demo` et pour la source `dir` du groupe de sauvegarde
+`site-demo`. Le montage reste en lecture-écriture : les modifications faites
+depuis l'interface sont visibles dans `docker/dev/fixtures/site/`.
+
 ### 8.2 Base
 
 `mariadb/001-demo.sql` crée une base `wm_demo` et une table InnoDB de

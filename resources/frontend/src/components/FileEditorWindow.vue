@@ -126,6 +126,9 @@ const dragging = ref(false);
 const resizing = ref(false);
 const geometry = reactive({ left: 80, top: 60, width: 1000, height: 700 });
 const states = new Map();
+// Position de défilement par onglet : l'état CodeMirror ne la contient pas et
+// la vue est recréée à chaque changement d'onglet.
+const scrollSnapshots = new Map();
 let view = null;
 let dragOffsetX = 0;
 let dragOffsetY = 0;
@@ -150,8 +153,14 @@ const lightTheme = EditorView.theme({
   '.cm-content': { minHeight: '100%' },
   '.cm-gutters': { backgroundColor: '#f8f9ff', color: '#8990b3', border: 'none' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-activeLine': { backgroundColor: '#f5f7ff' },
+  // CodeMirror peint sa couche de sélection sous le contenu (z-index -1) : un
+  // fond opaque sur la ligne active masquerait la sélection tant qu'elle tient
+  // sur cette seule ligne. La teinte translucide ci-dessous donne le même rendu
+  // qu'un fond opaque #f5f7ff sur blanc, tout en laissant voir la sélection.
+  '.cm-activeLine': { backgroundColor: 'rgba(235, 239, 255, 0.5)' },
   '.cm-activeLineGutter': { backgroundColor: '#eef1ff' },
+  '.cm-selectionBackground': { backgroundColor: '#c5cdf0' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': { backgroundColor: '#c5cdf0' },
 });
 
 onMounted(async () => {
@@ -210,9 +219,7 @@ async function addEntries(entries) {
     .filter((entry) => entry.type === 'file' && !existing.has(entry.path))
     .slice(0, Math.max(0, 12 - tabs.length));
   if (incoming.length === 0) return;
-  if (view && activeTab.value) {
-    states.set(activeTab.value.id, view.state);
-  }
+  rememberViewState();
   const added = [];
   for (const entry of incoming) {
     const tab = reactive({
@@ -266,10 +273,17 @@ function renderActive() {
   }
   editorHost.value.innerHTML = '';
   const state = states.get(tab.id) ?? createState(tab);
-  view = new EditorView({ state, parent: editorHost.value });
+  view = new EditorView({ state, parent: editorHost.value, scrollTo: scrollSnapshots.get(tab.id) });
   eol.value = tab.eol;
   updateCursor();
   view.focus();
+}
+
+/** Mémorise l'état et la position de défilement de l'onglet actif. */
+function rememberViewState() {
+  if (!view || !activeTab.value) return;
+  states.set(activeTab.value.id, view.state);
+  scrollSnapshots.set(activeTab.value.id, view.scrollSnapshot());
 }
 
 function createState(tab) {
@@ -317,9 +331,7 @@ function updateCursor() {
 
 function activate(id) {
   if (id === activeId.value) return;
-  if (view && activeTab.value) {
-    states.set(activeTab.value.id, view.state);
-  }
+  rememberViewState();
   activeId.value = id;
 }
 
@@ -352,6 +364,7 @@ async function reloadActive() {
   const tab = activeTab.value;
   if (!tab) return;
   states.delete(tab.id);
+  scrollSnapshots.delete(tab.id);
   tab.loading = true;
   tab.error = '';
   await loadTab(tab);
@@ -383,6 +396,7 @@ function toggleWrap() {
   wrap.value = !wrap.value;
   // Recreate the active state to apply/remove the wrapping extension cleanly.
   if (view && activeTab.value) {
+    scrollSnapshots.set(activeTab.value.id, view.scrollSnapshot());
     states.delete(activeTab.value.id);
     view.destroy();
     view = null;
@@ -402,6 +416,7 @@ async function closeTab(id) {
   }
   const index = tabs.findIndex((item) => item.id === id);
   states.delete(id);
+  scrollSnapshots.delete(id);
   tabs.splice(index, 1);
   emit('tab-closed', id);
   if (tabs.length === 0) {

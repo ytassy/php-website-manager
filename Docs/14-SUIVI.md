@@ -8,7 +8,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.9.4 |
+| Version | 0.9.5 |
 | Lots terminés | 0 à 9 (code, UI, CI, release) |
 | Lot en cours | Aucun ; validation charge/OVH à effectuer |
 | Prochain jalon | Release 1.0 après validation OVH et charge |

@@ -88,7 +88,7 @@ return [
             [
                 'id' => 'site-demo',
                 'label' => 'Site de démonstration',
-                'path' => '/workspace/docker/dev/fixtures/site',
+                'path' => '/srv/site-demo',
                 'read_only' => false,
             ],
         ],
@@ -119,7 +119,7 @@ return [
                         'type' => 'dir',
                         'id' => 'fichiers',
                         'label' => 'Fichiers du site',
-                        'path' => '/workspace/docker/dev/fixtures/site',
+                        'path' => '/srv/site-demo',
                         'archive_path' => 'files/site-demo',
                         'exclude' => ['.git/**', 'node_modules/**'],
                         'include' => [],
@@ -179,6 +179,14 @@ return [
 ];
 PHP
     chmod 600 ../../config/Configuration.php
+fi
+
+# Migration : le site de démonstration était déclaré dans le projet
+# (/workspace/docker/dev/fixtures/site), désormais refusé par le gestionnaire
+# de fichiers. Il est monté dans le conteneur web sur /srv/site-demo.
+if grep -q '/workspace/docker/dev/fixtures/site' ../../config/Configuration.php; then
+    sed -i 's#/workspace/docker/dev/fixtures/site#/srv/site-demo#g' ../../config/Configuration.php
+    echo "Configuration migrée : racine site-demo → /srv/site-demo."
 fi
 
 # Dépendances PHP et front, puis assets.

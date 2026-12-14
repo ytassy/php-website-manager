@@ -25,6 +25,9 @@ services:
       APACHE_RUN_GROUP: www-data
     volumes:
       - ../..:/workspace
+      # Site de démonstration monté hors du projet : le gestionnaire de
+      # fichiers refuse par défaut une racine située dans le projet.
+      - ./fixtures/site:/srv/site-demo
     working_dir: /workspace
     depends_on:
       mariadb:
