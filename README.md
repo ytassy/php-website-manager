@@ -7,7 +7,7 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-**Version 0.9.1.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
+**Version 0.9.2.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
 ## Fonctionnalités
 
@@ -15,7 +15,8 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
   arborescence de racines configurables, favoris, grille/liste, sélection
   multiple, menu contextuel, glisser-déposer, upload, renommage, copie,
   déplacement, suppression, permissions, ZIP/dézip, téléchargement.
-  Navigation, aperçu, téléchargement, création, renommage, copie/collage,
+  Navigation, aperçu, téléchargement, création, renommage, copie/collage
+  (ignorer ou écraser les conflits),
   suppression, permissions, upload progressif, glisser-déposer et favoris sont
   disponibles ; l’éditeur CodeMirror flottant et les archives ZIP sont
   également disponibles, y compris les archives ZIP AES-256 avec mot de passe.
@@ -99,38 +100,71 @@ La conception interne est dans [`Docs/`](Docs/README.md) :
 - [`Docs/15-BRANDISATION.md`](Docs/15-BRANDISATION.md) — identité visuelle et
   ressources graphiques.
 
-## Prérequis prévus
+## Prérequis
 
-- PHP 8.3 ou supérieur ;
+- PHP **8.3 ou supérieur** (testé jusqu’en 8.5) ;
 - extensions `pdo_mysql`, `zip` (avec AES-256), `openssl`, `mbstring`, `curl`,
   `json`, `fileinfo` ; `intl` recommandée ;
 - Apache avec `mod_rewrite` (ou configuration équivalente) ;
-- un accès en écriture au dossier `var/`, hors racine web ;
+- accès en écriture à `var/`, hors racine web ;
 - HTTPS en production ;
-- un cron externe pour les sauvegardes planifiées (facultatif ; l’URL et le CLI suffisent).
+- cron externe pour les sauvegardes planifiées (facultatif ; URL et CLI
+  suffisent).
 
-Aucune base de données n'est nécessaire pour l'application elle-même. Les bases
+Aucune base de données n’est nécessaire pour l’application elle-même. Les bases
 sauvegardées sont celles des sites.
 
-## Installation (à venir)
+## Installation rapide
 
-L'installation sera documentée dans `INSTALL.md` au lot de publication :
+La procédure complète est dans [`INSTALL.md`](INSTALL.md).
 
-1. extraire la release hors du dossier public ;
-2. pointer le DocumentRoot sur `public/` — ou, pour un sous-dossier,
-   configurer un alias `/manager` vers `public/` et `app.base_path` ;
-3. copier `config/Configuration.sample.php` vers `config/Configuration.php` ;
-4. créer un compte administrateur ;
-5. configurer HTTPS et, éventuellement, un cron externe ;
-6. vérifier la configuration et lancer une première sauvegarde.
+1. Extraire la release hors de la racine web.
+2. Pointer le DocumentRoot sur `public/` — ou configurer un alias et
+   `app.base_path` pour un sous-dossier.
+3. Copier `config/Configuration.sample.php` vers `config/Configuration.php`
+   et renseigner les secrets.
+4. Appliquer les permissions :
 
-> **Conseil de sécurité.** Installez l'application dans un sous-dossier non
-> devinable du domaine plutôt qu'à la racine : les robots testent massivement
+```bash
+chmod 700 config var
+chmod 600 config/Configuration.php
+```
+
+En mutualisé, `chmod` peut être indisponible ou sans effet : utilisez le panneau
+d’hébergement ou le FTP, avec la valeur la plus stricte possible.
+
+5. Vérifier et créer le compte initial. Avec accès console, le CLI crée
+   `config/users.json` en `0600`. Sans console (mutualisé), il peut être créé
+   manuellement puis envoyé par FTP. Ce fichier ne doit jamais être versionné
+   ni servi par le web :
+
+```bash
+php bin/wm config:check
+php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor
+php bin/wm user:password --id=admin
+```
+
+6. Ouvrir l’application en HTTPS.
+
+> **Conseil de sécurité.** Installez l’application dans un sous-dossier non
+> devinable du domaine plutôt qu’à la racine : les robots testent massivement
 > la racine et les chemins connus. Complétez avec une protection HTTP Basic ou
-> une liste d'IP sur `index.php` et `api.php`. Si le cron le permet, protégez
+> une liste d’IP sur `index.php` et `api.php`. Si le cron le permet, protégez
 > aussi `runjobs.php`. Le détail des règles Apache est fourni en commentaire
 > dans `public/.htaccess`. Un chemin discret ne remplace jamais
-> l'authentification.
+> l’authentification.
+
+## Intégration continue et release
+
+- **CI** : tests et build sur chaque pull request et sur `main`.
+- **Release** : uniquement sur un tag `v*` ; aucune publication automatique
+  depuis une branche.
+- Une branche `release/...` peut servir de staging, mais la publication reste
+  un tag immuable.
+- Le workflow vérifie que le tag correspond à `app/Support/Version.php`, puis
+  construit le ZIP et son SHA-256.
+
+Voir [`DEPLOYMENT.md`](DEPLOYMENT.md) pour le détail.
 
 ## Développement
 
@@ -147,6 +181,5 @@ aucune dépendance GPL n'est incluse. Voir
 
 ## Sécurité
 
-La politique de divulgation sera publiée dans `SECURITY.md`. En attendant,
-n'ouvrez pas d'issue publique contenant un secret, une URL privée ou une
-donnée personnelle.
+La politique de divulgation est dans [`SECURITY.md`](SECURITY.md). N’ouvrez pas
+d’issue publique contenant un secret, une URL privée ou une donnée personnelle.

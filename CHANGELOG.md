@@ -4,6 +4,20 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.2] — 2026-12-14
+
+### Modifié
+
+- README et INSTALL réorganisés : prérequis, installation rapide, création de
+  `config/users.json` et politique CI/release.
+- `config/users.sample.json` corrigé (`must_change_password`) et validé par un
+  test de chargement.
+- Procédure `users.json` sans console documentée ; permissions `chmod`
+  présentées comme recommandées, avec alternatives panneau/FTP en mutualisé.
+- CI sur `main` et pull requests ; publication **uniquement sur tag `v*`**.
+- Workflow de release : vérification du tag, tests, PHPStan, audits et build.
+- Matrice CI étendue à PHP 8.5.
+
 ## [0.9.1] — 2026-12-14
 
 ### Corrigé
@@ -20,6 +34,8 @@ projet utilise un versionnement sémantique.
   ignorés.
 - Tests automatisés des collages : fichiers, dossiers imbriqués, fusion,
   conflits de type, liens symboliques et absence de suppression.
+- CI élargie à PHP 8.5 ; release uniquement sur tag `v*`, avec vérification de
+  version et tests avant publication.
 - PHPUnit échoue désormais sur toute dépréciation.
 - Exemple complet `config/users.sample.json`, `config/users.README.md` et
   commande de génération de hash Argon2id compatible Windows.

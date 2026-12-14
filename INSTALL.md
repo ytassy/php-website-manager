@@ -2,7 +2,7 @@
 
 ## Prérequis
 
-- PHP **8.3 ou 8.4**.
+- PHP **8.3 ou supérieur** (testé jusqu’en 8.5).
 - Apache avec `AllowOverride All` ou équivalent pour `public/.htaccess`.
 - Extensions PHP : `json`, `mbstring`, `openssl`, `session`, `filter`,
   `curl`, `fileinfo`, `pdo`, `pdo_mysql`, `zip`.
@@ -26,13 +26,17 @@ la mise à jour.
    `config/users.sample.json` montre un compte complet ; le mot de passe de
    l’exemple n’est pas communiqué. Utilisez plutôt `bin/wm user:create` (voir
    `config/users.README.md`).
-4. Permissions :
+4. Permissions, **si `chmod` est disponible** :
 
 ```bash
 chmod 700 config var
 chmod 600 config/Configuration.php
-chmod 700 var
 ```
+
+En mutualisé, `chmod` n’est pas toujours accessible ni effectif. Utilisez alors
+le gestionnaire de fichiers ou les permissions du panneau d’hébergement, et
+appliquez la valeur la plus stricte proposée. Ne jamais utiliser `0666` ou
+`0777` pour `config/`, `config/users.json` ou `var/`.
 
 5. Vérifier :
 
@@ -40,7 +44,8 @@ chmod 700 var
 php bin/wm config:check
 ```
 
-6. Créer le compte administrateur :
+6. Créer le compte administrateur (détails dans
+   [Comptes et `config/users.json`](#comptes-et-configusersjson)) :
 
 ```bash
 php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor
@@ -49,6 +54,125 @@ php bin/wm user:password --id=admin
 
 7. Ouvrir `https://votre-domaine/manager/` (ou la racine si `base_path` est
    vide).
+
+## Comptes et `config/users.json`
+
+Le fichier `config/users.json` contient les comptes administrateurs. Il est
+**privé** : permissions `0600`, jamais versionné, jamais placé dans `public/`.
+Son chemin est défini par `security.users_file` ; s’il est déplacé, il doit
+rester hors de la racine web.
+
+### Méthode recommandée avec accès CLI
+
+Le CLI crée le fichier s’il n’existe pas et applique les permissions :
+
+```bash
+php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor
+php bin/wm user:password --id=admin
+```
+
+`user:create` demande le mot de passe, applique la politique et écrit
+`config/users.json`. `--two-factor` active la 2FA par e-mail ; elle peut aussi
+être modifiée ensuite dans **Mon compte**.
+
+### Création manuelle sans accès console
+
+De nombreux hébergements mutualisés n’offrent ni SSH ni terminal PHP. La
+création manuelle est prise en charge : préparez le fichier sur votre poste,
+puis envoyez-le par FTP ou via le gestionnaire de fichiers de l’hébergeur.
+
+1. Générez le hash Argon2id **sur votre poste local** avec PHP 8.3+ :
+
+```bash
+php -r "echo password_hash(rtrim(fgets(STDIN)), PASSWORD_ARGON2ID), PHP_EOL;"
+```
+
+2. Copiez `config/users.sample.json` vers `config/users.json` et remplacez le
+   hash et les informations du compte. La structure complète est ci-dessous.
+3. Envoyez `users.json` dans `config/` (hors `public/`), puis appliquez
+   `0600` via les permissions FTP ou le panneau de l’hébergeur.
+4. Si vous n’avez pas non plus accès à `bin/wm`, connectez-vous directement à
+   l’application : le compte du fichier est utilisable si le hash est valide.
+   En cas de refus, vérifiez les permissions et la validité du JSON.
+
+La commande de génération fonctionne sous Windows (`cmd.exe`), PowerShell,
+macOS et Linux. N’utilisez pas un générateur de hash en ligne pour un mot de
+passe réel.
+
+L’exemple contient un compte complet. Voici la structure attendue :
+
+```json
+{
+    "schema": 1,
+    "users": [
+        {
+            "id": "admin",
+            "email": "admin@example.fr",
+            "display_name": "Administrateur",
+            "password_hash": "<hash Argon2id généré>",
+            "two_factor": true,
+            "active": true,
+            "must_change_password": false,
+            "auth_version": 1,
+            "created_at": "2026-12-14T00:00:00+00:00",
+            "updated_at": "2026-12-14T00:00:00+00:00"
+        }
+    ]
+}
+```
+
+Générer le hash sur l’entrée standard (compatible Windows, sans mot de passe
+dans l’historique) :
+
+```bash
+php -r "echo password_hash(rtrim(fgets(STDIN)), PASSWORD_ARGON2ID), PHP_EOL;"
+```
+
+Remplacer `<hash Argon2id généré>` par la valeur affichée, puis :
+
+```bash
+chmod 600 config/users.json   # si disponible
+php bin/wm user:list
+```
+
+Sans `chmod`, appliquez `0600` via le panneau ou le client FTP. Si votre
+hébergeur ne propose que `0644`, gardez au minimum `config/` hors de `public/`
+et vérifiez que le fichier n’est pas accessible par URL ; `config:check` le
+signale comme avertissement.
+
+`user:list` vérifie que le fichier est lisible et que les comptes sont valides.
+Sans accès CLI, testez directement la connexion ; si elle échoue, contrôlez le
+JSON, le hash et les permissions `0600`.
+Ne jamais écrire de mot de passe en clair dans ce fichier. Les champs
+obligatoires sont `id`, `email`, `display_name`, `password_hash`, `two_factor`,
+`active`, `must_change_password`, `auth_version`, `created_at`, `updated_at`.
+La génération d’un hash et le détail des champs sont aussi dans
+[`config/users.README.md`](config/users.README.md).
+
+Si vous partez de `config/users.sample.json`, son hash correspond à un mot de
+passe aléatoire non communiqué : réinitialisez-le avec
+`php bin/wm user:password --id=admin`.
+
+### Vérification
+
+```bash
+ls -l config/users.json
+# attendu : -rw------- ... config/users.json
+```
+
+Si `security.users_file` pointe ailleurs, appliquer les mêmes permissions au
+fichier et à son dossier.
+
+### Permissions en mutualisé
+
+- `chmod` peut être absent du shell, interdit par l’hébergeur ou sans effet sur
+  le stockage.
+- Utilisez le gestionnaire de fichiers, `SITE CHMOD` en FTP ou le panneau.
+- Si `0600` est impossible, choisissez la valeur la plus restrictive possible.
+- Le point non négociable reste : `config/` et `var/` **hors de `public/`**, et
+  aucun `0777`.
+- `php bin/wm config:check` signale les permissions trop larges comme
+  avertissement, sans bloquer l’installation.
 
 ## Installation développement
 

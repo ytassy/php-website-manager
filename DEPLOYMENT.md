@@ -3,21 +3,27 @@
 ## Option 1 — release GitHub
 
 Le workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) se
-déclenche sur un tag `v*`.
+déclenche **uniquement sur un tag `v*`**. Le workflow CI reste sur `main` et les
+pull requests ; une branche `release/...` peut servir de staging, mais elle ne
+publie rien automatiquement.
+
+Le workflow de release vérifie que le tag correspond à
+`app/Support/Version.php`, exécute les tests, PHPStan et l’audit Composer, puis
+construit l’archive.
 
 ```bash
 git add .
-git commit -m "Release 0.9.1"
-git tag -a v0.9.1 -m "PHP Website Manager 0.9.1"
+git commit -m "Release 0.9.2"
+git tag -a v0.9.2 -m "PHP Website Manager 0.9.2"
 git push origin main
-git push origin v0.9.1
+git push origin v0.9.2
 ```
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.1.zip
-build/php-website-manager-0.9.1.zip.sha256
+build/php-website-manager-0.9.2.zip
+build/php-website-manager-0.9.2.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -46,8 +52,8 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.1.zip.sha256
-unzip -l build/php-website-manager-0.9.1.zip | head
+sha256sum -c build/php-website-manager-0.9.2.zip.sha256
+unzip -l build/php-website-manager-0.9.2.zip | head
 ```
 
 ## Déploiement sur le serveur
@@ -56,7 +62,7 @@ unzip -l build/php-website-manager-0.9.1.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.1.zip -d /home/compte/
+unzip php-website-manager-0.9.2.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
@@ -64,9 +70,10 @@ unzip php-website-manager-0.9.1.zip -d /home/compte/
 ```bash
 cd /home/compte/php-website-manager
 cp config/Configuration.sample.php config/Configuration.php
+# Si chmod est disponible :
 chmod 700 config var
 chmod 600 config/Configuration.php
-chmod 600 config/Configuration.php
+# Sinon : panneau d’hébergement ou FTP, valeur la plus stricte possible.
 ```
 
 Renseigner au minimum :
@@ -99,12 +106,19 @@ Puis `app.base_path` vaut `/manager-7f3c`.
 php bin/wm config:check
 ```
 
-5. Créer le compte initial (le CLI génère `config/users.json` et son hash) :
+5. Créer le compte initial. Le CLI génère `config/users.json` s’il est absent,
+   applique les permissions `0600` et calcule le hash Argon2id. Sans accès
+   console (mutualisé), créez-le manuellement et envoyez-le par FTP : voir
+   [`INSTALL.md`](INSTALL.md#comptes-et-configusersjson). Ne jamais versionner
+   ce fichier ni le placer dans `public/` :
 
 ```bash
 php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor
 php bin/wm user:password --id=admin
 ```
+
+Pour une création manuelle à partir de `config/users.sample.json`, voir
+[`INSTALL.md`](INSTALL.md#comptes-et-configusersjson).
 
 6. Ouvrir l’URL en HTTPS, activer la 2FA, protéger les points d’entrée
    (`index.php`, `api.php`, si possible `runjobs.php`) et mettre en place le

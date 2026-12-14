@@ -7,6 +7,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -22,8 +26,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Installer les dépendances de test
+        run: composer install --no-interaction --prefer-dist
+      - name: Vérifier le tag
+        run: |
+          version="$(php -r 'require "app/Support/Version.php"; echo WebsiteManager\Support\Version::CURRENT;')"
+          test "v${version}" = "${GITHUB_REF_NAME}"
+      - name: Tests unitaires
+        run: vendor/bin/phpunit --testsuite unit
+      - name: Analyse statique
+        run: vendor/bin/phpstan analyse --no-progress
+      - name: Audit Composer
+        run: composer audit --no-interaction
       - name: Construire la release
         run: bash scripts/build-release.sh
+      - name: Audit npm (production)
+        run: npm audit --omit=dev
       - name: Publier
         uses: softprops/action-gh-release@v2
         with:
