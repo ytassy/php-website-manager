@@ -15,14 +15,14 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           extensions: curl, fileinfo, intl, mbstring, openssl, pdo, pdo_mysql, zip
           coverage: none
           tools: composer:v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
@@ -43,7 +43,7 @@ jobs:
       - name: Audit npm (production)
         run: npm audit --omit=dev
       - name: Publier
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             build/php-website-manager-*.zip

@@ -15,6 +15,8 @@ projet utilise un versionnement sémantique.
 - Procédure `users.json` sans console documentée ; permissions `chmod`
   présentées comme recommandées, avec alternatives panneau/FTP en mutualisé.
 - CI sur `main` et pull requests ; publication **uniquement sur tag `v*`**.
+- Actions GitHub mises à jour vers Node 24 (`checkout@v5`, `setup-node@v5`,
+  `action-gh-release@v3`) pour supprimer les avertissements Node 20.
 - Workflow de release : vérification du tag, tests, PHPStan, audits et build.
 - Matrice CI étendue à PHP 8.5.
 
