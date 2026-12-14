@@ -297,6 +297,8 @@ final class BackupArchiveBuilder
             'archive_path' => $archivePath,
         ] + $this->archiveStats($zip, $archivePath);
         $report['warnings'] = is_array($stats['warnings'] ?? null) ? $stats['warnings'] : [];
+        $report['skipped_symlinks'] = (int) ($stats['skipped_symlinks'] ?? 0);
+        $report['skipped_unreadable'] = (int) ($stats['skipped_unreadable'] ?? 0);
         if (is_array($current['extras'] ?? null)) $report += $current['extras'];
         $this->appendReport($state, $report);
         return true;

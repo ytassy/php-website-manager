@@ -56,8 +56,8 @@ final class RestoreServiceTest extends TestCase
             file_put_contents($target . DIRECTORY_SEPARATOR . 'stale.txt', 'stale');
             mkdir($target . DIRECTORY_SEPARATOR . 'old' . DIRECTORY_SEPARATOR . 'sub', 0755, true);
             file_put_contents($target . DIRECTORY_SEPARATOR . 'old' . DIRECTORY_SEPARATOR . 'sub' . DIRECTORY_SEPARATOR . 'stale.txt', 'stale');
-            mkdir($target . DIRECTORY_SEPARATOR . 'a', 0755, true);
             file_put_contents($target . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'stale.txt', 'stale');
+            rmdir($target . DIRECTORY_SEPARATOR . 'b');
             file_put_contents($target . DIRECTORY_SEPARATOR . 'b', 'conflit de type');
         });
 
@@ -77,6 +77,121 @@ final class RestoreServiceTest extends TestCase
         $this->restore(true, 'mirror', false);
     }
 
+    public function testMirrorNeverDeletesArchiveDirectory(): void
+    {
+        $target = $this->temp->path('target');
+        mkdir($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'sub', 0755, true);
+        mkdir($target . DIRECTORY_SEPARATOR . 'stale', 0755, true);
+        file_put_contents($target . DIRECTORY_SEPARATOR . 'keep.txt', 'keep');
+        file_put_contents($target . DIRECTORY_SEPARATOR . 'stale' . DIRECTORY_SEPARATOR . 'file.txt', 'stale');
+        file_put_contents($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'old.zip', 'zip');
+        file_put_contents($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'sub' . DIRECTORY_SEPARATOR . 'old2.zip', 'zip');
+
+        $config = $this->configuration($target, $target, true, $target . DIRECTORY_SEPARATOR . 'archives');
+        $restore = new RestoreService($config, new BackupConfiguration($config));
+        $prune = new \ReflectionMethod($restore, 'pruneMirror');
+        $removed = $prune->invoke($restore, $target, ['keep.txt' => 'file']);
+
+        self::assertGreaterThan(0, $removed);
+        self::assertFileExists($target . DIRECTORY_SEPARATOR . 'keep.txt');
+        self::assertDirectoryDoesNotExist($target . DIRECTORY_SEPARATOR . 'stale');
+        self::assertFileExists($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'old.zip');
+        self::assertFileExists($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'sub' . DIRECTORY_SEPARATOR . 'old2.zip');
+
+        $remove = new \ReflectionMethod($restore, 'removePath');
+        try {
+            $remove->invoke($restore, $target . DIRECTORY_SEPARATOR . 'archives');
+            self::fail('Dossier des archives supprimé.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertStringContainsString('archives', $error->getMessage());
+        }
+    }
+
+    public function testMirrorRefusesDifferentTargetRoot(): void
+    {
+        $source = $this->temp->path('src');
+        $target = $this->temp->path('other');
+        mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
+        mkdir($target, 0755, true);
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
+        file_put_contents($target . DIRECTORY_SEPARATOR . 'keep.txt', 'keep');
+
+        $config = $this->configuration($source, $target, true);
+        $backups = new BackupConfiguration($config);
+        $builder = new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job');
+        $archive = $builder->build()['archive'];
+
+        $restore = new RestoreService($config, $backups);
+        try {
+            $restore->start([
+                'group' => 'demo',
+                'archive' => $archive,
+                'scope' => ['files' => ['source_id' => 'fichiers', 'target_root' => 'target', 'mode' => 'mirror']],
+                'confirm_mirror' => true,
+                'skip_safety' => true,
+            ], 'test-user');
+            self::fail('Mode miroir accepté sur une autre racine.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertStringContainsString('chemin source configuré', $error->getMessage());
+        }
+        self::assertFileExists($target . DIRECTORY_SEPARATOR . 'keep.txt');
+    }
+
+    public function testMirrorRefusesArchiveWithoutArchivePath(): void
+    {
+        $source = $this->temp->path('src');
+        mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
+
+        $config = $this->configuration($source, $source, true);
+        $backups = new BackupConfiguration($config);
+        $builder = new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job');
+        $archive = $builder->build()['archive'];
+        $archivePath = $config->archiveDir() . DIRECTORY_SEPARATOR . $archive;
+        $this->rewriteManifest($archivePath, str_repeat('b', 64));
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'stale.txt', 'stale');
+
+        $restore = new RestoreService($config, $backups);
+        try {
+            $restore->start([
+                'group' => 'demo',
+                'archive' => $archive,
+                'scope' => ['files' => ['source_id' => 'fichiers', 'target_root' => 'target', 'mode' => 'mirror']],
+                'confirm_mirror' => true,
+                'skip_safety' => true,
+            ], 'test-user');
+            self::fail('Mode miroir accepté sans archive_path.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertStringContainsString('archive_path', $error->getMessage());
+        }
+        self::assertFileExists($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'stale.txt');
+    }
+
+    private function rewriteManifest(string $archivePath, string $integrityKey): void
+    {
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($archivePath));
+        $manifest = json_decode((string) $zip->getFromName('manifest.json'), true);
+        self::assertIsArray($manifest);
+        foreach ($manifest['sources'] as &$source) {
+            if (is_array($source) && ($source['type'] ?? '') === 'dir') $source['archive_path'] = '';
+        }
+        unset($source);
+        self::assertTrue($zip->deleteName('manifest.json'));
+        self::assertTrue($zip->addFromString('manifest.json', json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)));
+        $zip->close();
+
+        clearstatcache();
+        $sidecarPath = $archivePath . '.meta.json';
+        $sidecar = json_decode((string) file_get_contents($sidecarPath), true);
+        self::assertIsArray($sidecar);
+        $sidecar['sha256'] = hash_file('sha256', $archivePath);
+        $sidecar['size'] = filesize($archivePath);
+        unset($sidecar['hmac']);
+        $sidecar['hmac'] = hash_hmac('sha256', json_encode($sidecar, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $integrityKey);
+        file_put_contents($sidecarPath, json_encode($sidecar, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
     /** @return array{0:string,1:array<string,mixed>} */
     private function restore(
         bool $directoryModes,
@@ -85,21 +200,21 @@ final class RestoreServiceTest extends TestCase
         ?\Closure $prepareTarget = null,
     ): array {
         $source = $this->temp->path('src');
-        $target = $this->temp->path('target');
+        $target = $mode === 'mirror' ? $source : $this->temp->path('target');
         mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
         mkdir($source . DIRECTORY_SEPARATOR . 'b', 0755, true);
-        mkdir($target, 0755, true);
+        if ($mode !== 'mirror') mkdir($target, 0755, true);
         chmod($source . DIRECTORY_SEPARATOR . 'a', 0750);
         chmod($source . DIRECTORY_SEPARATOR . 'b', 0700);
         chmod($target, 0755);
         file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
         chmod($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 0640);
-        if ($prepareTarget !== null) $prepareTarget($target);
 
         $config = $this->configuration($source, $target, $directoryModes);
         $backups = new BackupConfiguration($config);
         $builder = new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job');
         $archive = $builder->build()['archive'];
+        if ($prepareTarget !== null) $prepareTarget($target);
 
         $restore = new RestoreService($config, $backups);
         $session = $restore->start([
@@ -121,12 +236,12 @@ final class RestoreServiceTest extends TestCase
         return [$target, $session];
     }
 
-    private function configuration(string $source, string $target, bool $directoryModes): Configuration
+    private function configuration(string $source, string $target, bool $directoryModes, ?string $archiveDir = null): Configuration
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
         $values['app']['data_dir'] = $this->temp->path('data');
-        $values['app']['archive_dir'] = $this->temp->path('data/backups');
+        $values['app']['archive_dir'] = $archiveDir ?? $this->temp->path('data/backups');
         $values['backups']['encryption'] = ['enabled' => false, 'keys' => []];
         $values['backups']['integrity_key'] = str_repeat('b', 64);
         $values['backups']['groups'] = ['demo' => [

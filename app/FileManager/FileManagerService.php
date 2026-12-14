@@ -30,6 +30,7 @@ final class FileManagerService
         return array_map(static fn (Root $root): array => [
             'id' => $root->id,
             'label' => $root->label,
+            'path' => $root->path,
             'read_only' => $root->readOnly,
         ], $this->roots->all());
     }

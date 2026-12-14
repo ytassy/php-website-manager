@@ -89,8 +89,12 @@
               </select>
               <select v-if="includeFiles && (fileMode === 'overwrite' || fileMode === 'mirror')" v-model="targetRoot" class="form-select form-select-sm">
                 <option value="" disabled>Choisir la racine cible</option>
-                <option v-for="root in store.roots" :key="root.id" :value="root.id">{{ root.label }}</option>
+                <option v-for="root in store.roots" :key="root.id" :value="root.id">{{ root.label }} — {{ root.path }}</option>
               </select>
+              <p v-if="includeFiles && (fileMode === 'overwrite' || fileMode === 'mirror')" class="text-muted small mt-1 mb-0">
+                Choisissez explicitement la racine cible. En mode miroir, elle doit être exactement le
+                dossier source configuré.
+              </p>
               <div v-if="includeFiles && fileMode === 'mirror'" class="alert alert-warning small py-2 mt-2 mb-0">
                 Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
                 les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
@@ -212,7 +216,7 @@ async function inspectSelected() {
     includeDatabase.value = databaseSources.value.length > 0;
     filesSource.value = filesSources.value[0]?.id ?? '';
     databaseSource.value = databaseSources.value[0]?.id ?? '';
-    targetRoot.value = store.roots[0]?.id ?? '';
+    targetRoot.value = '';
     confirmMirror.value = false;
   } catch (error) {
     startError.value = error?.message || 'Archive illisible.';

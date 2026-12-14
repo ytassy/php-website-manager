@@ -70,6 +70,8 @@ final class BackupArchiveBuilderTest extends TestCase
             self::assertIsArray($manifest);
             self::assertTrue($manifest['directory_modes'] ?? false);
             self::assertSame('files/src', $manifest['sources'][0]['archive_path'] ?? null);
+            self::assertSame(0, $manifest['sources'][0]['skipped_symlinks'] ?? null);
+            self::assertSame(0, $manifest['sources'][0]['skipped_unreadable'] ?? null);
             self::assertSame(
                 ['a' => 0750, 'b' => 0700],
                 DirectoryModes::collect($zip, 'files/src/'),

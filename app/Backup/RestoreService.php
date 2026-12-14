@@ -16,6 +16,8 @@ final class RestoreService
 {
     private readonly string $restoresDir;
     private readonly RootCollection $roots;
+    /** @var list<string> */
+    private readonly array $protectedPaths;
 
     public function __construct(
         private readonly Configuration $config,
@@ -24,6 +26,12 @@ final class RestoreService
         $this->restoresDir = $config->dataDir() . DIRECTORY_SEPARATOR . 'restores';
         Paths::directory($this->restoresDir);
         $this->roots = RootCollection::fromConfiguration($config);
+        $archiveDir = rtrim($config->archiveDir(), DIRECTORY_SEPARATOR);
+        $real = realpath($archiveDir);
+        $this->protectedPaths = array_values(array_filter(
+            array_unique([$real !== false ? rtrim($real, DIRECTORY_SEPARATOR) : $archiveDir]),
+            static fn (string $path): bool => $path !== '',
+        ));
     }
 
     /** @return array<string, mixed> */
@@ -64,6 +72,7 @@ final class RestoreService
             $mode = (string) ($files['mode'] ?? 'overwrite');
             if (!in_array($mode, ['overwrite', 'alternate', 'mirror'], true)) throw new BackupException('Mode de restauration fichiers invalide.');
             $needsTarget = $mode === 'overwrite' || $mode === 'mirror';
+            $root = null;
             if ($needsTarget && $targetRoot === '') throw new BackupException('Racine cible manquante.');
             if ($needsTarget) {
                 $root = $this->roots->get($targetRoot);
@@ -76,6 +85,22 @@ final class RestoreService
             }
             $source = $this->sourceById($archive['manifest'], $sourceId);
             if ($source === null || $source['type'] !== 'dir') throw new BackupException('Source fichiers absente de l’archive.');
+            if ($mode === 'mirror') {
+                $archivePath = trim((string) ($source['archive_path'] ?? ''), '/');
+                if ($archivePath === '') {
+                    throw new BackupException('Mode miroir refusé : archive_path absent dans le manifeste.');
+                }
+                if ((bool) ($archive['manifest']['complete'] ?? false) !== true || (bool) ($source['complete'] ?? true) !== true) {
+                    throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
+                }
+                if ((int) ($source['skipped_unreadable'] ?? 0) > 0 || (int) ($source['skipped_symlinks'] ?? 0) > 0) {
+                    throw new BackupException('Mode miroir refusé : la sauvegarde a ignoré des fichiers ou liens.');
+                }
+                $configuredPath = $this->configuredSourcePath($group, $sourceId);
+                if ($configuredPath === '' || rtrim((string) realpath($configuredPath), DIRECTORY_SEPARATOR) !== rtrim($root->path, DIRECTORY_SEPARATOR)) {
+                    throw new BackupException('Mode miroir refusé : la racine cible ne correspond pas au chemin source configuré.');
+                }
+            }
             $files['target_root'] = $targetRoot;
             $files['mode'] = $mode;
         }
@@ -178,6 +203,19 @@ final class RestoreService
                 : $this->roots->get((string) $files['target_root'])->path;
             if (($mode === 'overwrite' || $mirror) && $targetBase === '') throw new BackupException('Racine cible invalide.');
             if ($mode === 'alternate') Paths::directory($targetBase);
+            if ($mirror) {
+                // Protège aussi les sessions créées avant les garde-fous de start().
+                if ((bool) ($session['archive']['manifest']['complete'] ?? false) !== true
+                    || (bool) ($source['complete'] ?? true) !== true
+                    || (int) ($source['skipped_unreadable'] ?? 0) > 0
+                    || (int) ($source['skipped_symlinks'] ?? 0) > 0) {
+                    throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
+                }
+                $configuredPath = $this->configuredSourcePath((string) $session['group'], (string) ($source['id'] ?? ''));
+                if ($configuredPath === '' || rtrim((string) realpath($configuredPath), DIRECTORY_SEPARATOR) !== rtrim($targetBase, DIRECTORY_SEPARATOR)) {
+                    throw new BackupException('Mode miroir refusé : la racine cible ne correspond pas au chemin source configuré.');
+                }
+            }
             $session['progress']['files_total'] = $archive->numFiles;
             $processed = 0;
             for ($i = (int) $session['zip_cursor']; $i < $archive->numFiles && $processed < $this->filesPerStep(); $i++) {
@@ -220,7 +258,11 @@ final class RestoreService
             }
             if ($session['zip_cursor'] >= $archive->numFiles) {
                 if ($mirror) {
+                    if ($prefix === '/') throw new BackupException('Mode miroir refusé : archive_path invalide.');
                     $expected = $this->expectedEntries($archive, $prefix);
+                    if ($expected === []) {
+                        throw new BackupException('Mode miroir refusé : aucune entrée de cette source dans l’archive.');
+                    }
                     $session['removed'] = (int) ($session['removed'] ?? 0) + $this->pruneMirror($targetBase, $expected);
                 }
                 if ($this->directoryModesEnabled() && (bool) ($session['archive']['manifest']['directory_modes'] ?? false)) {
@@ -263,6 +305,23 @@ final class RestoreService
         return $expected;
     }
 
+    /**
+     * Dossier d'archives ZIP : jamais supprimé, ni ses ancêtres, ni son contenu.
+     */
+    private function isProtectedPath(string $path): bool
+    {
+        $path = rtrim($path, DIRECTORY_SEPARATOR);
+        if ($path === '') return true;
+        foreach ($this->protectedPaths as $protected) {
+            if ($path === $protected
+                || str_starts_with($path . DIRECTORY_SEPARATOR, $protected . DIRECTORY_SEPARATOR)
+                || str_starts_with($protected . DIRECTORY_SEPARATOR, $path . DIRECTORY_SEPARATOR)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** @param array<string, string> $expected */
     private function pruneMirror(string $base, array $expected): int
     {
@@ -284,6 +343,7 @@ final class RestoreService
             if ($name === '.' || $name === '..') continue;
             $childRelative = $relative === '' ? $name : $relative . '/' . $name;
             $path = $dir . DIRECTORY_SEPARATOR . $name;
+            if ($this->isProtectedPath($path)) continue;
             $type = $expected[$childRelative] ?? null;
             if (is_link($path)) {
                 // Aucune archive ne contient de lien symbolique : un lien sur la
@@ -313,6 +373,9 @@ final class RestoreService
     /** Supprime un fichier, un lien ou une arborescence sans suivre les liens. */
     private function removePath(string $path): int
     {
+        if ($this->isProtectedPath($path)) {
+            throw new BackupException('Suppression refusée : dossier des archives protégé.');
+        }
         if (is_link($path) || !is_dir($path)) {
             if (!@unlink($path)) throw new BackupException('Suppression impossible.');
             return 1;
@@ -646,6 +709,17 @@ final class RestoreService
     {
         foreach (($manifest['sources'] ?? []) as $source) if (is_array($source) && ($source['id'] ?? '') === $id) return $source;
         return null;
+    }
+
+    /** Chemin source `dir` correspondant, dans la configuration actuelle. */
+    private function configuredSourcePath(string $group, string $sourceId): string
+    {
+        foreach ($this->backups->sources($this->backups->group($group)) as $source) {
+            if (($source['id'] ?? '') === $sourceId && ($source['type'] ?? '') === 'dir') {
+                return (string) ($source['path'] ?? '');
+            }
+        }
+        return '';
     }
 
     /** @return array<string, mixed> */

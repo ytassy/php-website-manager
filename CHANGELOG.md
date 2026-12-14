@@ -41,6 +41,14 @@ projet utilise un versionnement sémantique.
   écrire les fichiers.
 - Restauration : les archives non chiffrées s'ouvrent à nouveau (la clé n'est
   demandée que si l'archive est chiffrée).
+- Restauration miroir : garde-fous ajoutés après un incident de production.
+  Le mode est refusé si `archive_path` manque dans le manifeste, si la source
+  ou l'archive est incomplète, si des fichiers/liens ont été ignorés, ou si la
+  racine cible ne correspond pas exactement au chemin source configuré. La
+  racine cible n'est plus présélectionnée et son chemin est affiché. Le dossier
+  `app.archive_dir` (archives ZIP et sidecars) est en outre protégé : ni lui,
+  ni son contenu, ni ses dossiers parents ne peuvent être supprimés par le
+  mode miroir.
 - Une tâche `running` n’est déclarée `interrupted` qu’après 5 minutes sans
   heartbeat **et** sans verrou global : un long export de base n’est plus
   interrompu à tort. L’état est aussi rafraîchi dans les listes de tâches.

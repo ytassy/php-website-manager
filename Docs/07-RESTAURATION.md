@@ -435,6 +435,12 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 - `restore.start` exige `confirm_mirror=true`, sinon renvoie
   `MIRROR_CONFIRMATION_REQUIRED` ; l'interface affiche un avertissement et
   demande une case de confirmation.
+- Le mode est refusé si le manifeste n'a pas d'`archive_path`, si l'archive ou
+  la source est incomplète, ou si la sauvegarde a ignoré des fichiers ou des
+  liens (`skipped_unreadable`, `skipped_symlinks`).
+- La racine cible doit être exactement le chemin source `dir` configuré pour le
+  groupe ; toute autre racine est refusée. L'interface ne présélectionne plus
+  de racine et affiche son chemin.
 - La cible est écrasée comme en mode `overwrite`, puis tout fichier ou dossier
   absent de l'archive est supprimé. Un conflit de type (fichier devenu dossier,
   ou l'inverse) est remplacé par la version de l'archive.
@@ -444,6 +450,10 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
   supprimés eux aussi.
 - Les liens symboliques de la cible ne sont jamais suivis : un lien absent de
   l'archive est supprimé, pas traversé.
+- Le dossier des archives ZIP (`app.archive_dir`) est protégé : il n'est jamais
+  supprimé, ni son contenu, ni un de ses dossiers parents, même s'il se trouve
+  sous la racine cible. Le mode miroir s'arrête à cette limite et laisse ce
+  sous-arbre intact.
 - Les suppressions ont lieu après l'écriture des entrées ; les permissions des
   dossiers sont appliquées ensuite (`restore.directory_modes`).
 - La racine cible doit être inscriptible et ne pas masquer le projet (racine
