@@ -55,19 +55,14 @@
               <span class="badge text-bg-warning">À faire à l’installation</span>
             </div>
             <h2 class="h5 mt-3">Recommandations de sécurité</h2>
-            <ol class="dashboard-security__list mb-0">
+            <ul class="dashboard-security__list mb-0">
               <li>
-                <strong>Installez PHP Website Manager dans un sous-dossier non devinable</strong>
-                du domaine, plutôt qu’à la racine. Les robots testent massivement la racine
-                et les chemins connus. Ce sous-dossier ne remplace jamais l’authentification.
-              </li>
-              <li>
-                <strong>Protégez au minimum <code>index.php</code> et <code>api.php</code> par HTTP Basic</strong>
+                <strong>Protégez au minimum <code>index.php</code> et <code>api.php</code> par HTTP Basic si ce n'est pas déjà fait</strong>
                 ou par une liste d’IP. Si votre cron le permet, protégez aussi
                 <code>runjobs.php</code>. Les exemples Apache sont commentés dans
                 <code>public/.htaccess</code> ; le fichier <code>.htpasswd</code> doit rester hors de <code>public/</code>.
               </li>
-            </ol>
+            </ul>
           </div>
         </section>
       </div>

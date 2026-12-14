@@ -120,6 +120,10 @@ return [
         // Lignes par transaction et fichiers par étape.
         'batch_rows' => 200,
         'files_per_step' => 100,
+        // Applique aux dossiers restaurés le mode Unix enregistré dans
+        // l'archive (masque 0777). false = dossiers laissés en 0755.
+        // Sans effet sur les archives antérieures à directory_modes.
+        'directory_modes' => true,
         // Durée de vie d'une session et fraîcheur de la sauvegarde de sécurité.
         'session_hours' => 24,
         'safety_backup_hours' => 24,

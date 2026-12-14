@@ -62,9 +62,18 @@ final class RestoreService
             $sourceId = (string) ($files['source_id'] ?? '');
             $targetRoot = (string) ($files['target_root'] ?? '');
             $mode = (string) ($files['mode'] ?? 'overwrite');
-            if (!in_array($mode, ['overwrite', 'alternate'], true)) throw new BackupException('Mode de restauration fichiers invalide.');
-            if ($mode === 'overwrite' && $targetRoot === '') throw new BackupException('Racine cible manquante.');
-            if ($mode === 'overwrite') $this->roots->get($targetRoot);
+            if (!in_array($mode, ['overwrite', 'alternate', 'mirror'], true)) throw new BackupException('Mode de restauration fichiers invalide.');
+            $needsTarget = $mode === 'overwrite' || $mode === 'mirror';
+            if ($needsTarget && $targetRoot === '') throw new BackupException('Racine cible manquante.');
+            if ($needsTarget) {
+                $root = $this->roots->get($targetRoot);
+                if ($mode === 'mirror' && ($root->readOnly || $root->hiddenPaths !== [])) {
+                    throw new BackupException('Mode miroir interdit sur une racine en lecture seule ou masquant le projet.');
+                }
+            }
+            if ($mode === 'mirror' && !(bool) ($options['confirm_mirror'] ?? false)) {
+                throw new BackupException('MIRROR_CONFIRMATION_REQUIRED');
+            }
             $source = $this->sourceById($archive['manifest'], $sourceId);
             if ($source === null || $source['type'] !== 'dir') throw new BackupException('Source fichiers absente de l’archive.');
             $files['target_root'] = $targetRoot;
@@ -85,7 +94,7 @@ final class RestoreService
             ],
             'scope' => array_filter(['files' => $files, 'database' => $database]), 'phase' => 'prepared',
             'progress' => ['files_done' => 0, 'files_total' => 0, 'tables_done' => 0, 'rows_done' => 0],
-            'zip_cursor' => 0, 'error' => null, 'warnings' => [],
+            'zip_cursor' => 0, 'removed' => 0, 'error' => null, 'warnings' => [],
             'workdir' => $this->restoresDir . DIRECTORY_SEPARATOR . $id,
         ];
         Paths::directory($session['workdir']);
@@ -157,16 +166,17 @@ final class RestoreService
     private function stepFiles(array &$session): void
     {
         $files = $session['scope']['files'];
-        $archive = $this->openZip($session['archive'], $this->backups->encryptionKeyById($session['archive']['key_id']));
+        $archive = $this->openZip($session['archive'], $this->archivePassword($session['archive']));
         try {
             $source = $this->sourceById($session['archive']['manifest'], (string) $files['source_id']);
             if ($source === null) throw new BackupException('Source fichiers absente.');
             $prefix = rtrim((string) ($source['archive_path'] ?? ''), '/') . '/';
             $mode = (string) $files['mode'];
+            $mirror = $mode === 'mirror';
             $targetBase = $mode === 'alternate'
                 ? $session['workdir'] . DIRECTORY_SEPARATOR . 'files' . DIRECTORY_SEPARATOR . $source['id']
                 : $this->roots->get((string) $files['target_root'])->path;
-            if ($mode === 'overwrite' && $targetBase === '') throw new BackupException('Racine cible invalide.');
+            if (($mode === 'overwrite' || $mirror) && $targetBase === '') throw new BackupException('Racine cible invalide.');
             if ($mode === 'alternate') Paths::directory($targetBase);
             $session['progress']['files_total'] = $archive->numFiles;
             $processed = 0;
@@ -184,13 +194,21 @@ final class RestoreService
                     throw new BackupException('Lien symbolique refusé dans l’archive.');
                 }
                 $target = $targetBase . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+                if (str_ends_with($relative, '/')) $target = rtrim($target, DIRECTORY_SEPARATOR);
                 $this->assertSafeParents($targetBase, $relative);
                 if (str_ends_with($relative, '/')) {
-                    if (!@mkdir($target, 0755, true) && !is_dir($target)) throw new BackupException('Création du dossier impossible.');
+                    if ($mirror && (is_link($target) || (file_exists($target) && !is_dir($target)))) {
+                        $session['removed'] = (int) ($session['removed'] ?? 0) + $this->removePath($target);
+                    }
+                    if (!@mkdir($target, 0755, true) && !is_dir($target)) throw new BackupException('Création du dossier impossible : ' . $relative . '.');
                 } else {
                     $parent = dirname($target);
-                    if (!is_dir($parent) && !@mkdir($parent, 0755, true) && !is_dir($parent)) throw new BackupException('Création du dossier impossible.');
-                    if (is_link($target) || (file_exists($target) && is_dir($target))) throw new BackupException('Cible de fichier invalide.');
+                    if (!is_dir($parent) && !@mkdir($parent, 0755, true) && !is_dir($parent)) throw new BackupException('Création du dossier parent impossible : ' . $relative . '.');
+                    if ($mirror && (is_link($target) || (file_exists($target) && is_dir($target)))) {
+                        $session['removed'] = (int) ($session['removed'] ?? 0) + $this->removePath($target);
+                    } elseif (is_link($target) || (file_exists($target) && is_dir($target))) {
+                        throw new BackupException('Cible de fichier invalide.');
+                    }
                     $contents = $archive->getFromIndex($i);
                     if (!is_string($contents)) throw new BackupException('Lecture de l’entrée ZIP impossible.');
                     AtomicFile::write($target, $contents, (($attributes >> 16) & 0777) ?: 0644);
@@ -201,12 +219,115 @@ final class RestoreService
                 ++$session['progress']['files_done'];
             }
             if ($session['zip_cursor'] >= $archive->numFiles) {
+                if ($mirror) {
+                    $expected = $this->expectedEntries($archive, $prefix);
+                    $session['removed'] = (int) ($session['removed'] ?? 0) + $this->pruneMirror($targetBase, $expected);
+                }
+                if ($this->directoryModesEnabled() && (bool) ($session['archive']['manifest']['directory_modes'] ?? false)) {
+                    DirectoryModes::apply($targetBase, DirectoryModes::collect($archive, $prefix));
+                }
                 $session['progress']['files_done'] = $session['progress']['files_total'];
                 $session['phase'] = isset($session['scope']['database']) ? 'database' : 'done';
             }
         } finally {
             $archive->close();
         }
+    }
+
+    /**
+     * Entrées attendues de la source, pour le mode miroir.
+     *
+     * @return array<string, string> chemin relatif => 'file' | 'dir'
+     */
+    private function expectedEntries(\ZipArchive $archive, string $prefix): array
+    {
+        $expected = [];
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $name = $archive->getNameIndex($i);
+            if (!is_string($name) || !str_starts_with($name, $prefix)) continue;
+            $relative = str_replace('\\', '/', substr($name, strlen($prefix)));
+            if ($relative === '') continue;
+            if (str_contains($relative, "\0") || str_starts_with($relative, '/') || str_contains('/' . $relative . '/', '/../')) {
+                throw new BackupException('Chemin d’archive interdit.');
+            }
+            $isDir = str_ends_with($relative, '/');
+            $relative = rtrim($relative, '/');
+            if ($relative === '') continue;
+            $expected[$relative] = $isDir ? 'dir' : 'file';
+            $parent = dirname($relative);
+            while ($parent !== '.' && $parent !== '/') {
+                $expected[$parent] = 'dir';
+                $parent = dirname($parent);
+            }
+        }
+        return $expected;
+    }
+
+    /** @param array<string, string> $expected */
+    private function pruneMirror(string $base, array $expected): int
+    {
+        return $this->pruneDirectory($base, '', $expected);
+    }
+
+    /**
+     * Supprime les entrées qui ne figurent pas dans l'archive.
+     *
+     * @param array<string, string> $expected
+     */
+    private function pruneDirectory(string $base, string $relative, array $expected): int
+    {
+        $dir = $relative === '' ? $base : $base . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
+        $names = @scandir($dir);
+        if ($names === false) throw new BackupException('Dossier cible illisible : ' . ($relative === '' ? '.' : $relative) . '.');
+        $removed = 0;
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..') continue;
+            $childRelative = $relative === '' ? $name : $relative . '/' . $name;
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            $type = $expected[$childRelative] ?? null;
+            if (is_link($path)) {
+                // Aucune archive ne contient de lien symbolique : un lien sur la
+                // cible est toujours un intrus et n'est jamais suivi.
+                if ($type === null) {
+                    if (!@unlink($path)) throw new BackupException('Suppression impossible : ' . $childRelative . '.');
+                    ++$removed;
+                }
+                continue;
+            }
+            if (is_dir($path)) {
+                if ($type !== 'dir') {
+                    $removed += $this->removePath($path);
+                } else {
+                    $removed += $this->pruneDirectory($base, $childRelative, $expected);
+                }
+                continue;
+            }
+            if ($type !== 'file') {
+                if (!@unlink($path)) throw new BackupException('Suppression impossible : ' . $childRelative . '.');
+                ++$removed;
+            }
+        }
+        return $removed;
+    }
+
+    /** Supprime un fichier, un lien ou une arborescence sans suivre les liens. */
+    private function removePath(string $path): int
+    {
+        if (is_link($path) || !is_dir($path)) {
+            if (!@unlink($path)) throw new BackupException('Suppression impossible.');
+            return 1;
+        }
+        // Autoriser la suppression du contenu d'un dossier déjà en lecture seule.
+        @chmod($path, 0700);
+        $names = @scandir($path);
+        if ($names === false) throw new BackupException('Dossier cible illisible.');
+        $removed = 1;
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..') continue;
+            $removed += $this->removePath($path . DIRECTORY_SEPARATOR . $name);
+        }
+        if (!@rmdir($path)) throw new BackupException('Suppression du dossier impossible.');
+        return $removed;
     }
 
     /** @param array<string, mixed> $session */
@@ -248,7 +369,7 @@ final class RestoreService
     private function prepareDatabase(array &$session): void
     {
         $sourceId = (string) $session['scope']['database']['source_id'];
-        $archive = $this->openZip($session['archive'], $this->backups->encryptionKeyById($session['archive']['key_id']));
+        $archive = $this->openZip($session['archive'], $this->archivePassword($session['archive']));
         try {
             $source = $this->sourceById($session['archive']['manifest'], $sourceId);
             if ($source === null) throw new BackupException('Source base absente.');
@@ -433,6 +554,15 @@ final class RestoreService
         return max(10, min(1000, (int) ($restore['files_per_step'] ?? 100)));
     }
 
+    /** Applique les modes de dossiers enregistrés, sauf désactivation explicite. */
+    private function directoryModesEnabled(): bool
+    {
+        $all = $this->config->all();
+        $restore = is_array($all['restore'] ?? null) ? $all['restore'] : [];
+        $value = $restore['directory_modes'] ?? true;
+        return is_bool($value) ? $value : true;
+    }
+
     /** @return array<string, mixed> */
     private function verifyArchive(string $name, ?string $group = null, bool $allowPartial = false): array
     {
@@ -490,6 +620,13 @@ final class RestoreService
             if (is_file($path) && filemtime($path) >= time() - 86400) return true;
         }
         return false;
+    }
+
+    /** @param array<string, mixed> $archive */
+    private function archivePassword(array $archive): string
+    {
+        if (!(bool) ($archive['encrypted'] ?? false)) return '';
+        return $this->backups->encryptionKeyById((string) ($archive['key_id'] ?? ''));
     }
 
     /** @param array<string, mixed> $session */

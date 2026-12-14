@@ -316,6 +316,7 @@ gsc/<source-id>/<période>/keywords.jsonl
   "created_at": "2026-12-13T02:00:00Z",
   "timezone": "Europe/Paris",
   "encryption": {"enabled": true, "cipher": "zip-aes-256", "key_id": "site-principal-2026"},
+  "directory_modes": true,
   "sources": [
     {
       "type": "dir",
@@ -383,6 +384,11 @@ gsc/<source-id>/<période>/keywords.jsonl
 
 Le manifeste est ajouté en dernier, puis l'archive est fermée. Il ne contient
 aucun secret (pas de mot de passe, pas de clé S3).
+
+`directory_modes=true` indique que les modes Unix des dossiers sont enregistrés
+dans les attributs externes ZIP. Les archives antérieures n'ont pas ce champ :
+leur restauration laisse les dossiers en `0755` pour ne pas confondre la valeur
+par défaut de `addEmptyDir()` avec un vrai mode `0777`.
 
 ### 5.4 Sidecar
 
@@ -603,8 +609,9 @@ façon identique au SQL et à la restauration intégrée.
 - Inclusions optionnelles (liste blanche).
 - Taille de fichier maximale optionnelle ; un fichier trop gros est ignoré
   avec avertissement.
-- Conservation des permissions (masque `0777`), de la date de modification et
-  des dossiers vides.
+- Conservation des permissions (masque `0777`) des fichiers et des dossiers,
+  de la date de modification des fichiers et des dossiers vides. Les modes de
+  dossiers sont portés par les attributs externes ZIP (`directory_modes`).
 - Fichiers déjà compressés (`.jpg`, `.png`, `.mp4`, `.zip`, `.gz`, `.webp`) :
   stockage sans recompression pour économiser le CPU ; le manifeste ne dépend
   pas du mode de compression ZIP.

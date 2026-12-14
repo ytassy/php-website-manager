@@ -290,8 +290,12 @@ final class BackupArchiveBuilder
         if (!$done) return false;
 
         $archivePath = (string) ($source['archive_path'] ?? '');
-        $report = ['type' => $type, 'id' => (string) ($source['id'] ?? ''), 'label' => (string) ($source['label'] ?? '')]
-            + $this->archiveStats($zip, $archivePath);
+        $report = [
+            'type' => $type,
+            'id' => (string) ($source['id'] ?? ''),
+            'label' => (string) ($source['label'] ?? ''),
+            'archive_path' => $archivePath,
+        ] + $this->archiveStats($zip, $archivePath);
         $report['warnings'] = is_array($stats['warnings'] ?? null) ? $stats['warnings'] : [];
         if (is_array($current['extras'] ?? null)) $report += $current['extras'];
         $this->appendReport($state, $report);
@@ -365,9 +369,21 @@ final class BackupArchiveBuilder
                 continue;
             }
             if (is_dir($child)) {
-                if ($zip->locateName($entry . '/') === false && $zip->locateName($entry) === false) {
-                    $zip->addEmptyDir($entry);
+                $dirEntry = $entry . '/';
+                if ($zip->locateName($dirEntry) === false) {
+                    if ($zip->locateName($entry) !== false) {
+                        $dirEntry = $entry;
+                    } elseif (!$zip->addEmptyDir($entry)) {
+                        throw new BackupException('Ajout du dossier impossible : ' . $rel . '.');
+                    } else {
+                        $dirEntry = $zip->locateName($entry . '/') !== false ? $entry . '/' : $entry;
+                    }
                 }
+                $permissions = @fileperms($child);
+                if ($permissions === false) {
+                    throw new BackupException('Permissions du dossier illisibles : ' . $rel . '.');
+                }
+                DirectoryModes::store($zip, $dirEntry, $permissions);
                 $this->walkDirectory($zip, $child, $rel, $archiveBase, $password, $exclude, $include, $maxFile, $stats, $depth + 1);
                 if ($this->stop) return;
                 continue;
@@ -472,6 +488,7 @@ final class BackupArchiveBuilder
                         'bytes' => (int) ($state['totals']['bytes'] ?? 0),
                     ],
                     'complete' => (bool) ($state['complete'] ?? true),
+                    'directory_modes' => true,
                     'warnings' => is_array($state['warnings'] ?? null) ? $state['warnings'] : [],
                 ];
                 $manifestJson = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";

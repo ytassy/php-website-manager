@@ -693,10 +693,17 @@ n'écrivent jamais automatiquement dans le fichier de l'utilisateur.
     'time_margin_seconds' => 20,
     'batch_rows' => 200,
     'files_per_step' => 100,
+    // Applique aux dossiers restaurés le mode enregistré dans l'archive.
+    'directory_modes' => true,
     'session_hours' => 24,
     'safety_backup_hours' => 24,
 ],
 ```
+
+`directory_modes=false` laisse les dossiers restaurés en `0755` (ou dans leur
+mode existant) ; les permissions des fichiers restent appliquées. Le réglage
+n'a aucun effet sur les archives antérieures, qui ne contiennent pas de mode de
+dossier.
 
 Le budget ne repose pas sur `set_time_limit`. Si `max_execution_time` est
 absent, vide, `false` ou `0` (cas fréquent en mutualisé), le worker utilise

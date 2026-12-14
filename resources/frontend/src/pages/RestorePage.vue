@@ -84,12 +84,21 @@
               </select>
               <select v-if="includeFiles" v-model="fileMode" class="form-select form-select-sm mb-2">
                 <option value="overwrite">Écraser les fichiers existants</option>
+                <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
                 <option value="alternate">Dossier alternatif (inspection)</option>
               </select>
-              <select v-if="includeFiles && fileMode === 'overwrite'" v-model="targetRoot" class="form-select form-select-sm">
+              <select v-if="includeFiles && (fileMode === 'overwrite' || fileMode === 'mirror')" v-model="targetRoot" class="form-select form-select-sm">
                 <option value="" disabled>Choisir la racine cible</option>
                 <option v-for="root in store.roots" :key="root.id" :value="root.id">{{ root.label }}</option>
               </select>
+              <div v-if="includeFiles && fileMode === 'mirror'" class="alert alert-warning small py-2 mt-2 mb-0">
+                Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
+                les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
+                <label class="form-check mt-2 mb-0">
+                  <input v-model="confirmMirror" class="form-check-input" type="checkbox">
+                  <span class="form-check-label">Je confirme la suppression des éléments absents de l’archive</span>
+                </label>
+              </div>
               <p v-if="!filesSources.length" class="text-muted small mb-0">Aucune source fichiers dans cette archive.</p>
             </div>
           </div>
@@ -120,6 +129,7 @@
         <p class="text-muted small">
           Phase : {{ store.current.phase }} · fichiers {{ store.current.progress?.files_done || 0 }}/{{ store.current.progress?.files_total || 0 }}
           · tables {{ store.current.progress?.tables_done || 0 }} · lignes {{ store.current.progress?.rows_done || 0 }}
+          <span v-if="store.current.removed"> · supprimés {{ store.current.removed }}</span>
         </p>
         <div v-if="store.current.error" class="alert alert-danger py-2">{{ store.current.error }}</div>
         <div class="d-flex gap-2">
@@ -165,6 +175,7 @@ const filesSource = ref('');
 const databaseSource = ref('');
 const targetRoot = ref('');
 const fileMode = ref('overwrite');
+const confirmMirror = ref(false);
 const allowPartial = ref(false);
 const running = ref(false);
 const startError = ref('');
@@ -172,7 +183,8 @@ const startError = ref('');
 const filesSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'dir'));
 const databaseSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'database'));
 const canStart = computed(() => (includeFiles.value || includeDatabase.value)
-  && (!includeFiles.value || fileMode.value === 'alternate' || targetRoot.value !== ''));
+  && (!includeFiles.value || fileMode.value === 'alternate' || targetRoot.value !== '')
+  && (!includeFiles.value || fileMode.value !== 'mirror' || confirmMirror.value));
 const progressPercent = computed(() => {
   const session = store.current;
   if (!session) return 0;
@@ -201,6 +213,7 @@ async function inspectSelected() {
     filesSource.value = filesSources.value[0]?.id ?? '';
     databaseSource.value = databaseSources.value[0]?.id ?? '';
     targetRoot.value = store.roots[0]?.id ?? '';
+    confirmMirror.value = false;
   } catch (error) {
     startError.value = error?.message || 'Archive illisible.';
   }
@@ -218,6 +231,7 @@ async function startRestore() {
       archive: selectedArchive.value,
       scope,
       allow_partial: allowPartial.value,
+      confirm_mirror: fileMode.value === 'mirror' && confirmMirror.value,
     });
     await runSession(session);
   } catch (error) {

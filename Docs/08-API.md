@@ -293,7 +293,7 @@ files: fichiers[]
 | `backups.s3.archives` | `{disk,prefix}` | Liste des archives S3. |
 | `backups.notifications.test` | `{channel,event?}` | Envoi d’un message de test (`success` ou `failure`). |
 | `restore.inspect` | `{archive}` | Manifeste, sources et état de l’archive. |
-| `restore.start` | `{group,archive,scope,allow_partial}` | Crée une session ; `SAFETY_BACKUP_REQUIRED` si nécessaire. |
+| `restore.start` | `{group,archive,scope,allow_partial,confirm_mirror}` | Crée une session ; `SAFETY_BACKUP_REQUIRED` ou `MIRROR_CONFIRMATION_REQUIRED` si nécessaire. |
 | `restore.step` | `{id}` | Exécute une étape et renvoie la session. |
 | `restore.get` / `restore.list` | `{id}` / `{}` | État / sessions. |
 | `restore.cancel` | `{id}` | Annule la session. |
@@ -346,7 +346,8 @@ les options :
 {
   "database": {"enabled": true, "tables": "all", "definer_policy": "strip"},
   "files": {"enabled": false, "mode": "overwrite", "root": "site"},
-  "allow_partial": false
+  "allow_partial": false,
+  "confirm_mirror": false
 }
 ```
 

@@ -369,7 +369,7 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 | --- | --- | --- |
 | `overwrite` (défaut) | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité exigée. |
 | `alternate` | Extrait dans un dossier de restauration hors des racines, pour inspection. | Aucune écriture dans le site. |
-| `mirror` (optionnel, phase 2) | Rend la cible identique à l'archive, supprime les extras. | Confirmation renforcée + sauvegarde. |
+| `mirror` | Rend la cible identique à l'archive : écrase, crée, puis supprime les entrées absentes. | Confirmation explicite (`confirm_mirror`) + sauvegarde de sécurité. |
 
 ### 6.2 Correspondance des racines
 
@@ -395,15 +395,29 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
    - appliquer les permissions (masque `0777`, sans setuid/setgid) et la date
      de modification ;
    - compter l'entrée comme faite.
-4. `finalize` : vérifier le nombre d'entrées, supprimer le temporaire, session
+4. `mirror` (uniquement dans ce mode) : après avoir écrit toutes les entrées,
+   supprimer les fichiers et dossiers de la cible qui ne figurent pas dans
+   l'archive. Le nombre d'éléments supprimés est reporté dans `removed`.
+5. `finalize` : vérifier le nombre d'entrées, supprimer le temporaire, session
    `done`.
 
 - Le curseur est l'index de l'entrée dans le ZIP. Les entrées déjà traitées
   sont ignorées en cas de reprise.
 - Une étape traite au maximum N entrées / M octets / T secondes.
+- Après la dernière entrée d'une source fichiers, les modes des dossiers de
+  cette source sont appliqués du plus profond au plus haut, uniquement si le
+  manifeste porte `directory_modes` et si `restore.directory_modes` n'est pas
+  `false`. Un dossier déjà existant reçoit le mode archivé ; la racine cible
+  n'est jamais modifiée.
+- Une archive sans `directory_modes` (antérieure à ce mécanisme) laisse les
+  dossiers en `0755`.
+- Un dossier restauré en lecture seule (`0555`, `0500`) empêche la réécriture
+  de son contenu lors d'une restauration ultérieure : rétablir temporairement
+  le droit d'écriture du propriétaire.
 - Un fichier existant est remplacé atomiquement ; un échec laisse l'ancien
   fichier intact.
-- Les permissions `setuid`/`setgid` de l'archive ne sont jamais restaurées.
+- Les bits `setuid`, `setgid` et `sticky` de l'archive ne sont jamais
+  restaurés, ni pour les fichiers ni pour les dossiers.
 - Les propriétaires ne sont pas restaurés (pas de root) ; documenté.
 - Les fichiers de l'archive dont la racine n'est pas mappée sont ignorés avec
   avertissement.
@@ -415,6 +429,30 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
   directement par le serveur web.
 - Permet de comparer avant de copier manuellement.
 - Aucune sauvegarde de sécurité requise, car aucune racine n'est modifiée.
+
+### 6.5 Mode `mirror`
+
+- `restore.start` exige `confirm_mirror=true`, sinon renvoie
+  `MIRROR_CONFIRMATION_REQUIRED` ; l'interface affiche un avertissement et
+  demande une case de confirmation.
+- La cible est écrasée comme en mode `overwrite`, puis tout fichier ou dossier
+  absent de l'archive est supprimé. Un conflit de type (fichier devenu dossier,
+  ou l'inverse) est remplacé par la version de l'archive.
+- Seul le **contenu** de la racine cible est concerné : la racine elle-même
+  n'est jamais supprimée. Les chemins exclus de la sauvegarde (`exclude`,
+  fichiers ignorés) ne sont donc **pas** présents dans l'archive et sont
+  supprimés eux aussi.
+- Les liens symboliques de la cible ne sont jamais suivis : un lien absent de
+  l'archive est supprimé, pas traversé.
+- Les suppressions ont lieu après l'écriture des entrées ; les permissions des
+  dossiers sont appliquées ensuite (`restore.directory_modes`).
+- La racine cible doit être inscriptible et ne pas masquer le projet (racine
+  parente) : sinon `restore.start` refuse le mode miroir.
+- Le parcours de la cible n'est pas borné par `step_seconds` : une très grande
+  arborescence peut dépasser le budget d'une requête HTTP.
+- Une erreur pendant la suppression laisse la cible partiellement modifiée :
+  relancer la restauration est possible, la sauvegarde de sécurité reste la
+  référence.
 
 ## 7. Restauration depuis S3 — hors périmètre v1
 
@@ -527,8 +565,12 @@ Chaque session produit :
   toute écriture.
 - [ ] Une archive partielle est refusée sans confirmation explicite.
 - [ ] Une restauration sans sauvegarde de sécurité est refusée.
-- [ ] Les fichiers sont restaurés avec permissions et dates, sans suivre ni
-  créer de lien symbolique.
+- [ ] Les fichiers et dossiers sont restaurés avec leurs permissions (masque
+  `0777`) et les fichiers avec leur date, sans suivre ni créer de lien
+  symbolique.
+- [ ] Le mode `mirror` supprime uniquement les entrées absentes de l'archive,
+  sans sortir de la racine cible ni suivre un lien, et refuse de démarrer sans
+  `confirm_mirror`.
 - [ ] Un chemin `../` dans un ZIP est refusé et audité.
 - [ ] Le mode « dossier alternatif » n'écrit jamais dans une racine.
 - [ ] La restauration S3 reprend après une coupure de téléchargement.
