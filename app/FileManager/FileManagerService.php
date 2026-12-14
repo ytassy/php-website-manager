@@ -785,7 +785,7 @@ final class FileManagerService
 
     private function favoritesPath(string $userId): string
     {
-        if (preg_match('/\A[a-z0-9][a-z0-9.-]{0,39}\z/', $userId) !== 1) {
+        if (preg_match('/\A[a-z0-9][a-z0-9._-]{0,39}\z/', $userId) !== 1) {
             throw new HttpException(403, 'FORBIDDEN', 'Utilisateur invalide.');
         }
         return $this->config->dataDir() . DIRECTORY_SEPARATOR . 'users' . DIRECTORY_SEPARATOR . $userId . DIRECTORY_SEPARATOR . 'favorites.json';

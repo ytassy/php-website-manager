@@ -92,6 +92,19 @@ final class AccountRepositoryTest extends TestCase
         self::assertTrue($this->repository->verifyPassword($updated, 'another strong password'));
     }
 
+    public function testUnderscoreIsAllowedInIdentifier(): void
+    {
+        $account = $this->repository->create(
+            'alice_admin',
+            'alice.admin@example.fr',
+            'Alice Admin',
+            'correct horse battery staple',
+        );
+
+        self::assertSame('alice_admin', $account->id);
+        self::assertEquals($account, $this->repository->find('alice_admin'));
+    }
+
     public function testInvalidIdentifierIsRejected(): void
     {
         $this->expectException(AccountException::class);

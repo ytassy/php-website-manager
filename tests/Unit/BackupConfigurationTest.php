@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WebsiteManager\Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use WebsiteManager\Backup\BackupConfiguration;
+use WebsiteManager\Backup\BackupException;
+use WebsiteManager\Config\Configuration;
+
+final class BackupConfigurationTest extends TestCase
+{
+    /** @return array<string, mixed> */
+    private function sample(): array
+    {
+        $path = dirname(__DIR__, 2) . '/config/Configuration.sample.php';
+        $values = require $path;
+        self::assertIsArray($values);
+
+        return $values;
+    }
+
+    /** @param array<string, mixed> $group */
+    private function configuration(array $group): BackupConfiguration
+    {
+        $values = $this->sample();
+        $values['backups']['groups'] = ['site_demo' => $group];
+
+        return new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+    }
+
+    public function testUnderscoresAreAllowedInGroupAndSourceIds(): void
+    {
+        $backups = $this->configuration([
+            'label' => 'Site de démonstration',
+            'enabled' => true,
+            'sources' => [[
+                'type' => 'dir',
+                'id' => 'fichiers_site',
+                'label' => 'Fichiers du site',
+                'path' => '/srv/site-demo',
+                'archive_path' => 'files/site_demo',
+            ]],
+        ]);
+
+        self::assertSame(['site_demo'], array_keys($backups->groups()));
+        self::assertSame('fichiers_site', $backups->sources($backups->group('site_demo'))[0]['id']);
+    }
+
+    public function testStepBudgetDefaultsAndClamps(): void
+    {
+        $backups = $this->configuration([
+            'label' => 'Site',
+            'enabled' => true,
+            'sources' => [[
+                'type' => 'dir',
+                'id' => 'fichiers',
+                'label' => 'Fichiers',
+                'path' => '/srv/site',
+                'archive_path' => 'files/site',
+            ]],
+        ]);
+        self::assertSame(8, $backups->stepSeconds());
+        self::assertSame(20, $backups->timeMarginSeconds());
+        self::assertSame(200, $backups->filesPerStep());
+        self::assertSame(67108864, $backups->bytesPerStep());
+
+        $values = $this->sample();
+        $values['backups']['step_seconds'] = 999;
+        $values['backups']['time_margin_seconds'] = -5;
+        $values['backups']['files_per_step'] = 1;
+        $values['backups']['bytes_per_step'] = 1;
+        $values['backups']['groups'] = [
+            'site_demo' => [
+                'label' => 'Site',
+                'enabled' => true,
+                'sources' => [[
+                    'type' => 'dir',
+                    'id' => 'fichiers',
+                    'label' => 'Fichiers',
+                    'path' => '/srv/site',
+                    'archive_path' => 'files/site',
+                ]],
+            ],
+        ];
+        $clamped = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+        self::assertSame(30, $clamped->stepSeconds());
+        self::assertSame(0, $clamped->timeMarginSeconds());
+        self::assertSame(10, $clamped->filesPerStep());
+        self::assertSame(1048576, $clamped->bytesPerStep());
+    }
+
+    public function testGroupIdCannotStartWithUnderscore(): void
+    {
+        $values = $this->sample();
+        $values['backups']['groups'] = ['_site' => [
+            'label' => 'Site',
+            'enabled' => true,
+            'sources' => [[
+                'type' => 'dir',
+                'id' => 'fichiers',
+                'label' => 'Fichiers',
+                'path' => '/srv/site',
+                'archive_path' => 'files/site',
+            ]],
+        ]];
+
+        $this->expectException(BackupException::class);
+        (new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2))))->groups();
+    }
+
+    public function testSourceIdMustBeUniqueWithinGroupEvenWithUnderscores(): void
+    {
+        $backups = $this->configuration([
+            'label' => 'Site',
+            'enabled' => true,
+            'sources' => [
+                [
+                    'type' => 'dir',
+                    'id' => 'fichiers_site',
+                    'label' => 'Fichiers',
+                    'path' => '/srv/site',
+                    'archive_path' => 'files/site',
+                ],
+                [
+                    'type' => 'dir',
+                    'id' => 'fichiers_site',
+                    'label' => 'Fichiers bis',
+                    'path' => '/srv/site2',
+                    'archive_path' => 'files/site2',
+                ],
+            ],
+        ]);
+
+        try {
+            $backups->groups();
+            self::fail('Identifiant de source dupliqué accepté.');
+        } catch (BackupException) {
+            self::assertTrue(true);
+        }
+    }
+}

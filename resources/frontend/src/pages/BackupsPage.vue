@@ -89,10 +89,28 @@
               <span class="text-muted small d-block">{{ channel.configured ? 'configuré' : 'non configuré' }}</span>
             </div>
             <span class="badge" :class="channel.enabled && channel.configured ? 'text-bg-success' : 'text-bg-secondary'">{{ channel.enabled ? 'activé' : 'désactivé' }}</span>
-            <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!channel.configured || testingChannel === name" @click="testNotification(name)">
-              <span v-if="testingChannel === name" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
-              Tester
-            </button>
+            <div class="d-flex gap-1">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                title="Envoyer une notification de test"
+                :disabled="!channel.configured || isChannelTesting(name)"
+                @click="testNotification(name)"
+              >
+                <span v-if="testingChannel === testingKey(name)" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                Tester
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                title="Tester le canal d’erreur (bot et chat dédiés si configurés)"
+                :disabled="!channel.configured || isChannelTesting(name)"
+                @click="testNotification(name, true)"
+              >
+                <span v-if="testingChannel === testingKey(name, true)" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                Test échec
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -122,9 +140,11 @@
           </ul>
         </div>
 
-        <div v-if="store.currentJob.status === 'pending'" class="backup-pending">
-          <p class="mb-2">La tâche est en attente d’exécution.</p>
-          <a v-if="store.currentJob.run_url" :href="store.currentJob.run_url" class="btn btn-sm btn-primary" target="_blank" rel="noopener">Exécuter la tâche</a>
+        <div v-if="canRelaunch(store.currentJob)" class="backup-pending">
+          <p class="mb-2">{{ relaunchMessage(store.currentJob) }}</p>
+          <a v-if="store.currentJob.run_url" :href="store.currentJob.run_url" class="btn btn-sm btn-primary" target="_blank" rel="noopener">
+            {{ store.currentJob.status === 'pending' ? 'Exécuter la tâche' : 'Relancer la tâche' }}
+          </a>
           <div v-if="store.currentJob.cli" class="backup-cli"><code>{{ store.currentJob.cli }}</code></div>
         </div>
 
@@ -168,7 +188,12 @@
               <td>{{ job.trigger }}</td>
               <td><span class="badge" :class="statusClass(job.status)">{{ statusLabel(job.status) }}</span></td>
               <td>{{ job.archive?.archive || '—' }}</td>
-              <td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" @click="showJob(job)">Détails</button></td>
+              <td class="text-end">
+                <a v-if="canRelaunch(job)" class="btn btn-sm btn-outline-primary me-1" :href="job.run_url" target="_blank" rel="noopener">
+                  Relancer
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @click="showJob(job)">Détails</button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -245,11 +270,19 @@ async function listS3(disk) {
   }
 }
 
-async function testNotification(name) {
-  testingChannel.value = name;
+function testingKey(name, failure = false) {
+  return failure ? `${name}:error` : name;
+}
+
+function isChannelTesting(name) {
+  return testingChannel.value === testingKey(name) || testingChannel.value === testingKey(name, true);
+}
+
+async function testNotification(name, failure = false) {
+  testingChannel.value = testingKey(name, failure);
   try {
-    const result = await store.testNotification(name);
-    if (result.ok) ui.toast('Notification de test envoyée.');
+    const result = await store.testNotification(name, failure);
+    if (result.ok) ui.toast(failure ? 'Notification d’échec de test envoyée.' : 'Notification de test envoyée.');
     else ui.error(result.error || 'Notification impossible.');
   } catch (error) {
     ui.error(error?.message || 'Test de notification impossible.');
@@ -275,8 +308,8 @@ async function startGroup(group) {
   try {
     const job = await store.start(group.id);
     store.currentJob = job;
-    if (isRunning(job)) schedulePolling();
-    else ui.toast('Sauvegarde terminée.');
+    if (job.status === 'running' || (job.status === 'pending' && job.launched !== false)) schedulePolling();
+    else if (!isRunning(job)) ui.toast('Sauvegarde terminée.');
   } catch (error) {
     ui.error(error?.message || 'Le lancement de la sauvegarde a échoué.');
   } finally {
@@ -312,6 +345,16 @@ function stopPolling() {
 
 function isRunning(job) {
   return job && ['pending', 'running'].includes(job.status);
+}
+
+function canRelaunch(job) {
+  return Boolean(job?.run_url) && ['pending', 'interrupted', 'failed'].includes(job?.status);
+}
+
+function relaunchMessage(job) {
+  if (job?.status === 'pending') return 'La tâche est en attente d’exécution.';
+  if (job?.status === 'failed') return 'La tâche a échoué. La relance reconstruit l’archive depuis le début.';
+  return 'La tâche a été interrompue. La relance reprend son dernier point de contrôle.';
 }
 
 function isGroupRunning(groupId) {

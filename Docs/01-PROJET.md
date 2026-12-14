@@ -83,7 +83,7 @@ uniquement sur l'activation de la double authentification et sur les favoris
 | **JSONL base** | Format ligne à ligne, produit par le dumper applicatif, adapté à une restauration progressive et contrôlée. |
 | **SQL base** | Export SQL classique, dérivé du même instantané, destiné aux outils externes (client MariaDB, phpMyAdmin). |
 | **Tâche** | Exécution asynchrone d'une sauvegarde ou d'un téléchargement S3, suivie par l'interface. |
-| **Exécuteur** | `public/runjobs.php`, seul programme qui exécute les sauvegardes. Utilisable en CLI, par URL à jeton, par lien à usage unique ou par appel interne. |
+| **Exécuteur** | `public/runjobs.php`, seul programme qui exécute les sauvegardes. Utilisable en CLI, par URL à jeton, par lien signé ou par appel interne. |
 | **Session de restauration** | Petit état serveur qui mémorise l'avancement d'une restauration pilotée par l'interface. |
 | **Sauvegarde de sécurité** | Archive de sauvegarde exigée avant toute restauration destructive. |
 | **Clé d'archive** | Mot de passe de chiffrement ZIP, identifié par un `key_id` et stocké uniquement dans la configuration. |

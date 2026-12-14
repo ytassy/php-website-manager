@@ -193,7 +193,7 @@ est moins fiable et ne permet pas de vérifier la remise.
 
 Règles de validation des racines :
 
-- `id` unique, `[a-z0-9-]{1,40}` ;
+- `id` unique, `[a-z0-9][a-z0-9_-]{0,39}` ;
 - `label` non vide, 100 caractères maximum ;
 - `path` absolu, existant, dossier, non lien symbolique (sauf option) ;
 - par défaut, une racine **parente** du projet est acceptée, mais le
@@ -237,6 +237,11 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
     'max_concurrent_jobs' => 1,
     'tmp_min_free_bytes' => 1073741824,
     'definer_policy' => 'strip', // strip | preserve | current_user
+    // Découpage de la construction en appels HTTP bornés (mutualisé).
+    'step_seconds' => 8,
+    'time_margin_seconds' => 20,
+    'files_per_step' => 200,
+    'bytes_per_step' => 67108864,
     'groups' => [
         'site-principal' => [
             'label' => 'Site principal',
@@ -268,6 +273,18 @@ doit exister dans le registre `backups.encryption.keys`. Le registre conserve
 aussi les anciennes clés, identifiées par le `key_id` inscrit dans le sidecar
 de chaque archive. Une clé ne peut être supprimée que si aucune archive
 existante ne l'utilise.
+
+Les identifiants de groupes et de sources suivent la même règle que ceux des
+racines : 1 à 40 caractères, minuscules, chiffres, `-` ou `_`, en commençant
+par une lettre ou un chiffre. Un identifiant de source est unique dans son
+groupe.
+
+`step_seconds`, `time_margin_seconds`, `files_per_step` et `bytes_per_step`
+bornent chaque étape de construction d'archive. Sur un hébergement mutualisé,
+le worker s'arrête avant `max_execution_time`, referme le ZIP et déclenche
+l'étape suivante. La tâche reste `pending` entre deux étapes et reprend au
+prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs par défaut :
+8 s, 20 s, 200 fichiers et 64 Mio. `bytes_per_step` accepte 1 Mio à 512 Mio.
 
 #### Source `dir`
 
@@ -413,7 +430,8 @@ si nécessaire. Le préfixe final est `<base_prefix>/<group-prefix>/<archive>`.
         'enabled' => true,
         'bot_token' => '123456:secret',
         'chat_id' => '-1001234567890',
-        'error_chat_id' => null, // null = même destination
+        'error_bot_token' => null, // null = bot_token
+        'error_chat_id' => null, // null = chat_id
         'timeout' => 5,
     ],
     'discord' => [
@@ -434,6 +452,10 @@ si nécessaire. Le préfixe final est `<base_prefix>/<group-prefix>/<archive>`.
 
 Les URL de webhook sont des secrets : elles ne sont jamais affichées en clair
 après enregistrement. L'interface indique « configuré » et permet de tester.
+Pour Telegram, `bot_token`/`chat_id` servent aux notifications de succès et
+`error_bot_token`/`error_chat_id` aux échecs : un second bot peut ainsi être
+dédié aux erreurs. Chaque valeur d'erreur est optionnelle et retombe sur la
+valeur standard correspondante.
 
 ## 4. `config/users.json`
 
@@ -458,7 +480,7 @@ après enregistrement. L'interface indique « configuré » et permet de tester.
 
 Règles :
 
-- `id` : `[a-z0-9.-]{2,40}`, unique, non modifiable après création.
+- `id` : `[a-z0-9._-]{2,40}`, unique, non modifiable après création.
 - `email` : valide, unique, normalisée en minuscules.
 - `display_name` : 1 à 80 caractères.
 - `password_hash` : Argon2id vérifié au chargement.
@@ -592,6 +614,10 @@ return [
         'integrity_key' => 'à-remplacer-32-caracteres-minimum',
         'retention' => ['local_days' => 31, 's3_days' => 90],
         'max_concurrent_jobs' => 1,
+        'step_seconds' => 8,
+        'time_margin_seconds' => 20,
+        'files_per_step' => 200,
+        'bytes_per_step' => 67108864,
         'groups' => [
             'site' => [
                 'label' => 'Site',

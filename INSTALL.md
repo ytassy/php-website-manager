@@ -218,15 +218,25 @@ Aucun planificateur interne n’est fourni. Un cron externe peut appeler :
 php public/runjobs.php --group=site-principal
 # ou
 curl "https://manager.example.fr/runjobs.php?token=...&groups=site-principal"
+
+# Reprendre les tâches laissées en attente
+php public/runjobs.php --pending
+curl "https://manager.example.fr/runjobs.php?token=...&pending=1"
 ```
 
-Sans `proc_open`, l’interface affiche un lien d’exécution à usage limité.
+Le serveur tente d’abord un processus CLI détaché, puis une requête loopback
+signée. Sans `proc_open` ni loopback, l’interface affiche un lien d’exécution
+signé (15 minutes, limité à la tâche) et relance les tâches `pending` à
+l’ouverture de la page Sauvegardes.
 
 ## Hébergement mutualisé
 
-- Le worker utilise `max_execution_time` avec une marge de 20 s et des étapes de
+- Les sauvegardes et les restaurations sont découpées en étapes bornées : le
+  worker utilise `max_execution_time` avec une marge de 20 s et des étapes de
   8 s ; si la valeur est absente ou `0`, le budget court reste appliqué.
+- Une étape de sauvegarde ajoute au plus 200 fichiers ou 64 Mio, referme le ZIP
+  et enregistre l’état. L’étape suivante reprend sans dupliquer les entrées.
 - Les timeouts PHP-FPM/proxy de l’hébergeur peuvent être plus bas : garder
-  `restore.step_seconds` prudent.
+  `backups.step_seconds` et `restore.step_seconds` prudents.
 - Aucune restauration depuis S3 en v1.
 - Les credentials S3/Google/IMAP restent hors de `public/`.

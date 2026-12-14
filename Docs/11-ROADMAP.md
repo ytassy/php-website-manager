@@ -178,7 +178,7 @@ chiffrée et suivi.
   et SQL dérivé.
 - Rétention locale.
 - URL/CLI en exécution directe (tous les groupes ou sélection), tâches UI,
-  lien d'exécution à usage unique, bootstrap.
+  lien d'exécution signé, bootstrap.
 - UI : groupes, lancement, tâche en cours, historique, archives locales.
 - Tests : tourniquet sauvegarde/lecture, chiffrement, JSONL/SQL, archive
   interrompue, traversée.

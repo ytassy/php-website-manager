@@ -436,7 +436,7 @@ final class RestoreService
     /** @return array<string, mixed> */
     private function verifyArchive(string $name, ?string $group = null, bool $allowPartial = false): array
     {
-        if (preg_match('/\A[a-z0-9-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) {
+        if (preg_match('/\A[a-z0-9_-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) {
             throw new BackupException('Nom d’archive invalide.');
         }
         $path = $this->config->archiveDir() . DIRECTORY_SEPARATOR . $name;

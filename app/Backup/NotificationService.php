@@ -31,14 +31,17 @@ final class NotificationService
     }
 
     /** @return array{ok:bool,error:?string} */
-    public function test(string $name): array
+    public function test(string $name, bool $failure = false): array
     {
         $channels = $this->config->notificationChannels();
         $channel = $channels[$name] ?? null;
         if (!is_array($channel) || !$this->channelReady($name, $channel)) {
             return ['ok' => false, 'error' => 'Canal non configuré.'];
         }
-        $result = $this->send($name, $channel, "Test de notification — PHP Website Manager\nSi vous recevez ce message, le canal fonctionne.", false);
+        $text = $failure
+            ? "Test de notification d'échec — PHP Website Manager\nSi vous recevez ce message, le canal d'erreur fonctionne."
+            : "Test de notification — PHP Website Manager\nSi vous recevez ce message, le canal fonctionne.";
+        $result = $this->send($name, $channel, $text, $failure);
         return ['ok' => $result['ok'], 'error' => $result['error']];
     }
 
@@ -69,6 +72,28 @@ final class NotificationService
         };
     }
 
+    /**
+     * Cible Telegram d'un envoi. Pour un échec, le bot et le chat dédiés aux
+     * erreurs sont utilisés s'ils sont configurés, sinon repli sur le bot et le
+     * chat standard.
+     *
+     * @internal
+     * @param array<string, mixed> $channel
+     * @return array{token:string,chat_id:string}
+     */
+    public static function telegramTarget(array $channel, bool $failure): array
+    {
+        $token = (string) ($channel['bot_token'] ?? '');
+        $chatId = (string) ($channel['chat_id'] ?? '');
+        if ($failure) {
+            $errorToken = $channel['error_bot_token'] ?? null;
+            if (is_string($errorToken) && $errorToken !== '') $token = $errorToken;
+            $errorChat = $channel['error_chat_id'] ?? null;
+            if (is_string($errorChat) && $errorChat !== '') $chatId = $errorChat;
+        }
+        return ['token' => $token, 'chat_id' => $chatId];
+    }
+
     /** @param array<string, mixed> $channel
      *  @return array{channel:string,ok:bool,error:?string}
      */
@@ -76,10 +101,9 @@ final class NotificationService
     {
         $timeout = max(1, min(15, (int) ($channel['timeout'] ?? 5)));
         if ($name === 'telegram') {
-            $chatId = $channel['chat_id'];
-            if ($failure && is_string($channel['error_chat_id'] ?? null) && $channel['error_chat_id'] !== '') $chatId = $channel['error_chat_id'];
-            $url = 'https://api.telegram.org/bot' . (string) $channel['bot_token'] . '/sendMessage';
-            $payload = ['chat_id' => (string) $chatId, 'text' => mb_substr($text, 0, 4096), 'disable_web_page_preview' => true];
+            $target = self::telegramTarget($channel, $failure);
+            $url = 'https://api.telegram.org/bot' . $target['token'] . '/sendMessage';
+            $payload = ['chat_id' => $target['chat_id'], 'text' => mb_substr($text, 0, 4096), 'disable_web_page_preview' => true];
             [$ok, $error] = $this->postJson($url, $payload, $timeout);
             return ['channel' => $name, 'ok' => $ok, 'error' => $error];
         }

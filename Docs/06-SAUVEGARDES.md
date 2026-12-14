@@ -92,7 +92,6 @@ incomplète n'est publiée silencieusement.
 ```text
 var/jobs/<uuid>.json          état de la tâche
 var/jobs/logs/<uuid>.jsonl    journal lisible
-var/jobs/locks/<uuid>.lock    verrou d'exécution
 var/locks/backup-global.lock  une sauvegarde à la fois (défaut)
 var/locks/group-<id>.lock     une sauvegarde par groupe
 ```
@@ -115,16 +114,28 @@ var/locks/group-<id>.lock     une sauvegarde par groupe
   "archive": null,
   "error": null,
   "token_hash": "…",
-  "token_expires_at": "2026-12-13T10:15:00Z"
+  "token_expires_at": "2026-12-13T10:15:00Z",
+  "build": {
+    "phase": "collect",
+    "source_index": 1,
+    "reports": [],
+    "totals": {"files": 120, "bytes": 4096000},
+    "current": {"type": "dir", "stats": {"warnings": []}}
+  }
 }
 ```
 
+`build` n'est présent que pendant une construction découpée ; il est retiré
+des réponses API et effacé après publication.
+
 - Écriture atomique et verrouillée.
-- Progression mise à jour au maximum une fois par seconde pour éviter
+- Progression et heartbeat écrits au maximum toutes les 3 secondes pour éviter
   l'usure du disque.
-- `heartbeat_at` permet de détecter une tâche interrompue (crash, redémarrage).
-- Une tâche `running` dont le heartbeat est trop ancien est marquée
-  `interrupted` par le prochain exécuteur.
+- Une tâche `running` dont le heartbeat dépasse 5 minutes est marquée
+  `interrupted` **si le verrou global est libre**. Un long export de base qui
+  tient encore son verrou n'est donc pas interrompu à tort.
+- La liste des tâches (`backups.jobs`) applique le même rafraîchissement que la
+  lecture d'une tâche.
 - Rétention : tâches et journaux purgés après `jobs_retention_days` (90 par
   défaut).
 
@@ -132,7 +143,7 @@ var/locks/group-<id>.lock     une sauvegarde par groupe
 
 | Statut | Sens |
 | --- | --- |
-| `pending` | Créée, pas encore prise par un exécuteur. |
+| `pending` | Créée, pas encore prise par un exécuteur, ou en pause entre deux étapes de construction. |
 | `running` | En cours. |
 | `succeeded` | Archive produite et vérifiée ; S3 et notifications traités ou explicitement ignorés. |
 | `partial` | Archive produite mais une source est incomplète ; restaurations automatiques limitées. |
@@ -146,50 +157,78 @@ liste.
 
 ### 4.3 Déclenchement depuis l'interface
 
-1. `backups.start` crée la tâche, génère un jeton interne à usage unique et
-   écrit l'état.
+1. `backups.start` crée la tâche et écrit son état.
 2. Le serveur tente de déclencher l'exécuteur, dans cet ordre :
-   - processus CLI détaché (`proc_open` disponible) ;
-   - requête loopback interne vers `runjobs.php` avec le jeton de tâche ;
-   - échec des deux : l'interface fournit un **lien d'exécution** à usage
-     unique (`/runjobs.php?job=<uuid>&token=<jeton>`), que l'administrateur
-     peut ouvrir dans un onglet. Ce lien est valable 15 minutes et ne peut
-     exécuter que cette tâche.
+   - processus CLI détaché (`proc_open` disponible) → `dispatch = cli` ;
+   - requête loopback interne vers `runjobs.php`, avec une URL signée HMAC
+     limitée à cette tâche et valable 15 minutes → `dispatch = loopback` ;
+   - échec des deux : l'interface fournit un **lien d'exécution** signé
+     (`/runjobs.php?job=<uuid>&exp=<ts>&sig=<hmac>`), que l'administrateur
+     peut ouvrir dans un onglet → `dispatch = manual`.
 3. L'interface affiche « En cours » dès que le worker répond. Si la tâche reste
-   `pending` après quelques secondes, elle affiche le lien d'exécution et la
-   commande CLI équivalente.
+   `pending`, elle affiche le lien d'exécution et la commande CLI équivalente.
 4. L'interface interroge `backups.job` toutes les 2 secondes et affiche la
    progression et les dernières lignes du journal.
 
-Le déclenchement ne doit jamais bloquer la requête de l'utilisateur. Le lien
-d'exécution est le filet de sécurité des hébergements qui interdisent
-`proc_open` et les requêtes loopback, sans dépendre d'un cron.
+La boucle locale est bornée (1 s) : un hébergement dont le pool PHP-FPM est
+saturé ne bloque pas la requête de l'utilisateur. Le lien signé est le filet de
+sécurité des hébergements qui interdisent `proc_open` et les requêtes loopback,
+sans dépendre d'un cron. Il est régénéré à chaque lecture d'une tâche
+`pending`, `interrupted` ou `failed` : l'interface peut donc proposer
+« Relancer » même après un rechargement de page.
 
 ### 4.4 Exécution directe par URL et CLI
 
 L'appel URL et l'appel CLI exécutent la sauvegarde **immédiatement**, sans
 attente ni horaire configuré dans l'application :
 
-- URL : `GET|POST /runjobs.php?token=<jeton>`
+- URL : `GET|POST /runjobs.php?token=<jeton worker>`
   - sans paramètre de groupe : exécute tous les groupes activés ;
   - `&group=<id>` : exécute ce groupe ;
   - `&groups=<id1>,<id2>` : exécute la sélection (les groupes inconnus ou
     désactivés sont refusés ou ignorés selon la politique documentée) ;
-  - `&job=<uuid>` avec le jeton de tâche : exécute une tâche créée par l'UI.
+  - `&pending=1` : traite les tâches en attente (`pending`) ;
+  - `&job=<uuid>&exp=<ts>&sig=<hmac>` : exécute une tâche créée par l'UI avec
+    une URL signée ; le jeton de tâche historique reste accepté.
 - CLI :
   - `php public/runjobs.php` : tous les groupes activés ;
   - `--group=<id>` ou `--groups=<id1>,<id2>` : sélection ;
   - `--pending` : traite les tâches en attente (facultatif, pour un cron) ;
   - `--job=<uuid>` : une tâche précise ;
-  - `--list`, `--status=<uuid>`, `--verbose`.
+  - `--list`, `--status=<uuid>`.
 - Une exécution directe prend le verrou global et les verrous de groupe. Si une
   sauvegarde est déjà en cours, la seconde échoue avec un message clair
-  (`JOB_BUSY`) plutôt que de s'empiler silencieusement.
+  (`JOB_BUSY`, HTTP 409) plutôt que de s'empiler silencieusement.
+- Un appel URL peut rendre la main après une étape si la construction est
+  longue : la tâche renvoyée est alors `pending`. La suite part par loopback,
+  ou au prochain `&pending=1`/`--pending`.
 - Le worker ferme la session, désactive le buffer, applique
   `ignore_user_abort(true)` et `set_time_limit(0)` si possible.
 - Une seule sauvegarde à la fois par défaut (`max_concurrent_jobs=1`).
 
-### 4.5 Pas de planificateur interne
+### 4.5 Construction découpée et reprise
+
+Une archive est construite par **étapes bornées**. En HTTP, le worker s'arrête
+avant `max_execution_time` (marge de 20 s), referme le ZIP et enregistre son
+état dans la tâche. Il reste `pending` entre deux étapes, puis l'étape suivante
+est relancée par loopback, CLI, cron ou lien signé. En CLI, toutes les étapes
+sont enchaînées dans le même processus.
+
+- Les fichiers déjà présents dans le ZIP sont ignorés : reprendre une étape ne
+  duplique aucune entrée.
+- `files_per_step` (200) et `bytes_per_step` (64 Mio) bornent aussi l'étape,
+  même quand `max_execution_time` est absent ou désactivé.
+- `backups.jobs` et `backups.job` relancent automatiquement les tâches
+  `pending` (au plus deux toutes les 30 s) quand l'administrateur ouvre la page
+  Sauvegardes. Un cron peut faire la même chose avec `--pending` ou `&pending=1`.
+- Une tâche `running` sans verrou ni heartbeat depuis 5 minutes passe
+  `interrupted`. Le verrou global est testé avant de la déclarer interrompue :
+  un long export de base en cours n'est pas tué par erreur.
+- `interrupted` et `failed` exposent un lien « Relancer ». `failed` repart de
+  zéro (temporaire supprimé) ; `interrupted` reprend l'archive au dernier point
+  de contrôle valide.
+
+### 4.6 Pas de planificateur interne
 
 L'application ne configure **aucune heure d'exécution**. Le déclenchement
 périodique, s'il existe, appartient à l'hébergement ou à un service externe :
@@ -200,18 +239,23 @@ périodique, s'il existe, appartient à l'hébergement ou à un service externe 
 
 # Facultatif : un groupe précis
 0 4 * * * /usr/bin/php /home/compte/manager/public/runjobs.php --group=site-principal
+
+# Facultatif : reprendre les tâches laissées en attente
+*/30 * * * * /usr/bin/php /home/compte/manager/public/runjobs.php --pending
 ```
 
 ```text
 # Variante URL, appelée par un cron externe ou un webhook
 https://manager.example.fr/runjobs.php?token=<jeton>&groups=site-principal,site-secondaire
+https://manager.example.fr/runjobs.php?token=<jeton>&pending=1
 ```
 
 Les crons des hébergements mutualisés sont souvent imprécis ou limités : la
 conception ne repose donc pas sur eux. L'URL, le CLI et le lien d'exécution de
 l'interface couvrent le lancement manuel et l'intégration externe.
 
-Le jeton est stocké haché dans la configuration, avec une portée limitée. Voir
+Le jeton worker est stocké haché dans la configuration, avec une portée limitée.
+Le lien signé ne peut exécuter qu'une tâche et expire en 15 minutes. Voir
 [`03-SECURITE.md`](03-SECURITE.md), §9.
 
 ## 5. Archive
@@ -226,7 +270,7 @@ Le jeton est stocké haché dans la configuration, avec une portée limitée. Vo
 Exemple : `site-principal_2026-12-13__03-00-00.zip`.
 
 - Date dans le fuseau configuré (`Europe/Paris` par défaut).
-- `group` : identifiant `[a-z0-9-]+`.
+- `group` : identifiant `[a-z0-9][a-z0-9_-]{0,39}` (tirets bas autorisés).
 - Emplacement : `backups.archive_dir` / `var/backups`.
 - Aucun écrasement : le verrou de groupe et la seconde d'horodatage suffisent ;
   en cas de collision, un suffixe aléatoire de 4 caractères est ajouté.
@@ -759,13 +803,17 @@ Le SDK gère le multipart pour les gros fichiers ; le seuil est configurable.
 
 ### 12.1 Canaux
 
-- Telegram : bot token + chat id, message texte.
+- Telegram : bot token + chat id, message texte. Un bot token et un chat id
+  distincts peuvent être dédiés aux notifications d'échec
+  (`error_bot_token`, `error_chat_id`).
 - Discord : webhook, embed simple.
 - Slack : webhook, message texte.
 - Les URL/tokens sont des secrets de configuration ; l'interface ne les
   réaffiche pas.
 - Un canal peut être activé globalement et/ou par groupe. Les erreurs peuvent
   utiliser une destination distincte.
+- Le bouton de test de l'interface permet de vérifier le canal standard et le
+  canal d'erreur séparément.
 
 ### 12.2 Contenu
 

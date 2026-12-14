@@ -13,17 +13,17 @@ construit l’archive.
 
 ```bash
 git add .
-git commit -m "Release 0.9.5"
-git tag -a v0.9.5 -m "PHP Website Manager 0.9.5"
+git commit -m "Release 0.9.6"
+git tag -a v0.9.6 -m "PHP Website Manager 0.9.6"
 git push origin main
-git push origin v0.9.5
+git push origin v0.9.6
 ```
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.5.zip
-build/php-website-manager-0.9.5.zip.sha256
+build/php-website-manager-0.9.6.zip
+build/php-website-manager-0.9.6.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -52,8 +52,8 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.5.zip.sha256
-unzip -l build/php-website-manager-0.9.5.zip | head
+sha256sum -c build/php-website-manager-0.9.6.zip.sha256
+unzip -l build/php-website-manager-0.9.6.zip | head
 ```
 
 ## Déploiement sur le serveur
@@ -62,7 +62,7 @@ unzip -l build/php-website-manager-0.9.5.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.5.zip -d /home/compte/
+unzip php-website-manager-0.9.6.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
@@ -122,7 +122,9 @@ Pour une création manuelle à partir de `config/users.sample.json`, voir
 
 6. Ouvrir l’URL en HTTPS, activer la 2FA, protéger les points d’entrée
    (`index.php`, `api.php`, si possible `runjobs.php`) et mettre en place le
-   cron éventuel.
+   cron éventuel. Les sauvegardes tentent un processus CLI, puis un loopback
+   signé ; à défaut, l’interface affiche un lien d’exécution et relance les
+   tâches `pending`. La construction est découpée par étapes bornées.
 
 ## Mise à jour de l’application via le gestionnaire
 

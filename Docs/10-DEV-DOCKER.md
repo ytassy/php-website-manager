@@ -22,11 +22,11 @@
 | `node` | `node:24-bookworm-slim` | — | `npm ci`, build, icônes (profil `tools`). |
 | `vite` | même image Node | `3000` | HMR (profil `dev`). |
 
-LocalStack (S3) est disponible via le profil `s3` ; le serveur IMAP de test arrivera au lot 7. Le lot 1
-ne les démarre pas.
+LocalStack (S3) est disponible via le profil `s3` ; cet environnement ne
+fournit pas de serveur IMAP de test.
 
 La configuration exacte (noms, ports, volumes, healthchecks, UID/GID) est
-écrite dans `docker/dev/compose.yaml` au lot 1.
+écrite dans `docker/dev/compose.yaml`.
 
 ## 3. Volumes et identité
 
@@ -195,15 +195,14 @@ depuis l'interface sont visibles dans `docker/dev/fixtures/site/`.
 
 ### 8.2 Base
 
-`mariadb/001-demo.sql` crée une base `wm_demo` et une table InnoDB de
-démonstration. Le jeu sera enrichi au lot 5 avec les clés étrangères, index,
-`CHECK`, vues, routines, déclencheurs, événements, un volume de lignes
-représentatif et une table MyISAM pour tester l'option non transactionnelle.
+`mariadb/001-demo.sql` crée une base `wm_demo` avec la table InnoDB
+`demo_users`, et la base `wm_dev` avec la table `demo_notes` utilisée par la
+source de sauvegarde de démonstration.
 
 ### 8.3 Mail
 
-`mailpit` capture les e-mails du flux 2FA. Le miroir IMAP sera testé au lot 7
-avec un serveur dédié ou des tests d'intégration.
+`mailpit` capture les e-mails du flux 2FA. Le miroir IMAP n'est pas testé par
+cet environnement : il nécessite un serveur dédié ou des tests d'intégration.
 
 ### 8.4 S3
 
@@ -225,7 +224,7 @@ l’image officielle `quay.io/minio/minio` et `quay.io/minio/mc`.
 
 Le groupe de démonstration `site-demo` sauvegarde le site fixture et la base
 `wm_dev` source `demo_notes`. Les sources distantes (IMAP, Drive, GSC) et S3
-restent à configurer dans les lots suivants.
+ne sont pas configurées dans l'exemple.
 
 Les identifiants Google ne sont pas fournis. Les tests Google utiliseront un
 client HTTP simulé ; l'intégration réelle se fera avec les credentials de
@@ -371,7 +370,8 @@ La procédure est documentée dans `INSTALL.md`.
 | --- | --- | --- |
 | 500 au démarrage | Configuration invalide, permissions `var/`, autoload absent. | `php bin/wm config:check`, journaux Apache. |
 | 404 sur toutes les pages sauf accueil | `mod_rewrite` ou `.htaccess` non pris en compte. | Vérifier `AllowOverride`, la règle de repli. |
-| Sauvegarde bloquée en attente | `proc_open` et loopback indisponibles. | Ouvrir le lien d'exécution proposé par l'interface, ou lancer le CLI. |
+| Sauvegarde bloquée en attente | `proc_open` et loopback indisponibles ou pool FPM saturé. | Ouvrir le lien d'exécution proposé (15 min) ; recharger la page relance les tâches `pending`. |
+| Sauvegarde interrompue | Timeout PHP-FPM, heartbeat expiré, worker tué. | Cliquer « Relancer » (reprend le dernier point de contrôle) ou `runjobs.php --pending`. |
 | Chiffrement indisponible | `libzip` sans crypto. | Installer une version compatible ou désactiver le chiffrement en connaissance de cause. |
 | Upload échoue | Limites PHP inférieures à la configuration. | Ajuster `upload_max_filesize`, `post_max_size`. |
 | 2FA non reçue | SMTP/Mailpit mal configuré. | Tester la connexion e-mail, consulter Mailpit. |

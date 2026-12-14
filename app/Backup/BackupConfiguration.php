@@ -50,7 +50,7 @@ final class BackupConfiguration
         }
         $groups = [];
         foreach ($raw as $id => $group) {
-            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9-]{0,39}\z/', $id) !== 1) {
+            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9_-]{0,39}\z/', $id) !== 1) {
                 throw new BackupException('Identifiant de groupe invalide.');
             }
             if (!is_array($group) || array_is_list($group)) {
@@ -100,7 +100,7 @@ final class BackupConfiguration
             }
             $id = $source['id'] ?? '';
             $type = $source['type'] ?? '';
-            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9-]{0,39}\z/', $id) !== 1 || isset($ids[$id])) {
+            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9_-]{0,39}\z/', $id) !== 1 || isset($ids[$id])) {
                 throw new BackupException('Identifiant de source invalide ou dupliqué.');
             }
             if (!in_array($type, ['dir', 'database', 'imap', 'google_drive', 'google_search_console'], true)) {
@@ -272,6 +272,34 @@ final class BackupConfiguration
     {
         $value = $this->backups['max_concurrent_jobs'] ?? 1;
         return is_int($value) && $value >= 1 ? min(4, $value) : 1;
+    }
+
+    /** Durée de travail visée par requête HTTP pour construire une archive. */
+    public function stepSeconds(): int
+    {
+        $value = $this->backups['step_seconds'] ?? 8;
+        return is_int($value) ? max(1, min(30, $value)) : 8;
+    }
+
+    /** Marge conservée sous max_execution_time. */
+    public function timeMarginSeconds(): int
+    {
+        $value = $this->backups['time_margin_seconds'] ?? 20;
+        return is_int($value) ? max(0, min(120, $value)) : 20;
+    }
+
+    /** Nombre de fichiers ajoutés avant de rendre la main. */
+    public function filesPerStep(): int
+    {
+        $value = $this->backups['files_per_step'] ?? 200;
+        return is_int($value) ? max(10, min(5000, $value)) : 200;
+    }
+
+    /** Volume ajouté avant de rendre la main. */
+    public function bytesPerStep(): int
+    {
+        $value = $this->backups['bytes_per_step'] ?? 67108864;
+        return is_int($value) ? max(1048576, min(536870912, $value)) : 67108864;
     }
 
     /** @param mixed $path */

@@ -74,7 +74,11 @@ if ($isCli) {
         }
         if (isset($options['pending'])) {
             $count = 0;
-            while (($job = $runner->runPending()) !== null && $count < 10) { out($job, true); ++$count; }
+            while (($job = $runner->runPending()) !== null && $count < 10) {
+                out($job, true);
+                ++$count;
+                if (($job['status'] ?? '') === 'pending') break;
+            }
             exit(0);
         }
         $groups = [];
@@ -100,24 +104,38 @@ header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 $token = isset($_GET['token']) && is_string($_GET['token']) ? $_GET['token'] : (isset($_POST['token']) && is_string($_POST['token']) ? $_POST['token'] : '');
 $jobId = isset($_GET['job']) && is_string($_GET['job']) ? $_GET['job'] : (isset($_POST['job']) && is_string($_POST['job']) ? $_POST['job'] : '');
+$signature = isset($_GET['sig']) && is_string($_GET['sig']) ? $_GET['sig'] : '';
+$expires = isset($_GET['exp']) && is_string($_GET['exp']) ? (int) $_GET['exp'] : 0;
 $group = isset($_GET['group']) && is_string($_GET['group']) ? $_GET['group'] : null;
 $groupsParam = isset($_GET['groups']) && is_string($_GET['groups']) ? $_GET['groups'] : '';
-if ($token === '') {
-    http_response_code(403);
+$pending = isset($_GET['pending']) && in_array((string) $_GET['pending'], ['1', 'true'], true);
+if ($token === '' && ($jobId === '' || $signature === '')) {
+    http_response_code(404);
     out(['ok' => false, 'error' => 'Jeton requis.'], true);
     exit;
 }
 try {
     $runner = runner();
     if ($jobId !== '') {
-        $job = $runner->runJob($jobId, $token, false);
+        $job = $runner->runJob($jobId, $token !== '' ? $token : null, false, $signature !== '' ? $signature : null, $expires);
         out(['ok' => ($job['status'] ?? '') !== 'failed', 'job' => $job], true);
         exit(($job['status'] ?? '') === 'failed' ? 1 : 0);
     }
     if (!$runner->verifyWorkerToken($token, $group)) {
-        http_response_code(403);
+        http_response_code(404);
         out(['ok' => false, 'error' => 'Jeton invalide.'], true);
         exit;
+    }
+    if ($pending) {
+        $jobs = [];
+        $count = 0;
+        while (($job = $runner->runPending()) !== null && $count < 10) {
+            $jobs[] = $job;
+            ++$count;
+            if (($job['status'] ?? '') === 'pending') break;
+        }
+        out(['ok' => true, 'jobs' => $jobs], true);
+        exit(0);
     }
     $groups = $group !== null ? [$group] : ($groupsParam !== '' ? array_values(array_filter(array_map('trim', explode(',', $groupsParam)))) : $runner->enabledGroups());
     $results = [];
@@ -125,7 +143,7 @@ try {
     out(['ok' => true, 'jobs' => $results], true);
     exit(0);
 } catch (BackupException $error) {
-    http_response_code(403);
+    http_response_code($error->getMessage() === 'JOB_BUSY' ? 409 : 404);
     out(['ok' => false, 'error' => $error->getMessage()], true);
     exit;
 } catch (Throwable $error) {

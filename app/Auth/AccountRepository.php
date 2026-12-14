@@ -12,7 +12,7 @@ use WebsiteManager\Support\Paths;
 final class AccountRepository
 {
     private const MAX_BYTES = 1048576;
-    private const ID_PATTERN = '/\A[a-z0-9][a-z0-9.-]{1,39}\z/';
+    private const ID_PATTERN = '/\A[a-z0-9][a-z0-9._-]{1,39}\z/';
 
     public function __construct(
         private readonly string $path,
@@ -255,7 +255,7 @@ final class AccountRepository
     private function assertIdentity(string $id, string $email, string $displayName): void
     {
         if (preg_match(self::ID_PATTERN, $id) !== 1) {
-            throw new AccountException('L\'identifiant doit contenir 2 à 40 caractères minuscules, chiffres, points ou tirets.');
+            throw new AccountException('L\'identifiant doit contenir 2 à 40 caractères minuscules, chiffres, points, tirets ou tirets bas.');
         }
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new AccountException('Adresse e-mail invalide.');

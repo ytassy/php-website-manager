@@ -283,15 +283,15 @@ files: fichiers[]
 | Action | Corps | Réponse |
 | --- | --- | --- |
 | `backups.groups` | `{}` | Groupes (id, label, sources résumées, s3, notifications, restore). |
-| `backups.start` | `{group}` | Tâche et `run_url` ; le worker est lancé si possible. |
-| `backups.jobs` | `{}` | Dernières tâches (id, groupe, statut, dates, progression). |
-| `backups.job` | `{id}` | État complet et journal (sans secret). |
+| `backups.start` | `{group}` | Tâche, `dispatch` (`cli`, `loopback`, `manual`), `run_url`, `cli`. |
+| `backups.jobs` | `{}` | Dernières tâches ; relance au passage les tâches `pending`. |
+| `backups.job` | `{id}` | État complet et journal ; `run_url` si `pending`, `interrupted` ou `failed`. |
 
 | `backups.archives` | `{}` | Archives locales (nom, taille, date, groupe, chiffrement). |
 | `backups.services` | `{}` | Disques S3 et canaux de notification, sans secret. |
 | `backups.s3.test` | `{disk}` | Test de connexion S3. |
 | `backups.s3.archives` | `{disk,prefix}` | Liste des archives S3. |
-| `backups.notifications.test` | `{channel}` | Envoi d’un message de test. |
+| `backups.notifications.test` | `{channel,event?}` | Envoi d’un message de test (`success` ou `failure`). |
 | `restore.inspect` | `{archive}` | Manifeste, sources et état de l’archive. |
 | `restore.start` | `{group,archive,scope,allow_partial}` | Crée une session ; `SAFETY_BACKUP_REQUIRED` si nécessaire. |
 | `restore.step` | `{id}` | Exécute une étape et renvoie la session. |
@@ -315,8 +315,16 @@ GET /api.php?action=backups.archive.download&archive=<nom>
 
 Lancement : la réponse ne bloque pas. `dispatch` indique si un exécuteur a été
 sollicité (`cli`, `loopback`) ou si l'interface doit proposer le lien
-d'exécution (`manual`, avec `worker_url`). Ce lien est à usage unique, valable
-15 minutes et limité à la tâche. Aucun cron n'est requis.
+d'exécution (`manual`, avec `run_url`/`worker_url`). Ce lien est signé HMAC,
+valable 15 minutes et limité à la tâche ; il est régénéré à chaque lecture
+d'une tâche `pending`, `interrupted` ou `failed`. Aucun cron n'est requis.
+
+Construction : une sauvegarde peut être découpée en plusieurs étapes HTTP. La
+tâche reste alors `pending` entre deux étapes, avec `phase=build` (ou
+`finalize`) et `progress` ; le worker suivant reprend l'archive existante. Une
+tâche `running` sans heartbeat ni verrou depuis 5 minutes devient
+`interrupted`. `backups.jobs` et `backups.job` relancent automatiquement les
+tâches `pending` (au plus deux toutes les 30 s).
 
 ## 8. Restauration
 
@@ -354,8 +362,6 @@ les options :
 | `settings.user.create` | `{id,email,display_name,two_factor}` | Mot de passe temporaire généré, affiché une fois. |
 | `settings.user.update` | `{id,email,display_name,two_factor,active}` | Compte mis à jour. |
 | `settings.user.reset` | `{id}` | Mot de passe temporaire affiché une fois. |
-| `settings.audit` | `{page, from, to, action, user}` | Lignes d'audit paginées (prévu lot 9). |
-| `settings.logs` | `{page, level, from, to}` | Journal applicatif paginé (prévu lot 9). |
 
 Les actions `settings.user.*` sont toutes administrateur ; elles sont
 auditées. Un compte ne peut pas se désactiver lui-même s'il est le dernier
@@ -369,8 +375,9 @@ Point d'entrée distinct, sans session ni CSRF.
 GET|POST /runjobs.php?token=<jeton>
 GET|POST /runjobs.php?token=<jeton>&group=site-principal
 GET|POST /runjobs.php?token=<jeton>&groups=site-a,site-b
-GET|POST /runjobs.php?token=<jeton>&job=<uuid>
 GET|POST /runjobs.php?token=<jeton>&pending=1
+GET|POST /runjobs.php?job=<uuid>&exp=<ts>&sig=<hmac>
+GET|POST /runjobs.php?token=<jeton>&job=<uuid>
 ```
 
 - Jeton global :
@@ -380,8 +387,9 @@ GET|POST /runjobs.php?token=<jeton>&pending=1
   - `pending=1` : traite en plus les tâches créées par l'interface et restées
     en attente.
   - Aucune heure d'exécution n'est configurée : c'est l'appel qui déclenche.
-- Jeton de tâche : exécute uniquement cette tâche, valable 15 minutes ; c'est
-  le lien d'exécution proposé par l'interface.
+- Capacité signée (`job`, `exp`, `sig`) : exécute uniquement cette tâche,
+  expire en 15 minutes ; c'est le lien d'exécution proposé par l'interface. Le
+  jeton de tâche historique reste accepté pour la même portée.
 - Une exécution directe prend le verrou global ; si une sauvegarde est déjà en
   cours, réponse `409 JOB_BUSY`.
 - Réponse texte ou JSON minimal :

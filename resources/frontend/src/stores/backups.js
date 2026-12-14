@@ -40,6 +40,11 @@ export const useBackupsStore = defineStore('backups', {
       const job = await api('backups.start', { group }, { silent: true });
       this.currentJob = job;
       await this.load();
+      const fresh = this.jobs.find((item) => item.id === job.id);
+      if (fresh) {
+        this.currentJob = { ...job, ...fresh, dispatch: job.dispatch, launched: job.launched };
+        return this.currentJob;
+      }
       return job;
     },
     async refreshJob(id) {
@@ -58,8 +63,8 @@ export const useBackupsStore = defineStore('backups', {
       this.s3Archives[disk] = Array.isArray(data.archives) ? data.archives : [];
       return this.s3Archives[disk];
     },
-    async testNotification(channel) {
-      return await api('backups.notifications.test', { channel }, { silent: true });
+    async testNotification(channel, failure = false) {
+      return await api('backups.notifications.test', { channel, event: failure ? 'failure' : 'success' }, { silent: true });
     },
     async refresh() {
       await this.load();

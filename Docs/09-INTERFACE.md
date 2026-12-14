@@ -217,13 +217,17 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 - Journal repliable (dernières lignes, monospace, sans secret).
 - Bouton « Annuler » si l'implémentation le permet ; sinon bouton désactivé
   avec explication.
-- Si la tâche attend un exécuteur : message clair « En attente d'un
-  exécuteur », bouton « Ouvrir l'exécuteur » (lien à usage unique) et commande
-  CLI équivalente. Aucun cron n'est requis.
+- Si la tâche attend un exécuteur ou est en pause entre deux étapes : message
+  clair « En attente d'exécution », bouton « Exécuter la tâche » (lien signé,
+  15 minutes) et commande CLI équivalente. Aucun cron n'est requis.
+- Si la tâche est `interrupted` ou `failed` : bouton « Relancer la tâche »
+  (reprise du dernier point de contrôle pour `interrupted`, reconstruction pour
+  `failed`).
 
 ### 6.3 Historique
 
-- Tableau : date, groupe, statut, durée, taille, S3, actions.
+- Tableau : date, groupe, statut, durée, taille, S3, actions (dont
+  « Relancer » si un lien d'exécution est disponible).
 - Filtres : groupe, statut, période.
 - Pagination.
 - Statuts avec pastille et libellé, pas seulement une couleur.

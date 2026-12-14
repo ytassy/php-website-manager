@@ -73,8 +73,8 @@
       <form id="user-create-form" novalidate @submit.prevent="createUser">
         <div class="mb-3">
           <label class="form-label" for="user-id">Identifiant</label>
-          <input id="user-id" v-model="form.id" class="form-control" type="text" pattern="[a-z0-9.-]{2,40}" required>
-          <div class="form-text">2 à 40 caractères : minuscules, chiffres, points ou tirets.</div>
+          <input id="user-id" v-model="form.id" class="form-control" type="text" pattern="[a-z0-9._-]{2,40}" required>
+          <div class="form-text">2 à 40 caractères : minuscules, chiffres, points, tirets ou tirets bas.</div>
         </div>
         <div class="mb-3">
           <label class="form-label" for="user-name">Nom affiché</label>

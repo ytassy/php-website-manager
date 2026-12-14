@@ -20,8 +20,9 @@ final class DatabaseDumper
         $this->source = $source;
     }
 
-    /** @return array<string, mixed> */
-    public function dump(): array
+    /** @param callable|null $heartbeat
+     *  @return array<string, mixed> */
+    public function dump(?callable $heartbeat = null): array
     {
         $host = (string) ($this->source['host'] ?? '127.0.0.1');
         $port = (int) ($this->source['port'] ?? 3306);
@@ -106,6 +107,7 @@ final class DatabaseDumper
                     $columns[] = (string) $col['Field'];
                 }
                 $startOffset = ftell($jsonl);
+                if ($heartbeat !== null) $heartbeat();
                 $tableRecord = [
                     'type' => 'table', 'name' => $name, 'columns' => $columns,
                     'sql' => base64_encode($createSql), 'engine' => $engine,
@@ -140,6 +142,7 @@ final class DatabaseDumper
                     $batch[] = '(' . implode(',', $sqlValues) . ')';
                     ++$rowCount;
                     ++$totalRows;
+                    if ($heartbeat !== null && $totalRows % 100 === 0) $heartbeat();
                     if (count($batch) >= 100) {
                         fwrite($sql, 'INSERT INTO ' . $quoted . ' (' . implode(',', array_map(static fn (string $c): string => '`' . str_replace('`', '``', $c) . '`', $columns)) . ') VALUES ' . implode(',', $batch) . ";\n");
                         $batch = [];

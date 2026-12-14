@@ -42,7 +42,7 @@ en v1 ; l'adaptateur reste isolé pour permettre un ajout ultérieur.
 configuré. Sans paramètre, tous les groupes ; avec `group`/`groups`, une
 sélection. Le CLI fait de même. Le cron externe est facultatif et non fiable :
 l'interface crée une tâche et propose, si le déclenchement automatique échoue,
-un lien d'exécution à usage unique. Les limites `proc_open`, loopback et
+un lien d'exécution signé à usage limité. Les limites `proc_open`, loopback et
 `max_execution_time` restent à vérifier sur l'hébergement, mais ne bloquent pas
 le lancement manuel.
 

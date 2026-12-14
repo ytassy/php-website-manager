@@ -178,7 +178,7 @@ Au démarrage :
 - une racine ne peut pas contenir le projet lui-même, `config/`, `var/` ou
   `vendor/` ; cette restriction empêche de sauvegarder ou d'éditer les secrets
   par erreur ;
-- les identifiants sont uniques et conformes à `[a-z0-9-]{1,40}`.
+- les identifiants sont uniques et conformes à `[a-z0-9][a-z0-9_-]{0,39}`.
 
 ### 5.2 Résolution d'un chemin relatif
 
@@ -327,14 +327,18 @@ nommer ses groupes de façon neutre.
   configuration, avec une portée (`groups` ou `*`). Comparaison
   `hash_equals`, longueur et format vérifiés.
 - Jeton interne de tâche : 32 octets, généré à la création de la tâche,
-  stocké haché dans le fichier de tâche, valable 15 minutes, à usage unique
-  (passage `pending` → `running` sous verrou). Il ne permet que l'exécution de
-  cette tâche.
+  stocké haché dans le fichier de tâche, valable 15 minutes. Il ne permet que
+  l'exécution de cette tâche et reste accepté pour compatibilité.
+- Capacité de déclenchement signée : HMAC-SHA256 de `job|exp` avec
+  `security.app_key`, sans secret stocké dans la tâche. Elle ne permet que
+  l'exécution de cette tâche, expire en 15 minutes et est régénérée à chaque
+  lecture d'une tâche `pending`, `interrupted` ou `failed`. Le loopback interne
+  utilise la même capacité, ce qui évite de conserver un jeton en clair.
 - Aucun jeton dans un journal, un message de notification ou une URL de
   navigation ordinaire. Deux exceptions contrôlées : le jeton global, visible
-  dans l'URL d'exécution, et le jeton de tâche à usage unique renvoyé à
-  l'administrateur dans `worker_url` (15 minutes, une seule tâche). HTTPS et la
-  rotation sont recommandés ; le lien ne doit pas être partagé.
+  dans l'URL d'exécution, et la capacité signée renvoyée dans
+  `run_url`/`worker_url`. HTTPS, la rotation de `app_key` et des jetons worker
+  sont recommandés ; le lien ne doit pas être partagé.
 
 ### 9.2 Accès web
 
@@ -449,7 +453,8 @@ nommer ses groupes de façon neutre.
   commentés dans `public/.htaccess`. Ne pas décommenter sans tester la
   connexion, l'API, la 2FA et le worker.
 - Les journaux Apache du mutualisé peuvent contenir les URL : ne jamais mettre
-  de secret dans une URL autre que le jeton d'exécution, et documenter sa rotation.
+  de secret dans une URL autre que le jeton worker ou la capacité signée
+  d'exécution (15 minutes), et documenter leur rotation.
 - Si l'hébergeur le permet, restreindre `api.php` et `index.php` par IP ou par
   authentification HTTP supplémentaire ; l'application ne dépend pas de cette
   protection et reste sûre sans elle.

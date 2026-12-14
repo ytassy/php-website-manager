@@ -10,9 +10,9 @@ use WebsiteManager\Support\Version;
  * Configuration applicative validée.
  *
  * Le fichier config/Configuration.php retourne un tableau. Cette classe le
- * valide une fois et expose des accesseurs typés. Les sections qui seront
- * utilisées par les lots suivants (file_manager, backups, s3, notifications)
- * sont conservées telles quelles mais ne sont pas encore validées.
+ * valide une fois et expose des accesseurs typés. Les sections file_manager,
+ * backups, s3, notifications et restore sont conservées telles quelles :
+ * chaque service concerné les valide à l'usage.
  */
 final class Configuration
 {

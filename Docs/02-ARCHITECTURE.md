@@ -144,12 +144,13 @@ sequenceDiagram
     participant Notif as Notifications
 
     UI->>API: backups.start(group)
-    API->>Jobs: créer tâche + jeton interne
-    API->>Runner: déclenchement (CLI détaché, loopback, sinon lien d'exécution)
+    API->>Jobs: créer tâche
+    API->>Runner: déclenchement (CLI, loopback signé, sinon lien d'exécution)
     API-->>UI: id de tâche
     Runner->>Jobs: verrou + passage en running
-    Runner->>Eng: exécuter la tâche
-    Eng->>Eng: sources → archive ZIP chiffrée
+    Runner->>Eng: exécuter une étape bornée
+    Eng->>Eng: sources → archive ZIP chiffrée (reprise possible)
+    Eng->>Jobs: état de construction (phase, sources, totaux)
     Eng->>S3: upload + vérification
     Eng->>Notif: résumé
     Eng->>Jobs: statut final + journal
@@ -157,10 +158,13 @@ sequenceDiagram
     API-->>UI: progression
 ```
 
-Le déclenchement par l'interface ne bloque jamais la requête HTTP. Si aucun
-déclencheur immédiat n'est disponible (fonctions désactivées, pas de loopback),
-l'interface fournit un lien d'exécution à usage unique que l'administrateur peut
-ouvrir ; aucun cron n'est requis.
+Le déclenchement par l'interface ne bloque jamais la requête HTTP. La boucle
+locale est bornée à 1 s et le worker continue grâce à `ignore_user_abort(true)`.
+Si aucun déclencheur immédiat n'est disponible (fonctions désactivées, pas de
+loopback, pool FPM saturé), l'interface fournit un lien signé valable 15 minutes
+que l'administrateur peut ouvrir ; aucun cron n'est requis. Une construction
+longue est découpée en étapes : le ZIP est refermé, l'état est persisté dans la
+tâche, et l'étape suivante reprend au dernier point de contrôle.
 
 ## 6. Flux d'une restauration
 
@@ -303,4 +307,7 @@ Cette séparation permet de tester le moteur en CLI sans navigateur.
   (le DDL MariaDB ne l'est pas). La sauvegarde de sécurité et la reprise par
   étapes sont la réponse à cette limite.
 - Un hébergement qui interdit `proc_open` et les requêtes loopback impose
-  l'ouverture manuelle du lien d'exécution ; l'application l'indique.
+  l'ouverture manuelle du lien d'exécution ; l'application l'indique et
+  `backups.jobs` relance les tâches `pending`.
+- Le découpage réduit le risque de dépassement de `max_execution_time`, mais un
+  export de base ou un fichier unique très volumineux reste traité d'un bloc.

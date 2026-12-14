@@ -8,11 +8,11 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.9.5 |
+| Version | 0.9.6 |
 | Lots terminés | 0 à 9 (code, UI, CI, release) |
 | Lot en cours | Aucun ; validation charge/OVH à effectuer |
 | Prochain jalon | Release 1.0 après validation OVH et charge |
-| Date de mise à jour | 2026-12-13 |
+| Date de mise à jour | 2026-12-14 |
 
 ## 2. Avancement par lot
 
@@ -44,6 +44,7 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Pas de partage, pas d'ouverture navigateur, pas de recherche. | ADR-017 |
 | 2026-12-13 | PHP 8.3/8.4, MariaDB uniquement. | Q1, Q2 |
 | 2026-12-13 | Sauvegarde URL/CLI directe, sans horaire ni cron obligatoire. | ADR-008 |
+| 2026-12-14 | Loopback signé, reprise des tâches `pending`, construction par étapes bornées. | ADR-008 |
 | 2026-12-13 | Restauration fichiers + base, en JSONL. | Q6, Q35 |
 | 2026-12-13 | Comptes dans `users.json`, gérés par l'UI. | Q10 |
 | 2026-12-13 | Search Console exportée en fichiers. | Q13 |

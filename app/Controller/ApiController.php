@@ -172,7 +172,10 @@ final class ApiController
                 $this->requiredString($body, 'disk', 40),
                 $this->optionalString($body, 'prefix', '', 512),
             ),
-            'backups.notifications.test' => $this->testNotification($this->requiredString($body, 'channel', 12)),
+            'backups.notifications.test' => $this->testNotification(
+                $this->requiredString($body, 'channel', 12),
+                $this->optionalString($body, 'event', 'success', 8),
+            ),
             'backups.start' => $this->startBackup($body),
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
@@ -546,19 +549,22 @@ final class ApiController
     }
 
     /** @return array<string, mixed> */
-    private function testNotification(string $channel): array
+    private function testNotification(string $channel, string $event = 'success'): array
     {
         if (!in_array($channel, ['telegram', 'discord', 'slack'], true)) {
             throw new HttpException(400, 'VALIDATION', 'Canal inconnu.');
         }
-        return (new NotificationService($this->backups()))->test($channel);
+        if (!in_array($event, ['success', 'failure'], true)) {
+            throw new HttpException(400, 'VALIDATION', 'Événement inconnu.');
+        }
+        return (new NotificationService($this->backups()))->test($channel, $event === 'failure');
     }
 
     private function downloadArchive(): never
     {
         $this->requireAccountForAction('backups.archive.download');
         $name = $this->context->request->queryParam('archive') ?? '';
-        if (preg_match('/\A[a-z0-9-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) {
+        if (preg_match('/\A[a-z0-9_-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) {
             throw new HttpException(400, 'VALIDATION', 'Nom d’archive invalide.');
         }
         $path = $this->context->config->archiveDir() . DIRECTORY_SEPARATOR . $name;

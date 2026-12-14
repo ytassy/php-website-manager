@@ -7,7 +7,7 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-**Version 0.9.5.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
+**Version 0.9.6.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
 ## Fonctionnalités
 
@@ -38,7 +38,8 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 - **Restauration locale** de bases et de fichiers pilotée par l'interface, par
   étapes, avec sauvegarde de sécurité et reprise. S3 non pris en charge en v1.
 - **Double authentification par e-mail** optionnelle par utilisateur.
-- **Déclenchement des sauvegardes** par interface, URL ou CLI.
+- **Déclenchement des sauvegardes** par interface, URL ou CLI, avec loopback
+  signé, lien de repli et construction découpée pour les hébergements mutualisés.
 - **Installation sur hébergement mutualisé** : Apache/PHP 8.3+, pas de Node ni
   de base de données applicative en production.
 

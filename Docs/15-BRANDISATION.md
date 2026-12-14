@@ -26,7 +26,7 @@ jamais utilisé comme pictogramme d'un bouton.
 | `favicon.png` | 64 × 64 | PNG RGBA | Bleu | Favicon simplifié ; source des petites tailles. |
 
 > Le fichier `icon_fond_blanc_hq.webp.webp` a une double extension. Il est
-> conservé tel quel ; la version renommée sera utilisée au lot 1. Aucun fichier
+> conservé tel quel et n'est pas utilisé par l'application. Aucun fichier
 > source n'est supprimé.
 
 ![Logo PHP Website Manager](ressources/icon_fond_blanc.webp)

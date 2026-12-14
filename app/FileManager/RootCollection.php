@@ -89,7 +89,7 @@ final class RootCollection
             $label = $raw['label'] ?? null;
             $path = $raw['path'] ?? null;
             $readOnly = $raw['read_only'] ?? false;
-            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9-]{0,39}\z/', $id) !== 1) {
+            if (!is_string($id) || preg_match('/\A[a-z0-9][a-z0-9_-]{0,39}\z/', $id) !== 1) {
                 throw new FileManagerConfigurationException('Identifiant de racine invalide.');
             }
             if (!is_string($label) || trim($label) === '' || mb_strlen($label) > 80) {

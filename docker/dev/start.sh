@@ -172,7 +172,7 @@ return [
         ],
     ],
     'notifications' => [
-        'telegram' => ['enabled' => false, 'bot_token' => null, 'chat_id' => null, 'error_chat_id' => null, 'timeout' => 5],
+        'telegram' => ['enabled' => false, 'bot_token' => null, 'chat_id' => null, 'error_bot_token' => null, 'error_chat_id' => null, 'timeout' => 5],
         'discord' => ['enabled' => false, 'webhook_url' => null, 'error_webhook_url' => null, 'username' => 'PHP Website Manager', 'timeout' => 5],
         'slack' => ['enabled' => false, 'webhook_url' => null, 'error_webhook_url' => null, 'timeout' => 5],
     ],

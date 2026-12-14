@@ -89,6 +89,9 @@ return [
         // allow_sensitive_roots=true révèle le projet et lève cette protection :
         // le gestionnaire peut alors lire/modifier le code, les secrets et les
         // sauvegardes de l'application. À réserver à un besoin très précis.
+        //
+        // 'id' : 1 à 40 caractères, minuscules, chiffres, '-' ou '_' ;
+        // doit commencer par une lettre ou un chiffre, et rester unique.
         'allow_sensitive_roots' => false,
         'roots' => [
             [
@@ -157,21 +160,45 @@ return [
         // Générer avec : php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
         'integrity_key' => 'remplacer-par-une-cle-hmac-de-64-caracteres',
 
+        // Rétention globale des archives (pas de surcharge par groupe).
+        // Pour chaque clé (local_days, s3_days) :
+        //  - entier >= 0 : âge maximal en jours avant suppression ;
+        //  - 0 : rétention désactivée pour cette cible (conservation illimitée) ;
+        //  - clé absente ou null : valeur par défaut (31 local, 90 S3) ;
+        //  - type invalide ("90", 90.0, true) ou valeur négative : ignoré
+        //    silencieusement, retour à la valeur par défaut, sans erreur dans
+        //    config:check.
+        // Mettre null ne signifie donc PAS "pas de rétention" : c'est 0 qu'il
+        // faut utiliser. La rétention S3 ne s'applique qu'aux groupes dont
+        // s3.enabled vaut true.
         'retention' => [
-            // Suppression locale après N jours (0 = conservation illimitée).
+            // Suppression locale après N jours.
             'local_days' => 31,
-            // Réservé au lot S3 (suppression sur le stockage distant).
+            // Suppression sur le stockage distant après N jours.
             's3_days' => 90,
         ],
 
         // Une seule sauvegarde à la fois par défaut (verrou global).
         'max_concurrent_jobs' => 1,
+        // Construction découpée par requête HTTP (indispensable en mutualisé).
+        // Chaque étape referme l'archive et rend la main ; la suivante reprend
+        // l'état enregistré dans la tâche. En CLI, tout est fait d'un coup.
+        'step_seconds' => 8,
+        // Marge conservée sous max_execution_time (ex. 30 s - 20 s = 10 s).
+        'time_margin_seconds' => 20,
+        // Limites d'une étape : fichiers et octets ajoutés avant de rendre la main.
+        'files_per_step' => 200,
+        'bytes_per_step' => 67108864,
         // Refuse de démarrer si l'espace libre sous data_dir est inférieur.
         'tmp_min_free_bytes' => 1073741824,
         // Politique des DEFINER SQL : strip | current_user | preserve.
         'definer_policy' => 'strip',
 
         'groups' => [
+            // Clé = identifiant du groupe : 1 à 40 caractères, minuscules,
+            // chiffres, '-' ou '_' (ex. site_principal), en commençant par
+            // une lettre ou un chiffre. Les 'id' des sources suivent la même
+            // règle et doivent être uniques dans le groupe.
             'site-principal' => [
                 'label' => 'Site principal',
                 'enabled' => true,
@@ -216,14 +243,14 @@ return [
                         // null = toutes les tables.
                         'include_tables' => null,
                         'exclude_tables' => [],
-                        // Options prévues pour les objets SQL.
+                        // Options pour les objets SQL : routines, événements, déclencheurs.
                         'include_routines' => true,
                         'include_events' => true,
                         'include_triggers' => true,
                     ],
 
                     /*
-                     * Sources distantes : prévues au lot 7.
+                     * Sources distantes (IMAP, Drive, Search Console).
                      *
                      * [
                      *     'type' => 'imap',
@@ -274,7 +301,7 @@ return [
                      */
                 ],
 
-                // Upload S3 après publication locale (lot 6).
+                // Upload S3 après publication locale.
                 's3' => [
                     'enabled' => true,
                     // Nom d'un disque déclaré dans s3.disks.
@@ -286,14 +313,35 @@ return [
                     'required' => false,
                 ],
 
-                // Canaux activés pour ce groupe (lot 6).
+                // Canaux activés pour ce groupe.
                 'notifications' => [
                     'telegram' => true,
                     'discord' => false,
                     'slack' => false,
                 ],
 
-                // Réservé au lot 8.
+                // Restauration locale de ce groupe.
+                //
+                // require_safety_backup : avant d'écraser des fichiers ou une
+                // base, le moteur exige une archive récente (moins de 24 h)
+                // du même groupe, différente de celle restaurée. Sinon l'API
+                // répond SAFETY_BACKUP_REQUIRED et l'UI propose « Sauvegarder
+                // maintenant ». Exception : restauration de fichiers vers un
+                // dossier alternatif, qui n'écrase rien. La fraîcheur de 24 h
+                // est actuellement codée en dur. true = comportement sûr
+                // recommandé ; false n'est pas encore pris en compte par le
+                // moteur (la sauvegarde de sécurité reste exigée).
+                //
+                // allow_database_rename : true autoriserait à restaurer une
+                // base dont le nom diffère de la base cible déclarée dans
+                // sources (remappage du nom). Aujourd'hui le moteur écrit
+                // toujours dans la base de la source du groupe, sans
+                // remappage : false comme true n'ont donc pas encore d'effet.
+                // Garder false : un remappage naïf casserait les routines et
+                // vues qui référencent le nom d'origine.
+                //
+                // Ces deux clés sont réservées : elles documentent l'intention
+                // et pourront devenir actives dans une version ultérieure.
                 'restore' => [
                     'enabled' => true,
                     'require_safety_backup' => true,
@@ -304,7 +352,7 @@ return [
     ],
 
     /*
-     * Disques S3 (lot 6).
+     * Disques S3.
      *
      * Compatible AWS S3, Scaleway, OVH, Wasabi, MinIO…
      * Le préfixe final est : <base_prefix>/<groupe.prefix>/<archive>.
@@ -343,7 +391,7 @@ return [
     ],
 
     /*
-     * Notifications (lot 6). Les canaux sont désactivés par défaut.
+     * Notifications. Les canaux sont désactivés par défaut.
      * Les URL/tokens sont des secrets : ne les affichez jamais dans l'UI.
      * Les flags par groupe se trouvent dans backups.groups.<id>.notifications.
      */
@@ -352,6 +400,8 @@ return [
             'enabled' => false,
             'bot_token' => null,
             'chat_id' => null,
+            // Bot et chat dédiés aux notifications d'échec (null = bot/chat standard).
+            'error_bot_token' => null,
             'error_chat_id' => null,
             'timeout' => 5,
         ],

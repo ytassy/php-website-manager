@@ -4,6 +4,32 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.6] — 2026-12-14
+
+### Ajouté
+
+- Notifications Telegram : bot et chat dédiés aux sauvegardes en échec via
+  `notifications.telegram.error_bot_token` et `error_chat_id`. Les
+  notifications de succès et partielles restent envoyées par le bot standard,
+  les échecs par le bot d’erreur. Chaque valeur d’erreur est optionnelle et
+  retombe sur la valeur standard correspondante.
+- Interface des sauvegardes : bouton « Test échec » pour vérifier le canal
+  d’erreur (Telegram, Discord, Slack) sans lancer de sauvegarde.
+- Exécution des sauvegardes sur hébergement mutualisé : déclenchement par
+  processus CLI, puis requête loopback signée HMAC (15 minutes, limitée à la
+  tâche), sinon lien d’exécution manuel. Les tâches `pending` sont relancées à
+  l’ouverture de la page Sauvegardes ou via `--pending`/`&pending=1`.
+- Construction des archives découpée en étapes bornées (8 s, 200 fichiers,
+  64 Mio) : le ZIP est refermé et l’état persisté entre deux appels. La reprise
+  ignore les entrées déjà ajoutées et ne duplique rien.
+- Bouton « Relancer » pour les tâches `interrupted` et `failed`.
+
+### Corrigé
+
+- Une tâche `running` n’est déclarée `interrupted` qu’après 5 minutes sans
+  heartbeat **et** sans verrou global : un long export de base n’est plus
+  interrompu à tort. L’état est aussi rafraîchi dans les listes de tâches.
+
 ## [0.9.5] — 2026-12-14
 
 ### Corrigé

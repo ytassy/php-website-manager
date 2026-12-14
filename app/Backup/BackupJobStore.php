@@ -11,6 +11,13 @@ use WebsiteManager\Support\Paths;
 /** État, verrous et journaux des tâches de sauvegarde. */
 final class BackupJobStore
 {
+    /**
+     * Un heartbeat plus vieux que ce délai ne suffit pas à déclarer la tâche
+     * interrompue : on vérifie d'abord que le verrou global est libre. Un gros
+     * export de base peut rester longtemps sans écrire de heartbeat.
+     */
+    private const HEARTBEAT_TIMEOUT_SECONDS = 300;
+
     private readonly string $jobsDir;
     private readonly string $logsDir;
     private readonly string $locksDir;
@@ -73,15 +80,7 @@ final class BackupJobStore
         if (!is_file($path)) {
             throw new BackupException('Tâche introuvable.');
         }
-        $job = JsonFile::read($path, 1048576);
-        if (($job['status'] ?? '') === 'running' && ($job['heartbeat_at'] ?? null) !== null
-            && strtotime((string) $job['heartbeat_at']) < time() - 900) {
-            $job['status'] = 'interrupted';
-            $job['error'] = 'Exécution interrompue (heartbeat expiré).';
-            $job['finished_at'] = gmdate('c');
-            $this->write($job);
-        }
-        return $job;
+        return $this->refreshRunning(JsonFile::read($path, 1048576));
     }
 
     /** @return list<array<string, mixed>> */
@@ -90,8 +89,7 @@ final class BackupJobStore
         $jobs = [];
         foreach (glob($this->jobsDir . DIRECTORY_SEPARATOR . '*.json') ?: [] as $path) {
             try {
-                $job = JsonFile::read($path, 1048576);
-                $jobs[] = $job;
+                $jobs[] = $this->refreshRunning(JsonFile::read($path, 1048576));
             } catch (\Throwable) {
                 continue;
             }
@@ -171,6 +169,38 @@ final class BackupJobStore
         $expires = (string) ($job['token_expires_at'] ?? '');
         if ($expires === '' || strtotime($expires) < time()) return false;
         return hash_equals((string) ($job['token_hash'] ?? ''), hash('sha256', $token));
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     * @return array<string, mixed>
+     */
+    private function refreshRunning(array $job): array
+    {
+        if (($job['status'] ?? '') !== 'running' || ($job['heartbeat_at'] ?? null) === null) return $job;
+        if (strtotime((string) $job['heartbeat_at']) >= time() - self::HEARTBEAT_TIMEOUT_SECONDS) return $job;
+        if ($this->isLocked()) return $job;
+        $job['status'] = 'interrupted';
+        $job['error'] = 'Exécution interrompue (heartbeat expiré).';
+        $job['finished_at'] = gmdate('c');
+        $this->write($job);
+        return $job;
+    }
+
+    /** Le verrou global est-il tenu par un worker vivant ? */
+    private function isLocked(): bool
+    {
+        $path = $this->locksDir . DIRECTORY_SEPARATOR . 'backup-global.lock';
+        $handle = @fopen($path, 'c');
+        if ($handle === false) return true;
+        $free = flock($handle, LOCK_EX | LOCK_NB);
+        if ($free) {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+            return false;
+        }
+        fclose($handle);
+        return true;
     }
 
     public function lockPath(string $id): string

@@ -1,5 +1,4 @@
--- Jeu de démonstration minimal. Les lots suivants y ajouteront les tables
--- nécessaires aux tests de sauvegarde et de restauration.
+-- Jeu de démonstration minimal pour les tests de sauvegarde et de restauration.
 CREATE DATABASE IF NOT EXISTS wm_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE wm_demo;
 

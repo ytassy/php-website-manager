@@ -142,7 +142,7 @@ sauvegarde immédiatement, avec une option de groupe comme dans l'ancien projet.
 - aucun horaire n'est configuré dans l'application ; un cron externe est
   facultatif ;
 - l'interface crée une tâche, tente un déclenchement CLI détaché puis loopback,
-  et propose sinon un lien d'exécution à usage unique ;
+  et propose sinon un lien d'exécution signé (15 minutes) ;
 - un seul worker à la fois par défaut.
 
 **Conséquences** : l'URL et le CLI sont simples et immédiats ; l'UI reste
@@ -321,8 +321,8 @@ est explicitement écarté. PHPMailer (LGPL-2.1) est évité au profit de
 | `sass` | MIT | SCSS. |
 | `bootstrap` | MIT | CSS. |
 | `bootstrap-icons` | MIT | Icônes. |
-| `codemirror`, `@codemirror/lang-*` | MIT | Éditeur (prévu lot 4) : PHP, HTML, XML, CSS, Sass, JS/TS, JSON, Markdown, YAML, SQL. |
-| `@codemirror/legacy-modes` | MIT | Mode Apache Conf pour `.htaccess` (prévu lot 4). |
+| `codemirror`, `@codemirror/lang-*` | MIT | Éditeur : PHP, HTML, XML, CSS, Sass, JS/TS, JSON, Markdown, YAML, SQL. |
+| `@codemirror/legacy-modes` | MIT | Mode Apache Conf pour `.htaccess`. |
 | `sharp` | Apache-2.0 | Génération des favicons et icônes PWA (dev/CI). |
 
 Pas de jQuery, pas de Font Awesome, pas de CDN, pas de Google Fonts.

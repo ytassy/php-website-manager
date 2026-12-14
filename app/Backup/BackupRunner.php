@@ -9,6 +9,9 @@ use WebsiteManager\Config\Configuration;
 /** Orchestration des tâches de sauvegarde et de leur exécution. */
 final class BackupRunner
 {
+    private const DISPATCH_TTL_SECONDS = 900;
+    private const DISPATCH_THROTTLE_SECONDS = 30;
+
     private readonly BackupJobStore $jobs;
 
     public function __construct(
@@ -23,13 +26,12 @@ final class BackupRunner
     {
         $this->backups->group($groupId);
         $job = $this->jobs->create($groupId, $trigger);
-        $token = (string) $job['token'];
         unset($job['token']);
-        $launched = $this->launch($job['id'], $token);
+        $dispatch = $this->dispatch((string) $job['id']);
         return $this->publicJob($job + [
-            'launched' => $launched,
-            'run_url' => $this->runUrl($job['id'], $token),
-            'cli' => 'php public/runjobs.php --job=' . $job['id'] . ' --token=' . $token,
+            'dispatch' => $dispatch,
+            'launched' => $dispatch !== 'manual',
+            'cli' => 'php public/runjobs.php --job=' . $job['id'],
         ]);
     }
 
@@ -42,21 +44,45 @@ final class BackupRunner
     }
 
     /** @return array<string, mixed> */
-    public function runJob(string $id, ?string $token = null, bool $allowWithoutToken = false): array
+    public function runJob(
+        string $id,
+        ?string $token = null,
+        bool $allowWithoutToken = false,
+        ?string $signature = null,
+        int $expires = 0,
+    ): array
     {
         $job = $this->jobs->get($id);
         if (($job['status'] ?? '') === 'succeeded' || ($job['status'] ?? '') === 'partial') {
             return $this->publicJob($job);
         }
-        if (!$allowWithoutToken && ($token === null || !$this->jobs->verifyToken($id, $token))) {
+        $authorized = $allowWithoutToken
+            || ($token !== null && $token !== '' && $this->jobs->verifyToken($id, $token))
+            || ($signature !== null && $signature !== '' && $this->verifyDispatch($id, $signature, $expires));
+        if (!$authorized) {
             throw new BackupException('Jeton de tâche invalide ou expiré.');
         }
+
         $locks = $this->jobs->acquireLocks((string) $job['group']);
+        $builder = null;
+        $state = null;
+        $group = [];
         try {
+            if (($job['status'] ?? '') === 'failed') {
+                // Relance : repartir d'un état propre, le temporaire a été
+                // supprimé dans le bloc catch précédent.
+                $job['archive'] = null;
+                $job['s3'] = null;
+                $job['warnings'] = [];
+                $job['finished_at'] = null;
+            } elseif (($job['status'] ?? '') === 'interrupted') {
+                $job['finished_at'] = null;
+            }
             $job['status'] = 'running';
             $job['phase'] = 'preflight';
             $job['started_at'] = $job['started_at'] ?? gmdate('c');
             $job['heartbeat_at'] = gmdate('c');
+            $job['error'] = null;
             $this->jobs->write($job);
             $this->jobs->appendLog($id, 'info', 'Préflight de la sauvegarde.');
             if ($this->freeSpaceLow()) {
@@ -64,36 +90,50 @@ final class BackupRunner
             }
             $group = $this->backups->group((string) $job['group']);
             $builder = new BackupArchiveBuilder($this->config, $this->backups, (string) $job['group'], $group, $id);
-            $result = $builder->build(function (string $phase, string $message) use (&$job, $id): void {
+            $state = is_array($job['build'] ?? null) ? $job['build'] : null;
+
+            $progress = function (string $phase, string $message) use (&$job, $id): void {
                 $job['phase'] = $phase;
                 $job['heartbeat_at'] = gmdate('c');
-                $job['progress'] = ['percent' => 50, 'bytes_done' => 0, 'items_done' => 0, 'items_total' => 0];
                 $this->jobs->write($job);
                 $this->jobs->appendLog($id, 'info', $message);
-            });
-            $job['archive'] = $result;
-            $job['phase'] = 'upload';
-            $s3 = $this->uploadS3($group, (string) $job['group'], $result);
-            if ($s3 !== null) {
-                $job['s3'] = $s3;
-                if (!($s3['ok'] ?? false)) $job['warnings'][] = 'S3 : ' . (string) ($s3['error'] ?? 'échec');
+            };
+            $lastBeat = 0.0;
+            $heartbeat = function () use (&$job, &$lastBeat): void {
+                $now = microtime(true);
+                if ($now - $lastBeat < 3.0) return;
+                $lastBeat = $now;
+                $job['heartbeat_at'] = gmdate('c');
+                $this->jobs->write($job);
+            };
+
+            if (PHP_SAPI === 'cli') {
+                // Le CLI n'a pas de limite HTTP : on construit tout d'un coup,
+                // en reprenant l'état éventuellement laissé par une étape web.
+                $result = $builder->build($progress, $heartbeat, $state);
+                $this->completeJob($job, $group, $result, $id);
+                return $this->publicJob($job);
             }
-            $job['phase'] = 'done';
-            $job['status'] = (bool) ($result['complete'] ?? false) ? 'succeeded' : 'partial';
-            if ($s3 !== null && !($s3['ok'] ?? false)) {
-                $job['status'] = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
-            }
-            $job['progress'] = ['percent' => 100, 'bytes_done' => (int) ($result['bytes'] ?? 0), 'items_done' => (int) ($result['files'] ?? 0), 'items_total' => (int) ($result['files'] ?? 0)];
-            $job['finished_at'] = gmdate('c');
+
+            $step = $builder->step($state, $this->backupDeadline(), $progress, $heartbeat);
+            $job['build'] = $step['state'];
+            $job['phase'] = $step['phase'];
+            $job['progress'] = $step['progress'];
             $job['heartbeat_at'] = gmdate('c');
-            $job['warnings'] = $result['warnings'] ?? [];
-            $job = $this->notify($group, $job);
             $this->jobs->write($job);
-            $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($result['archive'] ?? ''), ['size' => $result['size'] ?? 0]);
-            $this->applyRetention((string) $job['group']);
-            $this->applyS3Retention((string) $job['group'], $id);
-            return $this->publicJob($job);
+
+            if ($step['done']) {
+                /** @var array<string, mixed> $result */
+                $result = $step['result'];
+                $this->completeJob($job, $group, $result, $id);
+                return $this->publicJob($job);
+            }
+            $this->jobs->appendLog($id, 'info', 'Étape de construction terminée ; reprise planifiée.');
         } catch (\Throwable $error) {
+            if ($builder !== null) {
+                try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
+            }
+            $job['build'] = null;
             $job['status'] = 'failed';
             $job['phase'] = 'failed';
             $job['error'] = $error->getMessage();
@@ -110,17 +150,111 @@ final class BackupRunner
         } finally {
             $this->jobs->releaseLocks($locks);
         }
+
+        // Seul le chemin « étape terminée, construction à poursuivre » arrive ici.
+        $job['status'] = 'pending';
+        $job['phase'] = 'build';
+        $job['heartbeat_at'] = gmdate('c');
+        $this->jobs->write($job);
+        $dispatch = $this->dispatch($id);
+        // Ne jamais réécrire l'état local après le dispatch : le worker suivant
+        // a pu avancer et enregistrer un point de contrôle plus récent.
+        $current = $this->jobs->get($id);
+        $current['dispatch'] = $dispatch;
+        return $this->publicJob($current);
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     * @param array<string, mixed> $group
+     * @param array<string, mixed> $result
+     */
+    private function completeJob(array &$job, array $group, array $result, string $id): void
+    {
+        $job['build'] = null;
+        $job['archive'] = $result;
+        $job['phase'] = 'upload';
+        $s3 = $this->uploadS3($group, (string) $job['group'], $result);
+        if ($s3 !== null) {
+            $job['s3'] = $s3;
+            if (!($s3['ok'] ?? false)) $job['warnings'][] = 'S3 : ' . (string) ($s3['error'] ?? 'échec');
+        }
+        $job['phase'] = 'done';
+        $job['status'] = (bool) ($result['complete'] ?? false) ? 'succeeded' : 'partial';
+        if ($s3 !== null && !($s3['ok'] ?? false)) {
+            $job['status'] = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
+        }
+        $job['progress'] = ['percent' => 100, 'bytes_done' => (int) ($result['bytes'] ?? 0), 'items_done' => (int) ($result['files'] ?? 0), 'items_total' => (int) ($result['files'] ?? 0)];
+        $job['finished_at'] = gmdate('c');
+        $job['heartbeat_at'] = gmdate('c');
+        $job['warnings'] = array_values(array_unique(array_merge(
+            is_array($job['warnings'] ?? null) ? $job['warnings'] : [],
+            is_array($result['warnings'] ?? null) ? $result['warnings'] : [],
+        )));
+        $job = $this->notify($group, $job);
+        $this->jobs->write($job);
+        $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($result['archive'] ?? ''), ['size' => $result['size'] ?? 0]);
+        $this->applyRetention((string) $job['group']);
+        $this->applyS3Retention((string) $job['group'], $id);
+    }
+
+    private function backupDeadline(): float
+    {
+        $step = $this->backups->stepSeconds();
+        $max = (int) ini_get('max_execution_time');
+        if ($max < 0) $max = 0;
+        if ($max > 0) $step = min($step, max(1, $max - $this->backups->timeMarginSeconds()));
+        return microtime(true) + $step;
     }
 
     /** @return list<array<string, mixed>> */
     public function jobs(int $limit = 30): array
     {
+        $this->dispatchPending();
         return array_map(fn (array $job): array => $this->publicJob($job), $this->jobs->list($limit));
+    }
+
+    /**
+     * Relance les tâches restées en attente (déclenchement automatique
+     * indisponible au moment de leur création, ou reprise après redémarrage).
+     *
+     * @return array<string, string> identifiants dispatchés et mode retenu
+     */
+    public function dispatchPending(int $limit = 2): array
+    {
+        if (!$this->shouldDispatchPending()) return [];
+        $jobs = $this->jobs->list(50);
+        foreach ($jobs as $job) {
+            if (($job['status'] ?? '') === 'running') return [];
+        }
+        $pending = [];
+        foreach ($jobs as $job) {
+            if (($job['status'] ?? '') !== 'pending') continue;
+            // Une tâche qui vient d'être mise en pause a déjà une suite
+            // planifiée : ne pas la relancer en double.
+            $heartbeat = $job['heartbeat_at'] ?? null;
+            if (is_string($heartbeat) && strtotime($heartbeat) > time() - 60) continue;
+            $pending[] = $job;
+        }
+        $pending = array_reverse($pending);
+        $dispatched = [];
+        foreach (array_slice($pending, 0, max(1, $limit)) as $job) {
+            $id = (string) ($job['id'] ?? '');
+            if ($id === '') continue;
+            try {
+                $mode = $this->dispatch($id);
+            } catch (\Throwable) {
+                continue;
+            }
+            if ($mode !== 'manual') $dispatched[$id] = $mode;
+        }
+        return $dispatched;
     }
 
     /** @return array<string, mixed> */
     public function job(string $id, bool $withLogs = true): array
     {
+        if (PHP_SAPI !== 'cli') $this->dispatchPending();
         $job = $this->publicJob($this->jobs->get($id));
         if ($withLogs) $job['logs'] = $this->jobs->logs($id, 80);
         return $job;
@@ -133,7 +267,7 @@ final class BackupRunner
         foreach (glob($this->config->archiveDir() . DIRECTORY_SEPARATOR . '*.zip') ?: [] as $path) {
             if (is_link($path) || !is_file($path)) continue;
             $name = basename($path);
-            if (preg_match('/\A[a-z0-9-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) continue;
+            if (preg_match('/\A[a-z0-9_-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip\z/', $name) !== 1) continue;
             $sidecar = $path . '.meta.json';
             $meta = null;
             if (is_file($sidecar)) {
@@ -155,7 +289,12 @@ final class BackupRunner
     {
         $job = $this->jobs->findPending();
         if ($job === null) return null;
-        return $this->runJob((string) $job['id'], null, true);
+        try {
+            return $this->runJob((string) $job['id'], null, true);
+        } catch (BackupException $error) {
+            if ($error->getMessage() === 'JOB_BUSY') return null;
+            throw $error;
+        }
     }
 
     /** @return list<string> */
@@ -184,17 +323,84 @@ final class BackupRunner
      */
     public function publicJob(array $job): array
     {
-        unset($job['token_hash']);
+        unset($job['token_hash'], $job['build']);
         if (isset($job['archive']['path'])) unset($job['archive']['path']);
+        $id = (string) ($job['id'] ?? '');
+        $status = (string) ($job['status'] ?? '');
+        if ($id !== '' && in_array($status, ['pending', 'interrupted', 'failed'], true)) {
+            $job['run_url'] = $this->signedRunUrl($id);
+            $job['worker_url'] = $job['run_url'];
+            $job['cli'] = 'php public/runjobs.php --job=' . $id;
+        }
         return $job;
     }
 
-    private function launch(string $id, string $token): bool
+    /** URL signée, valable 15 minutes, limitée à cette tâche. */
+    public function signedRunUrl(string $id): string
+    {
+        $expires = time() + self::DISPATCH_TTL_SECONDS;
+        return rtrim($this->config->publicBaseUrl(), '/')
+            . '/runjobs.php?job=' . rawurlencode($id)
+            . '&exp=' . $expires
+            . '&sig=' . $this->dispatchProof($id, $expires);
+    }
+
+    public function verifyDispatch(string $id, string $signature, int $expires): bool
+    {
+        if (preg_match('/\A[0-9a-f]{64}\z/', $signature) !== 1) return false;
+        if ($expires < time() || $expires > time() + self::DISPATCH_TTL_SECONDS) return false;
+        return hash_equals($this->dispatchProof($id, $expires), $signature);
+    }
+
+    private function dispatchProof(string $id, int $expires): string
+    {
+        return hash_hmac('sha256', $id . '|' . $expires, $this->config->appKey());
+    }
+
+    private function dispatch(string $id): string
+    {
+        $before = (string) ($this->jobs->get($id)['heartbeat_at'] ?? '');
+        if ($this->launch($id) && $this->confirmStarted($id, $before, 3, 100000)) return 'cli';
+        if ($this->launchLoopback($id)) return 'loopback';
+        return 'manual';
+    }
+
+    /** Vérifie qu'un worker a bien pris la tâche après un déclenchement CLI. */
+    private function confirmStarted(string $id, string $before, int $attempts, int $delayMicroseconds): bool
+    {
+        for ($attempt = 0; $attempt < max(1, $attempts); ++$attempt) {
+            usleep(max(1, $delayMicroseconds));
+            $current = $this->jobs->get($id);
+            if (($current['status'] ?? '') !== 'pending') return true;
+            if ((string) ($current['heartbeat_at'] ?? '') !== $before) return true;
+        }
+        return false;
+    }
+
+    private function shouldDispatchPending(): bool
+    {
+        $marker = $this->config->dataDir() . DIRECTORY_SEPARATOR . 'jobs' . DIRECTORY_SEPARATOR . '.dispatch';
+        $now = time();
+        if (is_file($marker)) {
+            $mtime = @filemtime($marker);
+            if ($mtime !== false && $mtime > $now - self::DISPATCH_THROTTLE_SECONDS) return false;
+        }
+        @touch($marker);
+        @chmod($marker, 0600);
+        return true;
+    }
+
+    private function launch(string $id): bool
     {
         if (!function_exists('proc_open')) return false;
         $script = $this->config->root() . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'runjobs.php';
         $php = rtrim(PHP_BINDIR, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'php';
-        $command = [$php, $script, '--job=' . $id, '--token=' . $token];
+        if (!is_executable($php)) {
+            $binary = PHP_SAPI === 'cli' ? PHP_BINARY : '';
+            if ($binary === '' || !is_executable($binary)) return false;
+            $php = $binary;
+        }
+        $command = [$php, $script, '--job=' . $id];
         $descriptors = [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']];
         try {
             $process = @proc_open($command, $descriptors, $pipes, $this->config->root());
@@ -206,10 +412,45 @@ final class BackupRunner
         return true;
     }
 
-    private function runUrl(string $id, string $token): string
+    /**
+     * Requête interne non bloquante vers runjobs.php. Le worker appelle
+     * ignore_user_abort(true) : un timeout côté client n'interrompt pas la
+     * tâche. Un code HTTP d'erreur rapide (401/403/404/5xx) signifie en
+     * revanche que le déclenchement a échoué.
+     */
+    private function launchLoopback(string $id): bool
     {
-        $base = rtrim($this->config->appUrl(), '/') . rtrim($this->config->basePath(), '/');
-        return $base . '/runjobs.php?job=' . rawurlencode($id) . '&token=' . rawurlencode($token);
+        if (!function_exists('curl_init')) return false;
+        $before = (string) ($this->jobs->get($id)['heartbeat_at'] ?? '');
+        $handle = curl_init($this->signedRunUrl($id));
+        if ($handle === false) return false;
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT_MS => 500,
+            CURLOPT_TIMEOUT_MS => 1000,
+            CURLOPT_NOSIGNAL => true,
+            CURLOPT_HTTPHEADER => ['Accept: application/json'],
+            CURLOPT_USERAGENT => 'PHP-Website-Manager internal dispatch',
+        ]);
+        $result = @curl_exec($handle);
+        $errno = curl_errno($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        curl_close($handle);
+        if ($errno === CURLE_OPERATION_TIMEDOUT) {
+            // Le client a coupé, mais le worker continue (ignore_user_abort).
+            // On vérifie qu'il a bien pris la tâche ; sinon, le lien manuel
+            // reste la solution de repli (FPM saturé, boucle locale bloquée).
+            for ($attempt = 0; $attempt < 5; ++$attempt) {
+                usleep(100000);
+                $current = $this->jobs->get($id);
+                if (($current['status'] ?? '') !== 'pending') return true;
+                if ((string) ($current['heartbeat_at'] ?? '') !== $before) return true;
+            }
+            return false;
+        }
+        if ($result === false) return false;
+        return $status >= 200 && $status < 300;
     }
 
     private function freeSpaceLow(): bool
