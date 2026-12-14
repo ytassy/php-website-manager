@@ -31,6 +31,25 @@ final class Kernel
         Paths::ensure($config->dataDir(), $config->archiveDir());
 
         $logger = new Logger($config->dataDir() . '/logs', $config->logLevel(), $request->requestId);
+        $dev = $config->isDev();
+        error_reporting(E_ALL);
+        ini_set('display_errors', $dev ? '1' : '0');
+        ini_set('display_startup_errors', $dev ? '1' : '0');
+        ini_set('log_errors', '1');
+        set_error_handler(static function (int $severity, string $message, string $file, int $line) use ($logger, $dev): bool {
+            if ((error_reporting() & $severity) === 0) {
+                return false;
+            }
+            $logger->warning('Erreur PHP interceptée.', [
+                'severity' => $severity,
+                'message' => $message,
+                'file' => basename($file),
+                'line' => $line,
+            ]);
+            // EN DEV : laisser PHP afficher le warning pour le développeur.
+            // En production : ne jamais l'afficher au navigateur.
+            return $dev ? false : true;
+        });
         $audit = new AuditLogger($config->dataDir() . '/logs', $request->requestId, $request->ip, $request->userAgent);
         $hasher = new PasswordHasher();
         $accounts = new AccountRepository($config->usersFile(), $hasher, $config->maxUsers());
@@ -41,22 +60,6 @@ final class Kernel
         $mailer = new MailService($config);
         $auth = new AuthService($config, $accounts, $hasher, $session, $csrf, $limiter, $mailer, $audit, $logger);
         $checker = new ConfigChecker($config);
-
-        error_reporting(E_ALL);
-        ini_set('display_errors', '0');
-        ini_set('log_errors', '1');
-        set_error_handler(static function (int $severity, string $message, string $file, int $line) use ($logger): bool {
-            if ((error_reporting() & $severity) === 0) {
-                return false;
-            }
-            $logger->warning('Erreur PHP interceptée.', [
-                'severity' => $severity,
-                'message' => $message,
-                'file' => basename($file),
-                'line' => $line,
-            ]);
-            return true;
-        });
 
         return new Context(
             $root,

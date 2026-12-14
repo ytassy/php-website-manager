@@ -352,7 +352,7 @@ Si l'hébergement n'offre pas de SSH, le mot de passe peut être généré hors
 ligne :
 
 ```bash
-php -r 'echo password_hash("mot-de-passe", PASSWORD_ARGON2ID), PHP_EOL;'
+php -r "echo password_hash('mot-de-passe', PASSWORD_ARGON2ID), PHP_EOL;"
 ```
 
 et collé dans `config/users.json`, avec `auth_version=1` et les champs requis.

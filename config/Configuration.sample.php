@@ -28,7 +28,7 @@ return [
     ],
 
     'security' => [
-        // Générer avec : php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+        // Générer avec : php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
         'app_key' => 'remplacer-par-une-cle-aleatoire-de-64-caracteres',
         'https' => true,
         'trusted_hosts' => ['manager.example.fr'],
@@ -46,6 +46,18 @@ return [
             'max_attempts' => 5,
             'resend_seconds' => 60,
         ],
+        /*
+         * Exemple de génération d'un hash Argon2id pour `config/users.json`.
+         * La saisie se fait sur l'entrée standard, sans passer par l'historique
+         * du shell. La méthode recommandée reste `php bin/wm user:create` ou
+         * `php bin/wm user:password`, qui appliquent la politique de mot de
+         * passe et écrivent `users.json` en 0600.
+         *
+         * php -r "echo 'Mot de passe: '; echo password_hash(rtrim(fgets(STDIN)), PASSWORD_ARGON2ID), PHP_EOL;"
+         *
+         * Coller ensuite le hash dans le champ `password_hash` du compte.
+         * Voir `config/users.sample.json` et `config/users.README.md`.
+         */
         'users_file' => __DIR__ . '/users.json',
         'max_users' => 20,
         'worker_tokens' => [],
@@ -135,7 +147,7 @@ return [
         ],
 
         // Clé HMAC qui authentifie les sidecars .meta.json.
-        // Générer avec : php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+        // Générer avec : php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
         'integrity_key' => 'remplacer-par-une-cle-hmac-de-64-caracteres',
 
         'retention' => [

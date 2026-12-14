@@ -22,7 +22,10 @@ la mise à jour.
 1. Décompresser la release hors de la racine web.
 2. Faire pointer le VirtualHost vers le sous-dossier `public/` uniquement.
 3. Créer `config/Configuration.php` à partir de
-   `config/Configuration.sample.php`, puis renseigner les secrets.
+   `config/Configuration.sample.php`, puis renseigner les secrets. Le fichier
+   `config/users.sample.json` montre un compte complet ; le mot de passe de
+   l’exemple n’est pas communiqué. Utilisez plutôt `bin/wm user:create` (voir
+   `config/users.README.md`).
 4. Permissions :
 
 ```bash

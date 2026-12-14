@@ -7,7 +7,7 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-**Version 0.9.0 (release candidate).** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
+**Version 0.9.1.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
 ## Fonctionnalités
 
@@ -52,7 +52,7 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 
 ## Installation
 
-- [`INSTALL.md`](INSTALL.md) — installation production et mutualisé.
+- [`INSTALL.md`](INSTALL.md) — installation production et mutualisé ; voir aussi `config/users.README.md` pour le format des comptes.
 - [`DEPLOYMENT.md`](DEPLOYMENT.md) — paquet, release et mise à jour.
 - [`SECURITY.md`](SECURITY.md) — sécurité et signalement.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — développement et tests.

@@ -171,7 +171,8 @@ sur les grandes paginations, avec un cache de la page courante.
 | Renommer | 1 élément, racine modifiable | Modale de saisie. |
 | Copier | Sélection, racine modifiable | Mémorise la sélection dans le presse-papiers interne. |
 | Couper | Sélection, racine modifiable | Idem + marque les éléments. |
-| Coller | Presse-papiers non vide, dossier courant modifiable | Copie ou déplace. |
+| Coller en ignorant les conflits | Presse-papiers non vide | Copie/déplace sans toucher aux cibles existantes. |
+| Coller en écrasant | Presse-papiers non vide | Remplace uniquement les fichiers en collision ; ne supprime pas les autres. |
 | Supprimer | Sélection, racine modifiable | Confirmation ; confirmation renforcée pour dossier non vide. |
 | Compresser en ZIP | Sélection | Crée une archive dans le dossier courant. |
 | Compresser avec cryptage | Sélection | Archive ZIP AES-256 ; mot de passe demandé. |
@@ -278,6 +279,11 @@ sur les grandes paginations, avec un cache de la page courante.
 
 - Presse-papiers interne (pas le presse-papiers système), avec indication du
   nombre d'éléments.
+- Deux modes de collage : **ignorer les conflits** (cible existante conservée,
+  opération signalée comme ignorée) et **écraser** (même nom remplacé ; les
+  autres fichiers du dossier cible sont conservés).
+- Un collage écrasant ne supprime jamais un dossier existant ni son contenu
+  supplémentaire : il fusionne les arborescences et remplace les collisions.
 - Copie : duplication récursive contrôlée, limites de taille et de nombre.
 - Coupe : déplacement ; annulation du marquage à Échap.
 - Collage dans un dossier non inscriptible : refus explicite.

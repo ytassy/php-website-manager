@@ -4,6 +4,27 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.1] — 2026-12-14
+
+### Corrigé
+
+- Compatibilité PHP 8.5 : suppression des appels dépréciés à
+  `session.sid_length` et `session.sid_bits_per_character` (conservation des
+  réglages renforcés uniquement sur PHP < 8.4).
+- `app.dev=true` affiche les warnings PHP au navigateur ; la production les
+  masque toujours.
+- Collage fractionné : « Coller en ignorant les conflits » et « Coller en
+  écrasant ». L’écrasement fusionne les dossiers et ne supprime pas les
+  fichiers non concernés.
+- Ctrl+V reste en mode ignorer et affiche une alerte si des éléments sont
+  ignorés.
+- Tests automatisés des collages : fichiers, dossiers imbriqués, fusion,
+  conflits de type, liens symboliques et absence de suppression.
+- PHPUnit échoue désormais sur toute dépréciation.
+- Exemple complet `config/users.sample.json`, `config/users.README.md` et
+  commande de génération de hash Argon2id compatible Windows.
+- Packagedocs : INSTALL, DEPLOYMENT, SECURITY, CONTRIBUTING.
+
 ## [0.9.0] — 2026-12-13
 
 ### Ajouté

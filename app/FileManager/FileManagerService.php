@@ -577,9 +577,9 @@ final class FileManagerService
 
     /**
      * @param list<string> $paths
-     * @return array{results:list<array<string,mixed>>,succeeded:int,failed:int}
+     * @return array{results:list<array<string,mixed>>,succeeded:int,skipped:int,failed:int}
      */
-    public function copy(string $rootId, array $paths, string $destination): array
+    public function copy(string $rootId, array $paths, string $destination, bool $overwrite = false, bool $ignoreExisting = false): array
     {
         $root = $this->root($rootId);
         $this->assertWritable($root);
@@ -587,7 +587,7 @@ final class FileManagerService
         if (!is_dir($destinationPath)) {
             throw new HttpException(404, 'NOT_FOUND', 'Dossier de destination introuvable.');
         }
-        return $this->applyMany($paths, function (string $path) use ($root, $destinationPath): void {
+        return $this->applyMany($paths, function (string $path) use ($root, $destinationPath, $overwrite, $ignoreExisting): bool {
             $source = $this->resolver->resolve($root, $path);
             if ($source === $root->path) {
                 throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être copiée.');
@@ -596,16 +596,27 @@ final class FileManagerService
                 throw new HttpException(400, 'VALIDATION', 'Impossible de copier un dossier dans lui-même.');
             }
             $target = $destinationPath . DIRECTORY_SEPARATOR . basename($source);
-            $this->assertTarget($root, $target);
-            $this->copyPath($source, $target, 0);
+            if ($target === $source) return true;
+            $this->assertTarget($root, $target, false);
+            if (file_exists($target) || is_link($target)) {
+                if ($ignoreExisting) return true;
+                if (!$overwrite) throw new HttpException(409, 'CONFLICT', 'Un élément de ce nom existe déjà.');
+                if (is_dir($source) !== is_dir($target)) {
+                    throw new HttpException(409, 'CONFLICT', 'Types incompatibles : aucun élément ne sera supprimé.');
+                }
+                $this->copyPathMerge($source, $target, 0);
+            } else {
+                $this->copyPath($source, $target, 0);
+            }
+            return false;
         });
     }
 
     /**
      * @param list<string> $paths
-     * @return array{results:list<array<string,mixed>>,succeeded:int,failed:int}
+     * @return array{results:list<array<string,mixed>>,succeeded:int,skipped:int,failed:int}
      */
-    public function move(string $rootId, array $paths, string $destination): array
+    public function move(string $rootId, array $paths, string $destination, bool $overwrite = false, bool $ignoreExisting = false): array
     {
         $root = $this->root($rootId);
         $this->assertWritable($root);
@@ -624,38 +635,46 @@ final class FileManagerService
                 throw new HttpException(400, 'VALIDATION', 'Impossible de déplacer un élément dans un dossier sélectionné ou dans son propre contenu.');
             }
         }
-        return $this->applyMany($paths, function (string $path) use ($root, $destinationPath): void {
+        return $this->applyMany($paths, function (string $path) use ($root, $destinationPath, $overwrite, $ignoreExisting): bool {
             $source = $this->resolver->resolve($root, $path);
             if ($source === $root->path) {
                 throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être déplacée.');
             }
             $target = $destinationPath . DIRECTORY_SEPARATOR . basename($source);
-            if ($target === $source) {
-                return;
+            if ($target === $source) return true;
+            $this->assertTarget($root, $target, false);
+            if (file_exists($target) || is_link($target)) {
+                if ($ignoreExisting) return true;
+                if (!$overwrite) throw new HttpException(409, 'CONFLICT', 'Un élément de ce nom existe déjà.');
+                if (is_dir($source) !== is_dir($target)) {
+                    throw new HttpException(409, 'CONFLICT', 'Types incompatibles : aucun élément ne sera supprimé.');
+                }
+                $this->copyPathMerge($source, $target, 0);
+                $this->removePath($source, 0);
+                return false;
             }
-            $this->assertTarget($root, $target);
-            if (@rename($source, $target)) {
-                return;
-            }
+            if (@rename($source, $target)) return false;
             $this->copyPath($source, $target, 0);
             $this->removePath($source, 0);
+            return false;
         });
     }
 
     /**
      * @param list<string> $paths
-     * @return array{results:list<array<string,mixed>>,succeeded:int,failed:int}
+     * @return array{results:list<array<string,mixed>>,succeeded:int,skipped:int,failed:int}
      */
     public function delete(string $rootId, array $paths): array
     {
         $root = $this->root($rootId);
         $this->assertWritable($root);
-        return $this->applyMany($paths, function (string $path) use ($root): void {
+        return $this->applyMany($paths, function (string $path) use ($root): bool {
             $source = $this->resolver->resolve($root, $path);
             if ($source === $root->path) {
                 throw new HttpException(403, 'FORBIDDEN', 'La racine ne peut pas être supprimée.');
             }
             $this->removePath($source, 0);
+            return false;
         });
     }
 
@@ -779,12 +798,13 @@ final class FileManagerService
 
     /**
      * @param list<mixed> $paths
-     * @return array{results:list<array<string,mixed>>,succeeded:int,failed:int}
+     * @return array{results:list<array<string,mixed>>,succeeded:int,skipped:int,failed:int}
      */
     private function applyMany(array $paths, callable $operation): array
     {
         $results = [];
         $succeeded = 0;
+        $skipped = 0;
         $failed = 0;
         foreach ($paths as $path) {
             if (!is_string($path) || strlen($path) > 4096) {
@@ -793,9 +813,9 @@ final class FileManagerService
                 continue;
             }
             try {
-                $operation($path);
-                $results[] = ['path' => $path, 'ok' => true];
-                ++$succeeded;
+                $wasSkipped = $operation($path) === true;
+                $results[] = ['path' => $path, 'ok' => true, 'skipped' => $wasSkipped];
+                if ($wasSkipped) ++$skipped; else ++$succeeded;
             } catch (HttpException $error) {
                 $results[] = ['path' => $path, 'ok' => false, 'error' => $error->getMessage()];
                 ++$failed;
@@ -804,7 +824,35 @@ final class FileManagerService
                 ++$failed;
             }
         }
-        return ['results' => $results, 'succeeded' => $succeeded, 'failed' => $failed];
+        return ['results' => $results, 'succeeded' => $succeeded, 'skipped' => $skipped, 'failed' => $failed];
+    }
+
+    private function copyPathMerge(string $source, string $target, int $depth): void
+    {
+        if ($depth > 64) throw new HttpException(500, 'INTERNAL', 'Arborescence trop profonde.');
+        if (is_link($source)) throw new HttpException(403, 'FORBIDDEN', 'Les liens symboliques ne sont pas copiés.');
+        if (is_file($source)) {
+            if (is_dir($target) || is_link($target)) {
+                throw new HttpException(409, 'CONFLICT', 'Un dossier ou lien existe déjà à la place du fichier.');
+            }
+            if (!@copy($source, $target)) throw new HttpException(500, 'INTERNAL', 'Copie de fichier impossible.');
+            @chmod($target, fileperms($source) & 0777);
+            return;
+        }
+        if (!is_dir($source)) throw new HttpException(400, 'VALIDATION', 'Élément non copiable.');
+        if (file_exists($target) && !is_dir($target)) {
+            throw new HttpException(409, 'CONFLICT', 'Un fichier existe déjà à la place du dossier.');
+        }
+        if (is_link($target)) throw new HttpException(403, 'FORBIDDEN', 'La cible est un lien symbolique.');
+        if (!is_dir($target) && !@mkdir($target, 0755) && !is_dir($target)) {
+            throw new HttpException(500, 'INTERNAL', 'Création du dossier impossible.');
+        }
+        $names = @scandir($source);
+        if ($names === false) throw new HttpException(500, 'INTERNAL', 'Dossier illisible.');
+        foreach ($names as $name) {
+            if ($name === '.' || $name === '..') continue;
+            $this->copyPathMerge($source . DIRECTORY_SEPARATOR . $name, $target . DIRECTORY_SEPARATOR . $name, $depth + 1);
+        }
     }
 
     private function copyPath(string $source, string $target, int $depth): void

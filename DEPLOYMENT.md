@@ -7,17 +7,17 @@ déclenche sur un tag `v*`.
 
 ```bash
 git add .
-git commit -m "Release 0.9.0"
-git tag -a v0.9.0 -m "PHP Website Manager 0.9.0"
+git commit -m "Release 0.9.1"
+git tag -a v0.9.1 -m "PHP Website Manager 0.9.1"
 git push origin main
-git push origin v0.9.0
+git push origin v0.9.1
 ```
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.0.zip
-build/php-website-manager-0.9.0.zip.sha256
+build/php-website-manager-0.9.1.zip
+build/php-website-manager-0.9.1.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -46,8 +46,8 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.0.zip.sha256
-unzip -l build/php-website-manager-0.9.0.zip | head
+sha256sum -c build/php-website-manager-0.9.1.zip.sha256
+unzip -l build/php-website-manager-0.9.1.zip | head
 ```
 
 ## Déploiement sur le serveur
@@ -56,7 +56,7 @@ unzip -l build/php-website-manager-0.9.0.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.0.zip -d /home/compte/
+unzip php-website-manager-0.9.1.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
@@ -65,6 +65,7 @@ unzip php-website-manager-0.9.0.zip -d /home/compte/
 cd /home/compte/php-website-manager
 cp config/Configuration.sample.php config/Configuration.php
 chmod 700 config var
+chmod 600 config/Configuration.php
 chmod 600 config/Configuration.php
 ```
 
@@ -98,7 +99,7 @@ Puis `app.base_path` vaut `/manager-7f3c`.
 php bin/wm config:check
 ```
 
-5. Créer le compte initial :
+5. Créer le compte initial (le CLI génère `config/users.json` et son hash) :
 
 ```bash
 php bin/wm user:create --id=admin --email=admin@example.fr --name=Admin --two-factor

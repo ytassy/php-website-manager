@@ -148,7 +148,8 @@
         <template v-if="selected.size > 0">
         <button type="button" class="btn btn-sm btn-outline-secondary" @click="copySelected"><i class="bi bi-files" aria-hidden="true" /> Copier</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="cutSelected"><i class="bi bi-scissors" aria-hidden="true" /> Couper</button>
-        <button v-if="clipboard" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="paste"><i class="bi bi-clipboard-check" aria-hidden="true" /> Coller</button>
+        <button v-if="clipboard" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" title="Coller en ignorant les conflits" @click="paste('ignore')"><i class="bi bi-clipboard-check" aria-hidden="true" /> Coller (ignorer)</button>
+        <button v-if="clipboard" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" title="Coller en écrasant les fichiers existants" @click="paste('overwrite')"><i class="bi bi-clipboard-check" aria-hidden="true" /> Coller (écraser)</button>
         <button type="button" class="btn btn-sm btn-outline-danger" :disabled="files.readOnly" @click="deleteSelected"><i class="bi bi-trash" aria-hidden="true" /> Supprimer</button>
         <button v-if="selected.size === 1 && selectedEntries[0]?.type === 'file'" type="button" class="btn btn-sm btn-outline-secondary" @click="downloadSelected"><i class="bi bi-download" aria-hidden="true" /> Télécharger</button>
         <button v-if="selectedEntries.some((entry) => entry.type === 'file')" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="openEditorSelected"><i class="bi bi-pencil-square" aria-hidden="true" /> Modifier</button>
@@ -616,7 +617,8 @@ async function handleContextAction(action) {
     case 'rename': renameSelected(); break;
     case 'copy': copySelected(); break;
     case 'cut': cutSelected(); break;
-    case 'paste': paste(); break;
+    case 'paste-ignore': paste('ignore'); break;
+    case 'paste-overwrite': paste('overwrite'); break;
     case 'delete': deleteSelected(); break;
     case 'chmod': chmodSelected(); break;
     case 'favorite': toggleFavorite(entry); break;
@@ -790,13 +792,16 @@ function cutSelected() {
   ui.toast('Sélection coupée.');
 }
 
-async function paste() {
+async function paste(conflict = 'ignore') {
   if (files.readOnly || !files.clipboard) return;
   try {
-    const result = await files.paste(rootId.value, path.value);
+    const result = await files.paste(rootId.value, path.value, conflict);
     await reload();
-    if (result?.failed > 0) ui.warning(`${result.failed} élément(s) n’ont pas pu être collés.`);
-    else ui.toast('Collage effectué.');
+    const skipped = Number(result?.skipped ?? 0);
+    const failed = Number(result?.failed ?? 0);
+    if (failed > 0) ui.warning(`${failed} élément(s) n’ont pas pu être collés.`);
+    else if (skipped > 0) ui.warning(`${skipped} élément(s) existent déjà et ont été ignorés. Utilisez « Coller en écrasant » pour les remplacer.`);
+    else ui.toast(conflict === 'overwrite' ? 'Collage avec écrasement effectué.' : 'Collage effectué.');
   } catch (error) {
     ui.error(error?.message || 'Le collage a échoué.');
   }
@@ -1227,7 +1232,7 @@ function onKeydown(event) {
   if (modifier && event.key.toLowerCase() === 'a') { event.preventDefault(); selected.clear(); files.entries.forEach((entry) => selected.add(entry.path)); anchorIndex.value = 0; return; }
   if (modifier && event.key.toLowerCase() === 'c') { event.preventDefault(); copySelected(); return; }
   if (modifier && event.key.toLowerCase() === 'x') { event.preventDefault(); cutSelected(); return; }
-  if (modifier && event.key.toLowerCase() === 'v') { event.preventDefault(); paste(); return; }
+  if (modifier && event.key.toLowerCase() === 'v') { event.preventDefault(); paste('ignore'); return; }
   if (event.key === 'Delete') { event.preventDefault(); deleteSelected(); return; }
   if (event.key === 'F2') { event.preventDefault(); renameSelected(); return; }
   if (event.key === 'Enter') { event.preventDefault(); openSelected(); }

@@ -23,7 +23,7 @@ npm run build
 # Copie sélective : jamais de config réelle, var, node_modules ou Docker.
 rsync -a --exclude='.git' --exclude='node_modules' --exclude='var/*' \
   app bin public resources vendor "$destination/"
-cp config/Configuration.sample.php "$destination/config/"
+cp config/Configuration.sample.php config/users.sample.json config/users.README.md "$destination/config/"
 cp README.md INSTALL.md DEPLOYMENT.md SECURITY.md CONTRIBUTING.md CHANGELOG.md LICENSE composer.json composer.lock "$destination/"
 cp -a Docs "$destination/Docs"
 chmod +x "$destination/bin/wm"

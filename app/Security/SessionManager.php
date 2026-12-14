@@ -38,8 +38,12 @@ final class SessionManager
         ini_set('session.cookie_httponly', '1');
         ini_set('session.cookie_samesite', 'Lax');
         ini_set('session.gc_maxlifetime', (string) ($this->config->sessionAbsoluteHours() * 3600));
-        ini_set('session.sid_length', '48');
-        ini_set('session.sid_bits_per_character', '6');
+        // Depuis PHP 8.4, ces réglages sont dépréciés : les valeurs par défaut
+        // de PHP sont conservées. Sur PHP 8.3, on garde l'entropie renforcée.
+        if (PHP_VERSION_ID < 80400) {
+            ini_set('session.sid_length', '48');
+            ini_set('session.sid_bits_per_character', '6');
+        }
 
         $secure = $this->config->https();
         $path = $this->config->basePath() === '' ? '/' : $this->config->basePath();

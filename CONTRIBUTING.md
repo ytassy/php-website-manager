@@ -15,6 +15,9 @@ Les secrets de développement sont générés dans `docker/dev/.env` (ignoré).
 
 ## Vérifications avant PR
 
+`app.dev=true` affiche les warnings PHP dans le navigateur ; ne jamais
+l’activer en production. PHPUnit échoue sur les dépréciations.
+
 ```bash
 composer check                 # PHPUnit + PHPStan
 npm run build                  # assets Vite

@@ -8,7 +8,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.9.0 |
+| Version | 0.9.1 |
 | Lots terminés | 0 à 9 (code, UI, CI, release) |
 | Lot en cours | Aucun ; validation charge/OVH à effectuer |
 | Prochain jalon | Release 1.0 après validation OVH et charge |
@@ -102,7 +102,7 @@ travail et est signalée dans les commits/PR du lot.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
 - CI GitHub Actions (PHP 8.3/8.4, build front).
-- Tests : 23 tests unitaires, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration, journal). Aller-retour fichiers/base et sauvegarde de sécurité testés.
+- Tests : 33 tests unitaires / 110 assertions, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration, journal). Aller-retour fichiers/base, sauvegarde de sécurité et collages avec conflits testés.
 
 Commandes vérifiées :
 

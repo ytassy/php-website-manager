@@ -195,8 +195,8 @@ même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 - Clic simple = sélection ; double-clic = ouverture.
 - La barre de sélection est toujours affichée, même vide, avec une hauteur
   fixe de 46 px : le contenu ne se décale pas au premier clic.
-- Actions : Copier, Couper, Coller, Supprimer, Télécharger, Permissions,
-  Favori, Désélectionner.
+- Actions : Copier, Couper, Coller en ignorant les conflits, Coller en
+  écrasant, Supprimer, Télécharger, Permissions, Favori, Désélectionner.
 
 ## 6. Sauvegardes
 

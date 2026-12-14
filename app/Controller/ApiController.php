@@ -240,11 +240,15 @@ final class ApiController
                 $this->requiredString($body, 'root', 40),
                 $this->requiredPaths($body),
                 $this->optionalString($body, 'destination', '', 4096),
+                $this->optionalBool($body, 'overwrite', false),
+                $this->optionalBool($body, 'ignore_existing', false),
             ),
             'files.move' => $this->files()->move(
                 $this->requiredString($body, 'root', 40),
                 $this->requiredPaths($body),
                 $this->optionalString($body, 'destination', '', 4096),
+                $this->optionalBool($body, 'overwrite', false),
+                $this->optionalBool($body, 'ignore_existing', false),
             ),
             'files.delete' => $this->files()->delete(
                 $this->requiredString($body, 'root', 40),

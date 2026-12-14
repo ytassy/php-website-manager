@@ -43,8 +43,11 @@
         <button type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('cut')">
           <i class="bi bi-scissors" aria-hidden="true" /> Couper
         </button>
-        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste')">
-          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller
+        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste-ignore')">
+          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller en ignorant les conflits
+        </button>
+        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste-overwrite')">
+          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller en écrasant
         </button>
         <div class="file-context-menu__separator" />
         <button type="button" class="file-context-menu__item text-danger" role="menuitem" :disabled="readOnly" @click="choose('delete')">
@@ -67,8 +70,11 @@
         <button type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('new-file')">
           <i class="bi bi-file-plus" aria-hidden="true" /> Nouveau fichier
         </button>
-        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste')">
-          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller
+        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste-ignore')">
+          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller en ignorant les conflits
+        </button>
+        <button v-if="clipboard" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('paste-overwrite')">
+          <i class="bi bi-clipboard-check" aria-hidden="true" /> Coller en écrasant
         </button>
         <div class="file-context-menu__separator" />
         <button type="button" class="file-context-menu__item" role="menuitem" @click="choose('refresh')">

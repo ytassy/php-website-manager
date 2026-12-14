@@ -112,7 +112,7 @@ export const useFilesStore = defineStore('files', {
     clearClipboard() {
       this.clipboard = null;
     },
-    async paste(root, destination) {
+    async paste(root, destination, conflict = 'ignore') {
       if (!this.clipboard || this.clipboard.paths.length === 0) {
         return null;
       }
@@ -121,6 +121,8 @@ export const useFilesStore = defineStore('files', {
         root,
         paths: this.clipboard.paths,
         destination,
+        overwrite: conflict === 'overwrite',
+        ignore_existing: conflict === 'ignore',
       }, { silent: true });
       if (this.clipboard.mode === 'cut') {
         this.clearClipboard();
