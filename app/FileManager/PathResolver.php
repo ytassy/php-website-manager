@@ -44,6 +44,9 @@ final class PathResolver
             throw new HttpException(404, 'NOT_FOUND', 'Élément introuvable.');
         }
         $this->assertInside($root, $real);
+        if ($root->isHidden($real)) {
+            throw new HttpException(403, 'FORBIDDEN', 'Élément masqué.');
+        }
         return $real;
     }
 

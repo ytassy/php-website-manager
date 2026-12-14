@@ -13,8 +13,8 @@ personnelle, ni note de travail interne.
 
 | Élément | Valeur |
 | --- | --- |
-| Version | 0.9.2 |
-| Statut | Version 0.9.2 — release candidate |
+| Version | 0.9.3 |
+| Statut | Version 0.9.3 — release candidate |
 | Périmètre | Conception et développement par lots |
 | Dernière mise à jour | 2026-12-13 |
 

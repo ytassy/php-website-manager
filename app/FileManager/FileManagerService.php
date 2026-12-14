@@ -97,6 +97,9 @@ final class FileManagerService
                 continue;
             }
             $childAbsolute = $absolute . DIRECTORY_SEPARATOR . $name;
+            if ($root->isHidden($childAbsolute)) {
+                continue;
+            }
             $stat = @lstat($childAbsolute);
             if ($stat === false || ($stat['mode'] & 0170000) === 0120000 || !is_dir($childAbsolute)) {
                 continue;
@@ -106,7 +109,7 @@ final class FileManagerService
                 'name' => $name,
                 'path' => $childRelative,
                 'type' => 'dir',
-                'has_children' => $this->hasVisibleDirectory($childAbsolute, $showHidden),
+                'has_children' => $this->hasVisibleDirectory($root, $childAbsolute, $showHidden),
             ];
         }
         usort($children, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
@@ -1037,6 +1040,9 @@ final class FileManagerService
                 continue;
             }
             $path = $absolute . DIRECTORY_SEPARATOR . $name;
+            if ($root->isHidden($path)) {
+                continue;
+            }
             $stat = @lstat($path);
             if ($stat === false) {
                 continue;
@@ -1084,7 +1090,7 @@ final class FileManagerService
         return in_array($name, $this->roots->excludedNames(), true);
     }
 
-    private function hasVisibleDirectory(string $directory, bool $showHidden): bool
+    private function hasVisibleDirectory(Root $root, string $directory, bool $showHidden): bool
     {
         $names = @scandir($directory);
         if ($names === false) {
@@ -1096,6 +1102,9 @@ final class FileManagerService
                 continue;
             }
             $path = $directory . DIRECTORY_SEPARATOR . $name;
+            if ($root->isHidden($path)) {
+                continue;
+            }
             $stat = @lstat($path);
             if ($stat !== false && ($stat['mode'] & 0170000) === 0040000) {
                 return true;

@@ -64,6 +64,10 @@ final class RootCollection
             $excludedNames[] = $name;
         }
 
+        $allowSensitive = $section['allow_sensitive_roots'] ?? false;
+        if (!is_bool($allowSensitive)) {
+            throw new FileManagerConfigurationException('file_manager.allow_sensitive_roots doit être un booléen.');
+        }
         $roots = [];
         $projectRoot = rtrim($config->root(), DIRECTORY_SEPARATOR);
         $sensitive = [
@@ -109,12 +113,23 @@ final class RootCollection
             }
             $real = rtrim($real, DIRECTORY_SEPARATOR);
 
-            if ($real === $projectRoot || str_starts_with($projectRoot . DIRECTORY_SEPARATOR, $real . DIRECTORY_SEPARATOR)) {
-                throw new FileManagerConfigurationException('Une racine ne peut pas contenir le projet : ' . $id . '.');
-            }
-            foreach ($sensitive as $forbidden) {
-                if ($real === $forbidden || str_starts_with($real . DIRECTORY_SEPARATOR, $forbidden . DIRECTORY_SEPARATOR)) {
-                    throw new FileManagerConfigurationException('Une racine ne peut pas pointer vers le code ou les secrets du projet : ' . $id . '.');
+            $hiddenForRoot = [];
+            if (!$allowSensitive) {
+                if ($real === $projectRoot) {
+                    throw new FileManagerConfigurationException('Une racine ne peut pas être exactement le projet (file_manager.allow_sensitive_roots=true pour l’autoriser explicitement) : ' . $id . '.');
+                }
+                if (str_starts_with($real . DIRECTORY_SEPARATOR, $projectRoot . DIRECTORY_SEPARATOR)) {
+                    throw new FileManagerConfigurationException('Une racine ne peut pas pointer vers le code ou les secrets du projet (file_manager.allow_sensitive_roots=true pour l’autoriser explicitement) : ' . $id . '.');
+                }
+                if (str_starts_with($projectRoot . DIRECTORY_SEPARATOR, $real . DIRECTORY_SEPARATOR)) {
+                    // Racine parente : le projet reste visible dans l’arborescence
+                    // des dossiers mais son sous-arbre est masqué et inaccessible.
+                    $hiddenForRoot[] = $projectRoot;
+                }
+                foreach ($sensitive as $forbidden) {
+                    if ($real === $forbidden || str_starts_with($real . DIRECTORY_SEPARATOR, $forbidden . DIRECTORY_SEPARATOR)) {
+                        throw new FileManagerConfigurationException('Une racine ne peut pas pointer vers le code ou les secrets du projet (file_manager.allow_sensitive_roots=true pour l’autoriser explicitement) : ' . $id . '.');
+                    }
                 }
             }
             foreach ($roots as $existing) {
@@ -125,7 +140,7 @@ final class RootCollection
                 }
             }
 
-            $roots[] = new Root($id, trim($label), $real, $readOnly);
+            $roots[] = new Root($id, trim($label), $real, $readOnly, $hiddenForRoot);
         }
 
         return new self($roots, $excludedNames, $pageSize, $maxPreview, $maxEdit);

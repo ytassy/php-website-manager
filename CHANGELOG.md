@@ -4,6 +4,18 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.3] — 2026-12-14
+
+### Modifié
+
+- Racine parente de l’application autorisée par défaut : le sous-dossier du
+  projet est masqué et inaccessible. `allow_sensitive_roots=true` le révèle
+  temporairement.
+- Documentation de la mise à jour via le gestionnaire et des permissions sans
+  `chmod` en mutualisé.
+- Tests des racines parentes, du masquage et de l’opt-in.
+- Actions GitHub compatibles Node 24.
+
 ## [0.9.2] — 2026-12-14
 
 ### Modifié
@@ -14,6 +26,9 @@ projet utilise un versionnement sémantique.
   test de chargement.
 - Procédure `users.json` sans console documentée ; permissions `chmod`
   présentées comme recommandées, avec alternatives panneau/FTP en mutualisé.
+- Option `file_manager.allow_sensitive_roots` (false par défaut) : une racine
+  parente est autorisée avec le sous-dossier du projet masqué ; l’option le
+  révèle explicitement. Procédure de mise à jour temporaire documentée.
 - CI sur `main` et pull requests ; publication **uniquement sur tag `v*`**.
 - Actions GitHub mises à jour vers Node 24 (`checkout@v5`, `setup-node@v5`,
   `action-gh-release@v3`) pour supprimer les avertissements Node 20.

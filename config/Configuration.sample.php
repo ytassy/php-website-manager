@@ -81,8 +81,15 @@ return [
 
     'file_manager' => [
         // Une racine = un dossier accessible dans l'explorateur. Les racines
-        // ne peuvent pas se chevaucher ni contenir le projet (app/, config/,
-        // var/, public/, vendor/, resources/).
+        // ne peuvent pas se chevaucher. Une racine parente de l'application
+        // est autorisée, mais le sous-dossier du projet est alors masqué et
+        // inaccessible. Une racine exactement dans le projet ou dans app/,
+        // config/, var/, public/, vendor/ ou resources/ reste refusée.
+        //
+        // allow_sensitive_roots=true révèle le projet et lève cette protection :
+        // le gestionnaire peut alors lire/modifier le code, les secrets et les
+        // sauvegardes de l'application. À réserver à un besoin très précis.
+        'allow_sensitive_roots' => false,
         'roots' => [
             [
                 'id' => 'site-principal',

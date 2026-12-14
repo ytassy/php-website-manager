@@ -19,6 +19,9 @@ La branche `main` et la dernière release sont maintenues.
 - Le code PHP des sites sauvegardés n’est pas exécuté par l’application, mais
   les archives peuvent contenir des secrets de site.
 - Placer `public/` comme seule racine web.
+- Laisser `file_manager.allow_sensitive_roots=false`. Une racine parente est
+  acceptée, mais le dossier du projet est masqué et inaccessible. L’activer
+  révèle le projet et permet d’éditer son code et ses secrets.
 - Activer HTTPS, les en-têtes de sécurité et les cookies sécurisés.
 - Protéger l’installation par un sous-dossier non devinable et, si possible,
   HTTP Basic/IP sur `index.php` et `api.php`, et si possible `runjobs.php`.

@@ -156,6 +156,9 @@ est moins fiable et ne permet pas de vérifier la remise.
             'read_only' => false,
         ],
     ],
+    // false par défaut. true autorise une racine contenant le projet ou
+    // pointant vers app/, config/, var/, public/, vendor/ ou resources/.
+    'allow_sensitive_roots' => false,
     'excluded_names' => ['.git', '.svn', '.hg', 'node_modules'],
     'show_hidden_by_default' => true,
     'editable_extensions' => [
@@ -193,6 +196,12 @@ Règles de validation des racines :
 - `id` unique, `[a-z0-9-]{1,40}` ;
 - `label` non vide, 100 caractères maximum ;
 - `path` absolu, existant, dossier, non lien symbolique (sauf option) ;
+- par défaut, une racine **parente** du projet est acceptée, mais le
+  sous-dossier du projet est masqué et inaccessible ;
+- une racine qui est exactement le projet, ou qui se trouve dans `app/`,
+  `config/`, `var/`, `public/`, `vendor/` ou `resources/`, reste refusée ;
+- `allow_sensitive_roots=true` révèle le projet, lève cette protection et
+  produit un avertissement dans `config:check` ;
 - pas de chevauchement entre racines ;
 - pas de racine contenant `config/`, `var/`, `vendor/` ou le projet ;
 - permissions de lecture/écriture cohérentes avec `read_only` ;

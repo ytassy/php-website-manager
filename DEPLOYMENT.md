@@ -13,17 +13,17 @@ construit l’archive.
 
 ```bash
 git add .
-git commit -m "Release 0.9.2"
-git tag -a v0.9.2 -m "PHP Website Manager 0.9.2"
+git commit -m "Release 0.9.3"
+git tag -a v0.9.3 -m "PHP Website Manager 0.9.3"
 git push origin main
-git push origin v0.9.2
+git push origin v0.9.3
 ```
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.2.zip
-build/php-website-manager-0.9.2.zip.sha256
+build/php-website-manager-0.9.3.zip
+build/php-website-manager-0.9.3.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -52,8 +52,8 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.2.zip.sha256
-unzip -l build/php-website-manager-0.9.2.zip | head
+sha256sum -c build/php-website-manager-0.9.3.zip.sha256
+unzip -l build/php-website-manager-0.9.3.zip | head
 ```
 
 ## Déploiement sur le serveur
@@ -62,7 +62,7 @@ unzip -l build/php-website-manager-0.9.2.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.2.zip -d /home/compte/
+unzip php-website-manager-0.9.3.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
@@ -123,6 +123,14 @@ Pour une création manuelle à partir de `config/users.sample.json`, voir
 6. Ouvrir l’URL en HTTPS, activer la 2FA, protéger les points d’entrée
    (`index.php`, `api.php`, si possible `runjobs.php`) et mettre en place le
    cron éventuel.
+
+## Mise à jour de l’application via le gestionnaire
+
+Si le dossier de l’application est masqué par une racine parente
+(`allow_sensitive_roots=false`), basculez temporairement l’option à `true` par
+FTP/panneau — `config/Configuration.php` est lui-même dans le dossier masqué.
+Mettez à jour les fichiers, vérifiez avec `bin/wm config:check`, puis remettez
+l’option à `false`. Faites une sauvegarde avant et testez une connexion après.
 
 ## Mise à jour
 

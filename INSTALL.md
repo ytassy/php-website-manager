@@ -163,6 +163,25 @@ ls -l config/users.json
 Si `security.users_file` pointe ailleurs, appliquer les mêmes permissions au
 fichier et à son dossier.
 
+### Mise à jour de l’application via le gestionnaire
+
+Si l’application est dans une racine parente et que
+`allow_sensitive_roots=false`, son propre dossier est masqué. Pour le mettre à
+jour depuis le gestionnaire :
+
+1. faire une sauvegarde et vérifier l’archive ;
+2. passer `file_manager.allow_sensitive_roots` à `true` dans
+   `config/Configuration.php` — par FTP/panneau, puisque le fichier est dans le
+   dossier masqué ;
+3. recharger l’interface : le dossier de l’application devient visible ;
+4. mettre à jour les fichiers ;
+5. lancer `php bin/wm config:check` ;
+6. remettre `allow_sensitive_roots` à `false` par FTP/panneau ;
+7. vérifier la connexion et une sauvegarde.
+
+Cette manipulation donne temporairement accès au code et aux secrets. Elle doit
+rester courte, sur une instance sauvegardée, et ne jamais être laissée active.
+
 ### Permissions en mutualisé
 
 - `chmod` peut être absent du shell, interdit par l’hébergeur ou sans effet sur

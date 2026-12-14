@@ -99,6 +99,10 @@ final class ConfigChecker
 
     private function checkFileManager(): void
     {
+        $section = $this->config->all()['file_manager'] ?? [];
+        if (is_array($section) && ($section['allow_sensitive_roots'] ?? false) === true) {
+            $this->add('warning', 'Racines sensibles', 'file_manager.allow_sensitive_roots=true : le gestionnaire peut atteindre le code et les secrets du projet.');
+        }
         try {
             $roots = (new FileManagerService($this->config))->roots();
         } catch (FileManagerConfigurationException $error) {
