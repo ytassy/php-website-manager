@@ -55,7 +55,7 @@ final class RootCollectionSensitiveTest extends TestCase
 
         self::assertSame($this->project, $root->hiddenPaths[0]);
         $this->expectException(HttpException::class);
-        (new PathResolver())->resolve($root, basename($this->project) . '/config/Configuration.php');
+        (new PathResolver())->resolve($root, basename($this->project) . '/README.md');
     }
 
     public function testParentRootDoesNotListProjectDirectoryByDefault(): void
@@ -76,8 +76,8 @@ final class RootCollectionSensitiveTest extends TestCase
         $root = $collection->get('projet');
 
         self::assertSame([], $root->hiddenPaths);
-        $path = (new PathResolver())->resolve($root, basename($this->project) . '/config/Configuration.php');
-        self::assertStringEndsWith('/config/Configuration.php', $path);
+        $path = (new PathResolver())->resolve($root, basename($this->project) . '/README.md');
+        self::assertStringEndsWith('/README.md', $path);
     }
 
     public function testOptionMustBeBoolean(): void

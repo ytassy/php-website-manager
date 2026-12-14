@@ -4,6 +4,14 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.4] — 2026-12-14
+
+### Corrigé
+
+- Test `RootCollectionSensitiveTest` rendu indépendant des fichiers locaux :
+  il utilise `README.md` au lieu de `config/Configuration.php`, absent du
+  checkout CI car ignoré par Git.
+
 ## [0.9.3] — 2026-12-14
 
 ### Modifié

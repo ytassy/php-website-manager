@@ -13,17 +13,17 @@ construit l’archive.
 
 ```bash
 git add .
-git commit -m "Release 0.9.3"
-git tag -a v0.9.3 -m "PHP Website Manager 0.9.3"
+git commit -m "Release 0.9.4"
+git tag -a v0.9.4 -m "PHP Website Manager 0.9.4"
 git push origin main
-git push origin v0.9.3
+git push origin v0.9.4
 ```
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.3.zip
-build/php-website-manager-0.9.3.zip.sha256
+build/php-website-manager-0.9.4.zip
+build/php-website-manager-0.9.4.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -52,8 +52,8 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.3.zip.sha256
-unzip -l build/php-website-manager-0.9.3.zip | head
+sha256sum -c build/php-website-manager-0.9.4.zip.sha256
+unzip -l build/php-website-manager-0.9.4.zip | head
 ```
 
 ## Déploiement sur le serveur
@@ -62,7 +62,7 @@ unzip -l build/php-website-manager-0.9.3.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.3.zip -d /home/compte/
+unzip php-website-manager-0.9.4.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
