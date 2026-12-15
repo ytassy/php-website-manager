@@ -128,4 +128,49 @@ final class ConfigurationTest extends TestCase
         $this->expectException(ConfigurationException::class);
         Configuration::fromArray($values, $this->temp->path());
     }
+
+    public function testUpdatesDefaults(): void
+    {
+        $config = Configuration::fromArray($this->values(), $this->temp->path());
+
+        self::assertSame([
+            'enabled' => true,
+            'repository' => 'https://github.com/ytassy/php-website-manager',
+            'check_ttl_minutes' => 360,
+        ], $config->updates());
+    }
+
+    public function testUpdatesRepositoryIsNormalized(): void
+    {
+        $values = $this->values([
+            'updates' => [
+                'enabled' => false,
+                'repository' => 'https://github.com/example/fork.git/',
+                'check_ttl_minutes' => 60,
+            ],
+        ]);
+        $config = Configuration::fromArray($values, $this->temp->path());
+
+        self::assertSame('https://github.com/example/fork', $config->updates()['repository']);
+        self::assertFalse($config->updates()['enabled']);
+        self::assertSame(60, $config->updates()['check_ttl_minutes']);
+    }
+
+    public function testUpdatesRepositoryMustBeGitHub(): void
+    {
+        $values = $this->values([
+            'updates' => ['repository' => 'https://gitlab.com/example/fork'],
+        ]);
+        $this->expectException(ConfigurationException::class);
+        Configuration::fromArray($values, $this->temp->path());
+    }
+
+    public function testUpdatesTtlMustBeInRange(): void
+    {
+        $values = $this->values([
+            'updates' => ['check_ttl_minutes' => 1],
+        ]);
+        $this->expectException(ConfigurationException::class);
+        Configuration::fromArray($values, $this->temp->path());
+    }
 }

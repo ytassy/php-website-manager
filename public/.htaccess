@@ -56,6 +56,24 @@ DirectoryIndex index.php
 #
 # 6. Après activation, tester : page de connexion, API, envoi 2FA, cron et
 #    restauration. Une protection mal configurée peut bloquer le worker.
+#
+# 7. L'outil de mise à jour est servi depuis public/updater_<16 hex>/index.php.
+#    Le bloc <FilesMatch "^(index|api)\.php$"> ci-dessus, s'il est activé,
+#    couvre aussi cet index.php : FilesMatch porte sur le nom de fichier et
+#    s'applique à tous les sous-dossiers. Pour une protection dédiée au
+#    dossier, utiliser la configuration du vhost (pas .htaccess) :
+#
+#    <DirectoryMatch "^/.*/public/updater_[a-f0-9]{16}$">
+#        AuthType Basic
+#        AuthName "PHP Website Manager"
+#        AuthUserFile /chemin/absolu/.htpasswd
+#        Require valid-user
+#    </DirectoryMatch>
+#
+#    L'outil de mise à jour ne supprime ni ne réécrit public/.htaccess,
+#    public/.htpasswd ou public/.user.ini. Si .htaccess change dans une
+#    nouvelle release, l'updater conserve l'ancien et écrit la nouvelle
+#    version dans public/.htaccess.new pour fusion manuelle.
 # =============================================================================
 
 

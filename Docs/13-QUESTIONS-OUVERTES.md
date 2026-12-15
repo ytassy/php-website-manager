@@ -410,6 +410,24 @@ ajouté comme second facteur optionnel.
 
 ---
 
+### Q37 — Mise à jour intégrée
+
+**Question** : comment mettre à jour l’application sur un mutualisé sans
+Composer ni Node, en préservant `config/`, `var/` et les personnalisations de
+`public/` ?
+
+**Décision** : contrôle de `version.json` sur raw (cache), API GitHub
+uniquement à la préparation, utilitaire autonome
+`public/updater_<16 hex>/`, SHA-256 affiché, suppressions explicites
+(`updater/removals.json`), remplacement en bloc des dossiers de code et des
+dossiers générés, préservation de `config/`, `var/`, `.htaccess`,
+`.htpasswd`, `.user.ini` et des fichiers ajoutés, maintenance et nettoyage.
+Pas de jeton dédié ; HTTP Basic recommandé.
+
+**Impact** : tranché (lot 10). Voir [`16-MISES-A-JOUR.md`](16-MISES-A-JOUR.md).
+
+---
+
 ## H. Récapitulatif des questions structurantes
 
 | Réf. | Sujet | Lot concerné | Statut |
@@ -426,6 +444,7 @@ ajouté comme second facteur optionnel.
 | Q25 | Titularité du code | tous | Tranché (MIT) |
 | Q27 | Releases CI | 9 | Tranché |
 | Q35 | JSONL ou SQL pour le rejeu UI | 8 | Tranché (JSONL) |
+| Q37 | Mise à jour intégrée | 10 | Tranché |
 
 Les autres questions restent ouvertes et n'empêchent pas le lot 1. Les
 réponses sont consignées dans ce document et répercutées dans les ADR

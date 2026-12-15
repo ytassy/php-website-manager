@@ -4,6 +4,55 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.7] — 2026-12-15
+
+### Ajouté
+
+- Mises à jour intégrées : carte dans le tableau de bord, contrôle de la
+  dernière release via `version.json` sur `raw.githubusercontent.com`
+  (cache 6 h, hors quota de l’API), préparation d’un utilitaire autonome dans
+  `public/updater_<16 hex>/`, affichage du SHA-256 attendu et calculé,
+  procédure en cinq étapes, pause de contrôle après décompression et reprise
+  après interruption.
+- `updater/` : remplacement en bloc de `app`, `bin`, `Docs`, `resources`,
+  `vendor`, `updater`, `public/assets` et `public/brand` ; préservation de
+  `config/`, `var/`, `.htaccess`, `.htpasswd`, `.user.ini` et des fichiers
+  ajoutés dans `public/` ; nouvelle version de `.htaccess` déposée dans
+  `.htaccess.new` pour fusion manuelle.
+- `version.json` publié à la racine du dépôt et dans les releases ; le
+  workflow et `scripts/build-release.sh` vérifient sa cohérence avec
+  `Version.php`.
+- `updater/removals.json` : suppressions explicites sous `public/` et `var/`,
+  avec validation des chemins et protections (`.htaccess`, `.htpasswd`,
+  `.user.ini`, `public/updater_*`, `var/updates/`, `config/`).
+- Mode maintenance `var/maintenance` : `index.php`, `api.php` et
+  `runjobs.php` répondent 503 pendant les étapes destructives.
+- Nettoyage des dossiers `public/updater_*` et `var/updates/*` depuis le
+  tableau de bord, avec détection d’un état actif.
+- Configuration `updates` : `enabled`, `repository`, `check_ttl_minutes`.
+- Journal d’audit des préparations et nettoyages ; journal dédié de
+  l’utilitaire dans `var/logs/updater-*.jsonl`.
+
+### Sécurité
+
+- SHA-256 vérifié avant décompression ; validation anti-zip-slip, refus des
+  liens symboliques et des chemins absolus.
+- L’utilitaire ne charge ni `vendor/autoload.php` ni les classes de `app/`.
+- `public/.htaccess` documente la protection de
+  `public/updater_<id>/index.php` par le bloc Basic existant, avec un exemple
+  `DirectoryMatch` pour une protection dédiée.
+- Aucun secret dans `public/updater_*` : l’état reste dans `var/`.
+
+### Notes de migration
+
+- La première mise à jour depuis 0.9.6 vers 0.9.7 est manuelle : 0.9.6 ne
+  contient pas `updater/`. Les suivantes passent par l’interface.
+- Le build de release inclut désormais `updater/` et `version.json` ; le
+  dossier `updater/` de la racine est remplacé par la nouvelle version.
+- La mise à jour intégrée nécessite que PHP puisse écrire dans le code de
+  l’application ; sinon, conserver la procédure FTP documentée dans
+  `DEPLOYMENT.md`.
+
 ## [0.9.6] — 2026-12-14
 
 ### Ajouté

@@ -368,6 +368,22 @@ Les actions `settings.user.*` sont toutes administrateur ; elles sont
 auditées. Un compte ne peut pas se désactiver lui-même s'il est le dernier
 actif.
 
+### 9.1 Mises à jour intégrées
+
+| Action | Corps | Réponse |
+| --- | --- | --- |
+| `updates.check` | `{force?}` | État du contrôle : `current`, `latest`, `available`, `html_url`, `sha256`, `leftovers`, `can_prepare`, `blocked_reasons`, erreur éventuelle. |
+| `updates.prepare` | `{force?}` | `{id, url, version, sha256, html_url, size}` ; copie `updater/` dans `public/updater_<id>/` et écrit `var/updates/<id>/state.json`. |
+| `updates.cleanup` | `{id, force?}` | `{id, deleted}` ; supprime le dossier public et l'état privé. |
+
+Les trois actions sont authentifiées ; `prepare` et `cleanup` sont auditées.
+`updates.check` lit `version.json` sur `raw.githubusercontent.com` avec cache ;
+l'API GitHub n'est appelée qu'à la préparation (ou en repli si `version.json`
+est inaccessible). `updates.cleanup` refuse un état actif récent sans `force`.
+L'URL retournée pointe explicitement sur
+`public/updater_<id>/index.php` ; cet utilitaire est une page autonome, pas une
+action de l'API. Voir [`16-MISES-A-JOUR.md`](16-MISES-A-JOUR.md).
+
 ## 10. Worker `runjobs.php`
 
 Point d'entrée distinct, sans session ni CSRF.

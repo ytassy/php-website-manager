@@ -5,6 +5,8 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 version="$(php -r 'require "app/Support/Version.php"; echo WebsiteManager\Support\Version::CURRENT;')"
+php -r 'require "app/Support/Version.php"; $v = json_decode(file_get_contents("version.json"), true); if (!is_array($v) || ($v["version"] ?? null) !== WebsiteManager\Support\Version::CURRENT) { fwrite(STDERR, "version.json ne correspond pas à app/Support/Version.php.\n"); exit(1); }'
+php -r '$v = json_decode(file_get_contents("updater/removals.json"), true); if (!is_array($v) || !is_array($v["remove"] ?? null) || !array_is_list($v["remove"])) { fwrite(STDERR, "updater/removals.json est invalide.\n"); exit(1); }'
 stage="$(mktemp -d)"
 destination="$stage/php-website-manager-$version"
 
@@ -22,9 +24,9 @@ npm run build
 
 # Copie sélective : jamais de config réelle, var, node_modules ou Docker.
 rsync -a --exclude='.git' --exclude='node_modules' --exclude='var/*' \
-  app bin public resources vendor "$destination/"
+  app bin public resources vendor updater "$destination/"
 cp config/Configuration.sample.php config/users.sample.json config/users.README.md "$destination/config/"
-cp README.md INSTALL.md DEPLOYMENT.md SECURITY.md CONTRIBUTING.md CHANGELOG.md LICENSE composer.json composer.lock "$destination/"
+cp README.md INSTALL.md DEPLOYMENT.md SECURITY.md CONTRIBUTING.md CHANGELOG.md LICENSE version.json composer.json composer.lock "$destination/"
 cp -a Docs "$destination/Docs"
 chmod +x "$destination/bin/wm"
 chmod 700 "$destination/config" "$destination/var"

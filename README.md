@@ -7,7 +7,9 @@
 Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 écrit en PHP sans framework, avec une interface Vue 3.
 
-**Version 0.9.6.** Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
+[![Dernière release](https://img.shields.io/github/v/release/ytassy/php-website-manager)](https://github.com/ytassy/php-website-manager/releases/latest)
+
+Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
 ## Fonctionnalités
 
@@ -40,6 +42,11 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 - **Double authentification par e-mail** optionnelle par utilisateur.
 - **Déclenchement des sauvegardes** par interface, URL ou CLI, avec loopback
   signé, lien de repli et construction découpée pour les hébergements mutualisés.
+- **Mises à jour intégrées** : contrôle de la dernière release GitHub via
+  `version.json` (hors quota API), préparation d’un utilitaire autonome,
+  affichage du SHA-256 attendu et calculé, remplacement du code en préservant
+  `config/`, `var/`, `.htaccess` et `.htpasswd`, nettoyage depuis le tableau
+  de bord.
 - **Installation sur hébergement mutualisé** : Apache/PHP 8.3+, pas de Node ni
   de base de données applicative en production.
 
@@ -100,6 +107,8 @@ La conception interne est dans [`Docs/`](Docs/README.md) :
   à trancher ;
 - [`Docs/15-BRANDISATION.md`](Docs/15-BRANDISATION.md) — identité visuelle et
   ressources graphiques.
+- [`Docs/16-MISES-A-JOUR.md`](Docs/16-MISES-A-JOUR.md) — mises à jour
+  intégrées.
 
 ## Prérequis
 

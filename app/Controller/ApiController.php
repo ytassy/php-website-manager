@@ -21,6 +21,7 @@ use WebsiteManager\Http\Request;
 use WebsiteManager\Http\Response;
 use WebsiteManager\Support\PasswordGenerator;
 use WebsiteManager\Support\SystemLogs;
+use WebsiteManager\Updates\UpdateService;
 
 /** Contrôleur JSON unique de l'API. */
 final class ApiController
@@ -162,6 +163,9 @@ final class ApiController
             'settings.user.create' => $this->userCreate($body),
             'settings.user.update' => $this->userUpdate($body),
             'settings.user.reset' => $this->userReset($body),
+            'updates.check' => $this->updates()->status($this->optionalBool($body, 'force', false)),
+            'updates.prepare' => $this->prepareUpdate($body),
+            'updates.cleanup' => $this->cleanupUpdate($body),
             'backups.groups' => ['groups' => $this->backups()->groupsForUi()],
             'backups.services' => [
                 's3' => $this->backups()->s3DisksForUi(),
@@ -340,6 +344,39 @@ final class ApiController
         $deleted = SystemLogs::prune($this->context->config->dataDir(), $days);
         $this->context->audit->record('system.logs.prune', 'success', $this->context->auth->requireAccount()->id, ['days' => $days, 'deleted' => $deleted]);
         return ['deleted' => $deleted, 'days' => $days];
+    }
+
+    private function updates(): UpdateService
+    {
+        return new UpdateService($this->context->config, $this->context->logger);
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    private function prepareUpdate(array $body): array
+    {
+        $result = $this->updates()->prepare($this->optionalBool($body, 'force', false));
+        $this->context->audit->record('updates.prepare', 'success', $this->context->auth->requireAccount()->id, [
+            'id' => $result['id'] ?? null,
+            'version' => $result['version'] ?? null,
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     * @return array<string, mixed>
+     */
+    private function cleanupUpdate(array $body): array
+    {
+        $id = $this->requiredString($body, 'id', 32);
+        $result = $this->updates()->cleanup($id, $this->optionalBool($body, 'force', false));
+        $this->context->audit->record('updates.cleanup', 'success', $this->context->auth->requireAccount()->id, ['id' => $id]);
+
+        return $result;
     }
 
     /** @return array<string, mixed> */

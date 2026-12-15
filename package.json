@@ -1,7 +1,6 @@
 {
   "name": "php-website-manager",
   "private": true,
-  "version": "0.9.6",
   "type": "module",
   "description": "Interface de PHP Website Manager",
   "license": "MIT",

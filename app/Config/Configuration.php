@@ -17,7 +17,7 @@ use WebsiteManager\Support\Version;
 final class Configuration
 {
     private const TOP_LEVEL_KEYS = [
-        'schema', 'app', 'security', 'mail', 'file_manager', 'backups', 's3', 'notifications', 'restore',
+        'schema', 'app', 'security', 'mail', 'file_manager', 'backups', 's3', 'notifications', 'restore', 'updates',
     ];
 
     private const APP_KEYS = [
@@ -31,6 +31,8 @@ final class Configuration
     ];
 
     private const MAIL_KEYS = ['transport', 'smtp', 'from'];
+
+    private const UPDATES_KEYS = ['enabled', 'repository', 'check_ttl_minutes'];
 
     private const LOG_LEVELS = ['debug', 'info', 'warning', 'error'];
 
@@ -79,6 +81,14 @@ final class Configuration
         $app = self::section($values, 'app', self::APP_KEYS);
         $security = self::section($values, 'security', self::SECURITY_KEYS);
         $mail = self::section($values, 'mail', self::MAIL_KEYS);
+
+        $updates = self::map($values, 'updates');
+        self::assertKnownKeys($updates, self::UPDATES_KEYS, 'updates');
+        $updatesEnabled = self::bool($updates, 'enabled', true);
+        $updatesRepository = self::githubRepository(
+            $updates['repository'] ?? 'https://github.com/ytassy/php-website-manager',
+        );
+        $updatesTtl = self::int($updates, 'check_ttl_minutes', 360, 5, 10080);
 
         $name = self::string($app, 'name', 'PHP Website Manager', 1, 120);
         $url = self::urlValue($app, 'url');
@@ -204,6 +214,11 @@ final class Configuration
         $normalized['mail']['transport'] = $transport;
         $normalized['mail']['from'] = ['address' => $fromAddress, 'name' => $fromName];
         $normalized['mail']['smtp'] = $smtp;
+        $normalized['updates'] = [
+            'enabled' => $updatesEnabled,
+            'repository' => $updatesRepository,
+            'check_ttl_minutes' => $updatesTtl,
+        ];
 
         return new self($normalized, $root, $basePath);
     }
@@ -358,6 +373,12 @@ final class Configuration
         return $this->values['mail'];
     }
 
+    /** @return array{enabled:bool, repository:string, check_ttl_minutes:int} */
+    public function updates(): array
+    {
+        return $this->values['updates'];
+    }
+
     public function version(): string
     {
         return Version::CURRENT;
@@ -452,6 +473,30 @@ final class Configuration
             throw new ConfigurationException('L\'URL ' . $key . ' est invalide.');
         }
         return rtrim($value, '/');
+    }
+
+    /**
+     * URL du dépôt GitHub officiel, normalisée en https://github.com/owner/repo.
+     * Seul github.com est accepté : l'API et le fichier version.json sont
+     * construits à partir de cette valeur.
+     */
+    private static function githubRepository(mixed $value): string
+    {
+        if (!is_string($value)) {
+            throw new ConfigurationException('updates.repository doit être une URL GitHub.');
+        }
+        $value = (string) preg_replace('/\.git$/i', '', rtrim(trim($value), '/'));
+        if (preg_match(
+            '#\Ahttps://github\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})\z#i',
+            $value,
+            $matches,
+        ) !== 1) {
+            throw new ConfigurationException(
+                'updates.repository doit être une URL https://github.com/owner/repo.',
+            );
+        }
+
+        return 'https://github.com/' . $matches[1] . '/' . $matches[2];
     }
 
     private static function normalizeBasePath(mixed $value): string

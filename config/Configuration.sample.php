@@ -27,6 +27,30 @@ return [
         'dev_vite_origin' => 'http://localhost:3000',
     ],
 
+    /*
+     * Mises à jour intégrées.
+     *
+     * Le contrôle périodique lit version.json sur raw.githubusercontent.com
+     * (branche par défaut, hors quota de l'API GitHub). L'API n'est appelée
+     * qu'au moment où l'administrateur prépare une mise à jour, pour obtenir
+     * l'URL de l'archive et son SHA-256.
+     *
+     * repository : URL du dépôt GitHub officiel. Changer cette valeur permet
+     * de suivre un fork ; seules les URL https://github.com/owner/repo sont
+     * acceptées.
+     * check_ttl_minutes : durée du cache du contrôle (5 à 10080 minutes).
+     *
+     * L'outil de mise à jour s'exécute depuis public/updater_<aléatoire>/ et
+     * nécessite que PHP puisse écrire dans app/, vendor/, public/, resources/,
+     * bin/, updater/, config/ et var/. En développement, laisser enabled à
+     * false : la mise à jour est refusée depuis un checkout git.
+     */
+    'updates' => [
+        'enabled' => true,
+        'repository' => 'https://github.com/ytassy/php-website-manager',
+        'check_ttl_minutes' => 360,
+    ],
+
     'security' => [
         // Générer avec : php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
         'app_key' => 'remplacer-par-une-cle-aleatoire-de-64-caracteres',

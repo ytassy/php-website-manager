@@ -709,3 +709,45 @@ Le budget ne repose pas sur `set_time_limit`. Si `max_execution_time` est
 absent, vide, `false` ou `0` (cas fréquent en mutualisé), le worker utilise
 `step_seconds`. Sinon il prend `min(step_seconds, max_execution_time -
 time_margin_seconds)`, avec un plancher d'une seconde.
+
+## 11. Mises à jour intégrées
+
+```php
+'updates' => [
+    // Désactiver en développement ou sur une instance non maintenue.
+    'enabled' => true,
+    // URL GitHub officielle ou fork : https://github.com/owner/repo.
+    'repository' => 'https://github.com/ytassy/php-website-manager',
+    // Cache du contrôle de version.json, en minutes (5 à 10080).
+    'check_ttl_minutes' => 360,
+],
+```
+
+Le contrôle périodique lit `version.json` sur
+`raw.githubusercontent.com/<owner>/<repo>/HEAD/version.json`. `HEAD` suit la
+branche par défaut, y compris pour un fork. Ce fichier ne consomme pas le
+quota de 60 requêtes/heure de l’API ; le résultat est mis en cache. Il doit
+rester synchronisé avec `app/Support/Version.php` :
+
+```json
+{
+  "version": "0.9.7",
+  "tag": "v0.9.7"
+}
+```
+
+L’API GitHub n’est appelée qu’au moment de préparer une mise à jour, pour
+obtenir l’URL de l’archive et son SHA-256. L’API non authentifiée est limitée
+à 60 requêtes/heure par IP ; les réponses `304` ne sont exemptées qu’avec un
+en-tête `Authorization`, d’où l’importance du cache. En cas de quota atteint,
+l’utilitaire utilise l’URL déterministe de l’archive et de son fichier
+`.sha256`.
+
+La mise à jour intégrée nécessite que PHP puisse écrire dans la racine,
+`app/`, `bin/`, `config/`, `public/`, `resources/`, `updater/` et `var/`, et
+que les extensions `zip` et `curl` soient présentes. La préparation est
+refusée depuis un checkout git (`.git` à la racine) et lorsque `enabled` vaut
+`false`.
+
+Le parcours, les cinq étapes, `updater/removals.json` et le nettoyage sont
+décrits dans [`16-MISES-A-JOUR.md`](16-MISES-A-JOUR.md).

@@ -163,9 +163,27 @@ ls -l config/users.json
 Si `security.users_file` pointe ailleurs, appliquer les mêmes permissions au
 fichier et à son dossier.
 
-### Mise à jour de l’application via le gestionnaire
+### Mise à jour intégrée
 
-Si l’application est dans une racine parente et que
+Depuis la version 0.9.7, le tableau de bord propose une carte « Mise à jour ».
+La procédure complète, les permissions requises et le repli FTP sont dans
+[`DEPLOYMENT.md`](DEPLOYMENT.md#mise-à-jour-intégrée) et
+[`Docs/16-MISES-A-JOUR.md`](Docs/16-MISES-A-JOUR.md).
+
+Points à retenir :
+
+- PHP doit pouvoir écrire dans la racine, `app/`, `bin/`, `config/`,
+  `public/`, `resources/`, `updater/` et `var/` ;
+- accès HTTPS sortant vers `raw.githubusercontent.com`, `api.github.com` et
+  `github.com` ;
+- HTTP Basic/IP recommandé sur `public/updater_<id>/index.php` ;
+- la première mise à jour depuis 0.9.6 est manuelle : cette version ne
+  contient pas `updater/`.
+
+### Mise à jour manuelle via le gestionnaire de fichiers
+
+Si l’utilitaire ne peut pas écrire, l’ancienne procédure reste valable. Si
+l’application est dans une racine parente et que
 `allow_sensitive_roots=false`, son propre dossier est masqué. Pour le mettre à
 jour depuis le gestionnaire :
 

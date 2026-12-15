@@ -32,6 +32,7 @@ jobs:
         run: |
           version="$(php -r 'require "app/Support/Version.php"; echo WebsiteManager\Support\Version::CURRENT;')"
           test "v${version}" = "${GITHUB_REF_NAME}"
+          php -r 'require "app/Support/Version.php"; $v = json_decode(file_get_contents("version.json"), true); if (!is_array($v) || ($v["version"] ?? null) !== WebsiteManager\Support\Version::CURRENT) { fwrite(STDERR, "version.json ne correspond pas à Version.php\n"); exit(1); }'
       - name: Tests unitaires
         run: vendor/bin/phpunit --testsuite unit
       - name: Analyse statique

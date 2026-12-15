@@ -32,6 +32,7 @@ Chaque lot suit la **Definition of Done** commune :
 | 7 | Sources distantes | 5 | IMAP, Drive, Search Console. |
 | 8 | Restauration | 5, 6 | Base progressive, fichiers, S3, assistant. |
 | 9 | Durcissement et release | tous | v1.0.0 publiable. |
+| 10 | Mise à jour intégrée | 9 | Contrôle GitHub, utilitaire autonome, SHA-256, nettoyage. |
 
 ## 3. Lot 0 — Conception
 
@@ -304,7 +305,48 @@ alertantes.
 - [ ] Le CHANGELOG et la version sont cohérents.
 - [ ] Le README public ne contient aucune note interne.
 
-## 13. Ordre conseillé des prompts de développement
+## 13. Lot 10 — Mise à jour intégrée
+
+**Statut** : code livré le 2026-12-15 (test local des étapes 2 à 5) ; test réel
+depuis GitHub restant.
+
+**Objectif** : mettre à jour l’application depuis l’interface, sans Composer ni
+Node sur le serveur, en préservant les données et les personnalisations de
+`public/`.
+
+**Livrables**
+
+- contrôle de `version.json` sur `raw.githubusercontent.com` (cache), API
+  GitHub appelée uniquement à la préparation, repli sur l’URL déterministe de
+  l’archive et son `.sha256` ;
+- carte du tableau de bord et actions `updates.check`, `updates.prepare`,
+  `updates.cleanup` ;
+- `updater/` autonome en cinq étapes, pause de contrôle après décompression,
+  reprise, verrou d’exécution et contrôle d’origine ;
+- SHA-256 attendu/calculé, `updater/removals.json`, préservation de
+  `config/`, `var/`, `.htaccess`, `.htpasswd`, `.user.ini` et des fichiers
+  ajoutés dans `public/` ;
+- mode maintenance, dossiers `.old` de secours, nettoyage depuis le tableau
+  de bord ;
+- `version.json` et `updater/` dans la release, validation en CI ;
+- documentation (`Docs/16`, `DEPLOYMENT`, `SECURITY`, `CHANGELOG`) et tests.
+
+**Critères d’acceptation**
+
+- [x] Le contrôle périodique ne consomme pas le quota de l’API GitHub.
+- [x] Le SHA-256 attendu et calculé est affiché avant l’application.
+- [x] `config/`, `var/`, `.htaccess`, `.htpasswd` et les fichiers ajoutés dans
+  `public/` survivent à une mise à jour.
+- [x] Une release qui n’embarque pas `updater/` conserve l’ancien.
+- [x] Un échec conserve les `.old` et permet de réessayer.
+- [x] Le dossier temporaire est détecté et supprimable depuis le tableau de
+  bord.
+- [x] Le build inclut `updater/`, `version.json` et
+  `updater/removals.json`.
+- [ ] Release 0.9.7 construite et mise à jour réelle depuis GitHub validée
+  sur l’instance de production.
+
+## 14. Ordre conseillé des prompts de développement
 
 L'utilisateur pilote les lots. L'ordre conseillé est celui du tableau. Deux
 lots peuvent être menés en parallèle s'ils ne partagent pas de fichiers :
@@ -316,7 +358,7 @@ lots peuvent être menés en parallèle s'ils ne partagent pas de fichiers :
 Ne pas paralléliser l'éditeur (lot 4) et les opérations fichiers (lot 3) :
 ils partagent le même modèle de sélection et de conflits.
 
-## 14. Matrice de tests de release
+## 15. Matrice de tests de release
 
 | Scénario | Attendu |
 | --- | --- |
@@ -332,7 +374,7 @@ ils partagent le même modèle de sélection et de conflits.
 | Session expirée en pleine édition | Conflit/session, pas de perte silencieuse. |
 | Coupure réseau pendant une restauration | Reprise sans doublon. |
 
-## 15. Points de vigilance transverses
+## 16. Points de vigilance transverses
 
 - **Toujours** tester les chemins avec des noms hostiles et des liens
   symboliques.

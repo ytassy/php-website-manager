@@ -10,6 +10,7 @@
 /public/icon-maskable-512.png
 /public/site.webmanifest
 /public/brand/
+/public/updater_*/
 
 # Configuration réelle et secrets
 /config/Configuration.php

@@ -3,6 +3,20 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
+if (is_file($root . '/var/maintenance')) {
+    http_response_code(503);
+    header('Retry-After: 120');
+    header('Cache-Control: no-store, private');
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>Mise à jour en cours</title><body style="margin:0;font-family:system-ui,sans-serif;background:#f6f7fb;color:#1e2550">'
+        . '<main style="max-width:560px;margin:12vh auto;padding:2rem;background:#fff;border:1px solid #dee2e6;border-radius:12px">'
+        . '<p style="margin:0;color:#1b6a8f;font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase">PHP Website Manager</p>'
+        . '<h1 style="margin:.4rem 0 .8rem;color:#252d78;font-size:1.5rem">Mise à jour en cours</h1>'
+        . '<p style="margin:0;color:#6c757d">L’application est momentanément indisponible. Rechargez cette page dans quelques instants.</p>'
+        . '</main></body></html>';
+    exit;
+}
 require $root . '/vendor/autoload.php';
 
 use WebsiteManager\Support\AssetManifest;

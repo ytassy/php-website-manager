@@ -4,6 +4,7 @@ parameters:
         - app
         - public
         - bin
+        - updater/Updater.php
     excludePaths:
         - vendor
     tmpDir: /tmp/wm-phpstan

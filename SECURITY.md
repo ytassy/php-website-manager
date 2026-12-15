@@ -25,10 +25,13 @@ La branche `main` et la dernière release sont maintenues.
 - Activer HTTPS, les en-têtes de sécurité et les cookies sécurisés.
 - Protéger l’installation par un sous-dossier non devinable et, si possible,
   HTTP Basic/IP sur `index.php` et `api.php`, et si possible `runjobs.php`.
+- Protéger aussi `public/updater_<id>/index.php` : l’URL aléatoire n’est pas
+  un secret suffisant. Le bloc `FilesMatch` recommandé pour `index.php`
+  couvre cet utilitaire.
 - Les clés d’archive, `backups.integrity_key`, les identifiants S3, les
   webhooks et les credentials Google sont des secrets de `Configuration.php`.
 - Ne jamais versionner `config/Configuration.php`, `config/users.json`,
-  `config/credentials/*`, `docker/dev/.env`, `var/`.
+  `config/credentials/*`, `docker/dev/.env`, `var/`, `public/updater_*/`.
 
 ## Contrôles intégrés
 
@@ -38,6 +41,33 @@ La branche `main` et la dernière release sont maintenues.
 - Sauvegarde de sécurité obligatoire avant restauration destructive.
 - Journal d’audit et journaux applicatifs sans secrets.
 - `composer audit` et `npm audit --omit=dev` en CI.
+
+## Mises à jour intégrées
+
+- La disponibilité est lue dans `version.json` sur
+  `raw.githubusercontent.com` (hors quota de l’API REST), avec cache. L’API
+  GitHub n’est appelée qu’à la préparation, avec repli sur l’URL déterministe
+  de l’archive et son fichier `.sha256`.
+- L’utilitaire `public/updater_<16 hex>/` ne possède pas de jeton dédié : il
+  n’accepte aucun paramètre de version, d’URL ou de chemin. La cible est celle
+  de l’état préparé par le tableau de bord authentifié. Il contrôle l’origine,
+  pose un verrou d’exécution et ne charge ni `vendor/autoload.php` ni les
+  classes de `app/`.
+- HTTP Basic/IP est recommandé sur cet utilitaire. L’URL aléatoire (64 bits)
+  n’est pas une authentification.
+- L’archive est vérifiée par SHA-256 avant décompression ; les entrées sont
+  validées contre les traversées et les liens symboliques.
+- `.htaccess`, `.htpasswd` et `.user.ini` ne sont ni supprimés ni réécrits.
+  Si `.htaccess` change, la nouvelle version est déposée dans
+  `.htaccess.new` pour fusion manuelle.
+- L’état de mise à jour et le SHA-256 attendu restent dans `var/`, jamais dans
+  `public/`.
+- En cas d’échec, les anciens dossiers `.old-<horodatage>` sont conservés pour
+  une restauration manuelle. Le dossier temporaire est supprimé depuis le
+  tableau de bord après la clôture.
+- Les releases ne sont pas encore signées cryptographiquement : le SHA-256
+  publié par GitHub protège contre un téléchargement altéré, pas contre une
+  compromission du compte GitHub ou de la CI.
 
 ## Paquet et déploiement
 

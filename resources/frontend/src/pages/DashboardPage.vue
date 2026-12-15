@@ -11,6 +11,109 @@
       </RouterLink>
     </header>
 
+    <section class="card dashboard-update">
+      <div class="card-body">
+        <div class="dashboard-card__head">
+          <div class="d-flex align-items-center gap-3">
+            <span class="dashboard-card__icon"><i class="bi bi-arrow-repeat" aria-hidden="true" /></span>
+            <div>
+              <h2 class="h5 mb-0">Mise à jour</h2>
+              <p class="text-muted small mb-0">
+                Version installée : <strong>{{ updates.status?.current || boot.version }}</strong>
+              </p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="updates.loading" @click="checkUpdates(true)">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true" /> Vérifier
+          </button>
+        </div>
+
+        <div v-if="updates.loading && !updates.status" class="d-flex align-items-center gap-2 mt-3 text-muted">
+          <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
+          <span>Vérification de la dernière release…</span>
+        </div>
+
+        <div v-if="updates.error || updates.status?.error" class="alert alert-warning py-2 mt-3 mb-0" role="alert">
+          <i class="bi bi-exclamation-triangle" aria-hidden="true" />
+          {{ updates.error || updates.status?.error }}
+          <span v-if="updates.status?.stale" class="d-block small">La dernière version connue est affichée.</span>
+        </div>
+
+        <template v-if="updates.status">
+          <div class="dashboard-update__summary mt-3">
+            <div>
+              <span class="text-muted small">Dernière version</span>
+              <p class="mb-0 fw-semibold">
+                {{ updates.status.latest || '—' }}
+                <span v-if="updates.status.available" class="badge text-bg-success ms-1">Disponible</span>
+                <span v-else-if="!updates.status.error" class="badge text-bg-secondary ms-1">À jour</span>
+              </p>
+            </div>
+            <div>
+              <span class="text-muted small">Dernière vérification</span>
+              <p class="mb-0">{{ formatDate(updates.status.checked_at) }}</p>
+            </div>
+            <div>
+              <span class="text-muted small">Source</span>
+              <p class="mb-0">
+                <a :href="updates.status.repository_url" target="_blank" rel="noopener noreferrer">{{ updates.status.repository }}</a>
+              </p>
+            </div>
+          </div>
+
+          <div v-if="updates.status.available" class="mt-3">
+            <p class="mb-2">
+              La version <strong>{{ updates.status.latest }}</strong> est disponible.
+              <a v-if="updates.status.html_url" :href="updates.status.html_url" target="_blank" rel="noopener noreferrer" class="ms-1">Voir la release</a>
+            </p>
+            <div v-if="updates.status.sha256" class="mb-3">
+              <p class="text-muted small mb-1">SHA-256 de l’archive (à comparer avec la release GitHub) :</p>
+              <code class="dashboard-update__sha">{{ updates.status.sha256 }}</code>
+            </div>
+            <p v-else class="text-muted small mb-3">
+              Le SHA-256 sera récupéré et affiché au moment de la préparation.
+            </p>
+            <div v-if="!updates.status.can_prepare && updates.status.blocked_reasons?.length" class="alert alert-secondary py-2">
+              <ul class="mb-0 small ps-3">
+                <li v-for="reason in updates.status.blocked_reasons" :key="reason">{{ reason }}</li>
+              </ul>
+            </div>
+            <button type="button" class="btn btn-primary" :disabled="!updates.status.can_prepare || updates.preparing" @click="prepareUpdate">
+              <span v-if="updates.preparing" class="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+              <i v-else class="bi bi-cloud-arrow-down me-1" aria-hidden="true" />
+              Préparer la mise à jour
+            </button>
+          </div>
+
+          <div v-if="updates.leftovers.length" class="dashboard-update__leftovers mt-3">
+            <h3 class="h6">Dossiers temporaires</h3>
+            <div v-for="item in updates.leftovers" :key="item.id" class="dashboard-update__leftover">
+              <div class="dashboard-update__leftover-head">
+                <code>updater_{{ item.id }}</code>
+                <span class="badge text-bg-light">{{ leftoverLabel(item) }}</span>
+                <span v-if="item.version" class="text-muted small">version {{ item.version }}</span>
+              </div>
+              <div class="dashboard-update__link">
+                <a :href="item.url" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary">
+                  <i class="bi bi-box-arrow-up-right" aria-hidden="true" /> Ouvrir
+                </a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @click="copyLink(item.url)">
+                  <i class="bi bi-clipboard" aria-hidden="true" /> Copier le lien
+                </button>
+                <button v-if="!item.active" type="button" class="btn btn-sm btn-outline-danger" @click="removeLeftover(item)">
+                  <i class="bi bi-trash" aria-hidden="true" /> Supprimer
+                </button>
+              </div>
+              <div v-if="item.sha256" class="dashboard-update__sha-wrap">
+                <span class="text-muted small">SHA-256 attendu :</span>
+                <code class="dashboard-update__sha">{{ item.sha256 }}</code>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
     <div class="row g-3">
       <div class="col-lg-6">
         <section class="card h-100">
@@ -116,11 +219,14 @@
 
 <script setup>
 import { onMounted, ref } from 'vue';
+import { boot } from '../lib/boot.js';
 import { useAuthStore } from '../stores/auth.js';
+import { useUpdatesStore } from '../stores/updates.js';
 import { useUsersStore } from '../stores/users.js';
 import { useUiStore } from '../stores/ui.js';
 
 const auth = useAuthStore();
+const updates = useUpdatesStore();
 const users = useUsersStore();
 const ui = useUiStore();
 const info = ref(null);
@@ -137,5 +243,71 @@ async function loadInfo() {
   }
 }
 
-onMounted(loadInfo);
+async function checkUpdates(force = false) {
+  await updates.load(force);
+}
+
+async function prepareUpdate() {
+  const latest = updates.status?.latest || '';
+  const confirmed = await ui.confirm(
+    `Préparer la mise à jour vers ${latest} ? Le code sera remplacé après confirmation dans l’utilitaire.`,
+    { title: 'Préparer la mise à jour', confirmLabel: 'Préparer', variant: 'warning' },
+  );
+  if (!confirmed) return;
+
+  try {
+    await updates.prepare();
+    ui.toast('Mise à jour préparée. Ouvrez le lien affiché ci-dessous.');
+  } catch (error) {
+    ui.error(error?.message || 'La mise à jour n’a pas pu être préparée.');
+  }
+}
+
+async function removeLeftover(item) {
+  const confirmed = await ui.confirm(
+    `Supprimer le dossier temporaire updater_${item.id} et son état ?`,
+    { title: 'Nettoyage', confirmLabel: 'Supprimer', variant: 'warning' },
+  );
+  if (!confirmed) return;
+
+  try {
+    await updates.cleanup(item.id);
+    ui.toast('Dossier temporaire supprimé.');
+  } catch (error) {
+    ui.error(error?.message || 'Le dossier n’a pas pu être supprimé.');
+  }
+}
+
+async function copyLink(url) {
+  try {
+    await navigator.clipboard.writeText(new URL(url, window.location.origin).toString());
+    ui.toast('Lien copié.');
+  } catch {
+    ui.error('La copie du lien a échoué.');
+  }
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' }).format(date);
+}
+
+function leftoverLabel(item) {
+  const labels = {
+    prepared: 'Préparée',
+    running: 'En cours',
+    paused: 'En attente',
+    done: 'Terminée',
+    error: 'En erreur',
+    orphan: 'Sans état',
+  };
+  return labels[item.status] || item.status;
+}
+
+onMounted(() => {
+  loadInfo();
+  updates.load(false);
+});
 </script>

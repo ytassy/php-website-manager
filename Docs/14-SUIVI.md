@@ -8,11 +8,11 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Élément | Valeur |
 | --- | --- |
 | Phase | Développement |
-| Version | 0.9.6 |
-| Lots terminés | 0 à 9 (code, UI, CI, release) |
-| Lot en cours | Aucun ; validation charge/OVH à effectuer |
+| Version | Voir `app/Support/Version.php` |
+| Lots terminés | 0 à 10 |
+| Lot en cours | Aucun ; test réel de la mise à jour et validation charge/OVH |
 | Prochain jalon | Release 1.0 après validation OVH et charge |
-| Date de mise à jour | 2026-12-14 |
+| Date de mise à jour | 2026-12-15 |
 
 ## 2. Avancement par lot
 

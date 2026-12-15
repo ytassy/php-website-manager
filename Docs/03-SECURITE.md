@@ -360,6 +360,26 @@ nommer ses groupes de façon neutre.
 - Les commandes de maintenance qui modifient les comptes ou la configuration
   demandent une confirmation ou un argument explicite.
 
+### 9.4 Utilitaire de mise à jour
+
+- Page PHP autonome dans `public/updater_<16 hex>/` ; l’URL aléatoire réduit
+  la découverte mais ne remplace pas HTTP Basic/IP.
+- Pas de jeton dédié : la cible est fixée par l’état préparé par le tableau de
+  bord authentifié ; aucune version, URL ou chemin n’est accepté en paramètre.
+  HTTP Basic/IP est recommandé ; le bloc `FilesMatch` de `public/.htaccess`
+  couvre `public/updater_<id>/index.php`.
+- `POST` uniquement pour les étapes, contrôle de l’origine et de
+  `Sec-Fetch-Site`, verrou `flock`, état dans `var/` (0600), aucun secret dans
+  `public/`.
+- L’utilitaire ne charge ni `vendor/autoload.php` ni les classes de `app/`.
+- SHA-256 vérifié avant décompression ; chemins d’archive validés (pas de
+  `..`, d’absolu, de backslash, de NUL ni de symlink).
+- `.htaccess`, `.htpasswd` et `.user.ini` ne sont ni supprimés ni réécrits ;
+  une nouvelle version de `.htaccess` est déposée dans `.htaccess.new`.
+- En cas d’échec, les anciens dossiers `.old-<horodatage>` sont conservés ;
+  `var/maintenance` maintient l’application en 503 pendant les étapes
+  destructives.
+
 ## 10. Secrets
 
 | Secret | Emplacement | Exposition |

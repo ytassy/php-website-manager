@@ -13,10 +13,10 @@ personnelle, ni note de travail interne.
 
 | Élément | Valeur |
 | --- | --- |
-| Version | 0.9.6 |
-| Statut | Version 0.9.6 — release candidate |
+| Version | `app/Support/Version.php` |
+| Statut | Voir la dernière release |
 | Périmètre | Conception et développement par lots |
-| Dernière mise à jour | 2026-12-13 |
+| Dernière mise à jour | 2026-12-15 |
 
 Les décisions encore ouvertes sont regroupées dans
 [`13-QUESTIONS-OUVERTES.md`](13-QUESTIONS-OUVERTES.md). Les décisions prises
@@ -41,6 +41,7 @@ sont consignées dans [`12-DECISIONS-ET-DEPENDANCES.md`](12-DECISIONS-ET-DEPENDA
 | [`13-QUESTIONS-OUVERTES.md`](13-QUESTIONS-OUVERTES.md) | Points à trancher avant ou pendant les lots. |
 | [`14-SUIVI.md`](14-SUIVI.md) | Avancement, décisions validées, blocages et prochaines actions. |
 | [`15-BRANDISATION.md`](15-BRANDISATION.md) | Logo, icône, favicon, palette et règles d'usage. |
+| [`16-MISES-A-JOUR.md`](16-MISES-A-JOUR.md) | Contrôle des releases, utilitaire autonome, SHA-256, suppressions et nettoyage. |
 
 ## Conventions
 

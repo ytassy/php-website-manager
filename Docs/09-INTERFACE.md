@@ -73,6 +73,13 @@
 Les routes sont définies dans Vue Router avec `history`. `index.php` sert la
 même coquille pour toutes les routes non API ; Apache réécrit les URLs.
 
+Le tableau de bord (`/`) comporte une carte « Mise à jour » : version
+installée, dernière version, lien vers la release, SHA-256 attendu, bouton
+« Préparer la mise à jour », lien vers l’utilitaire
+`public/updater_<id>/` et suppression des dossiers temporaires. L’utilitaire
+est une page PHP autonome, avec sa propre feuille de style et sa propre
+progression ; il ne dépend ni de Vite ni de `vendor/`.
+
 ## 4. Connexion et 2FA
 
 ### 4.1 Connexion

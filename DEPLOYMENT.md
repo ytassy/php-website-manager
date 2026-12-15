@@ -12,18 +12,23 @@ Le workflow de release vérifie que le tag correspond à
 construit l’archive.
 
 ```bash
+version="$(php -r 'require "app/Support/Version.php"; echo WebsiteManager\Support\Version::CURRENT;')"
 git add .
-git commit -m "Release 0.9.6"
-git tag -a v0.9.6 -m "PHP Website Manager 0.9.6"
+git commit -m "Release ${version}"
+git tag -a "v${version}" -m "PHP Website Manager ${version}"
 git push origin main
-git push origin v0.9.6
+git push origin "v${version}"
 ```
+
+Avant le tag, mettre à jour `app/Support/Version.php` et `version.json` avec
+la même version ; le tag doit correspondre. Le workflow de release refuse un
+écart.
 
 Le workflow produit :
 
 ```text
-build/php-website-manager-0.9.6.zip
-build/php-website-manager-0.9.6.zip.sha256
+build/php-website-manager-<version>.zip
+build/php-website-manager-<version>.zip.sha256
 ```
 
 Le ZIP contient `vendor/`, `public/assets/` et les fichiers publics : **ni
@@ -52,8 +57,9 @@ Le script :
 Vérifier l’archive :
 
 ```bash
-sha256sum -c build/php-website-manager-0.9.6.zip.sha256
-unzip -l build/php-website-manager-0.9.6.zip | head
+version="$(php -r 'require "app/Support/Version.php"; echo WebsiteManager\Support\Version::CURRENT;')"
+sha256sum -c "build/php-website-manager-${version}.zip.sha256"
+unzip -l "build/php-website-manager-${version}.zip" | head
 ```
 
 ## Déploiement sur le serveur
@@ -62,7 +68,7 @@ unzip -l build/php-website-manager-0.9.6.zip | head
 
 ```bash
 mkdir -p /home/compte/manager
-unzip php-website-manager-0.9.6.zip -d /home/compte/
+unzip php-website-manager-<version>.zip -d /home/compte/
 ```
 
 2. Créer la configuration :
@@ -126,23 +132,71 @@ Pour une création manuelle à partir de `config/users.sample.json`, voir
    signé ; à défaut, l’interface affiche un lien d’exécution et relance les
    tâches `pending`. La construction est découpée par étapes bornées.
 
-## Mise à jour de l’application via le gestionnaire
+## Mise à jour intégrée
 
-Si le dossier de l’application est masqué par une racine parente
-(`allow_sensitive_roots=false`), basculez temporairement l’option à `true` par
-FTP/panneau — `config/Configuration.php` est lui-même dans le dossier masqué.
-Mettez à jour les fichiers, vérifiez avec `bin/wm config:check`, puis remettez
-l’option à `false`. Faites une sauvegarde avant et testez une connexion après.
+La mise à jour se prépare depuis le tableau de bord (carte « Mise à jour ») :
 
-## Mise à jour
+1. vérifier la version disponible ;
+2. cliquer « Préparer la mise à jour » ;
+3. ouvrir le lien `public/updater_<id>/` ;
+4. comparer le SHA-256 attendu avec la page GitHub ;
+5. contrôler la liste des suppressions, puis cliquer « Appliquer » ;
+6. revenir au tableau de bord et supprimer le dossier temporaire.
 
-1. Faire une sauvegarde et vérifier son archive.
-2. Remplacer le code **sans écraser** `config/` ni `var/`.
-3. Conserver `config/Configuration.php`, `config/users.json` et
-   `config/credentials/`.
-4. `php bin/wm config:check`.
-5. Tester une connexion et une sauvegarde avant de supprimer l’ancienne
-   version.
+Prérequis :
+
+- PHP peut écrire dans la racine, `app/`, `bin/`, `config/`, `public/`,
+  `resources/`, `updater/` et `var/` ;
+- extensions `zip` et `curl` disponibles ;
+- accès HTTPS sortant vers `raw.githubusercontent.com`, `api.github.com`,
+  `github.com` et les hôtes de téléchargement GitHub ;
+- `updates.enabled=true` et `updates.repository` corrects ;
+- pas de checkout git (`.git`) à la racine.
+
+Protection : HTTP Basic/IP est recommandé. Le bloc `FilesMatch` de
+`public/.htaccess` couvre `public/updater_<id>/index.php` ; un exemple
+`DirectoryMatch` est fourni en commentaire. L’URL aléatoire seule n’est pas
+une authentification.
+
+Pendant les étapes 3 à 5, l’application répond 503 (`var/maintenance`). Ne
+fermez pas la page : en cas d’interruption, rechargez-la pour reprendre à
+l’étape courante. En cas d’échec, les anciens dossiers `.old-<horodatage>`
+sont conservés pour une restauration manuelle. Le détail du parcours et des
+suppressions est dans [`Docs/16-MISES-A-JOUR.md`](Docs/16-MISES-A-JOUR.md).
+
+### Première mise à jour depuis 0.9.6
+
+La version 0.9.6 ne contient pas `updater/` : la première mise à jour vers
+0.9.7 se fait manuellement (archive ou FTP). Cette version embarque ensuite
+l’utilitaire pour les suivantes.
+
+### Repli manuel (FTP ou archive)
+
+Si l’utilitaire ne peut pas écrire ou si l’instance est bloquée :
+
+1. faire une sauvegarde et vérifier son archive ;
+2. décompresser la release hors de la racine web ;
+3. conserver `config/Configuration.php`, `config/users.json`,
+   `config/credentials/`, tout `var/`, ainsi que `public/.htaccess`,
+   `public/.htpasswd` et `public/.user.ini` ;
+4. remplacer `app/`, `bin/`, `Docs/`, `resources/`, `vendor/`, `updater/` et
+   `public/` sans écraser les fichiers de configuration ni les fichiers
+   ajoutés à la main dans `public/` ;
+5. copier les fichiers racine (`README.md`, `CHANGELOG.md`, `composer.json`,
+   `composer.lock`, `version.json`, etc.) ;
+6. exécuter `php bin/wm config:check` ;
+7. tester une connexion et une sauvegarde avant de supprimer l’ancienne
+   version ;
+8. supprimer `var/maintenance` et le dossier `public/updater_*/` éventuel.
+
+### Retour arrière
+
+- Avant la clôture, les dossiers renommés `.old-<horodatage>` peuvent être
+  remis en place par FTP.
+- Après la clôture, restaurer la sauvegarde ou l’ancienne archive ; `config/`
+  et `var/` n’ont pas été remplacés.
+- Si l’application répond 503 après une réparation, supprimer
+  `var/maintenance`.
 
 Les migrations de schéma de configuration sont documentées dans
 [`CHANGELOG.md`](CHANGELOG.md). L’application n’utilise pas de base de données

@@ -10,6 +10,18 @@ use WebsiteManager\Support\Paths;
 use WebsiteManager\Support\Version;
 
 $root = dirname(__DIR__);
+if (is_file($root . '/var/maintenance')) {
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, "Une mise à jour est en cours ; réessayez plus tard.\n");
+        exit(1);
+    }
+    http_response_code(503);
+    header('Retry-After: 120');
+    header('Cache-Control: no-store, private');
+    header('Content-Type: application/json; charset=utf-8');
+    echo '{"ok":false,"error":{"code":"MAINTENANCE","message":"Une mise à jour est en cours."}}';
+    exit;
+}
 require $root . '/vendor/autoload.php';
 $isCli = PHP_SAPI === 'cli';
 

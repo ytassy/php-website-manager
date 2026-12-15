@@ -3,6 +3,14 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
+if (is_file($root . '/var/maintenance')) {
+    http_response_code(503);
+    header('Retry-After: 120');
+    header('Cache-Control: no-store, private');
+    header('Content-Type: application/json; charset=utf-8');
+    echo '{"ok":false,"error":{"code":"MAINTENANCE","message":"Une mise à jour est en cours. Réessayez dans quelques instants."}}';
+    exit;
+}
 require $root . '/vendor/autoload.php';
 
 use WebsiteManager\Controller\ApiController;

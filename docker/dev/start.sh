@@ -60,6 +60,11 @@ return [
         'log_level' => 'debug',
         'dev_vite_origin' => 'http://localhost:3000',
     ],
+    'updates' => [
+        'enabled' => false,
+        'repository' => 'https://github.com/ytassy/php-website-manager',
+        'check_ttl_minutes' => 360,
+    ],
     'security' => [
         'app_key' => '${WM_DEV_APP_KEY}',
         'https' => false,

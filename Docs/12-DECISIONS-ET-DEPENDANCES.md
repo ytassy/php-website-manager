@@ -283,6 +283,38 @@ utilisent un autre outil.
 
 ---
 
+### ADR-018 — Mise à jour par utilitaire autonome
+
+**Statut** : accepté.
+
+**Contexte** : hébergement mutualisé sans Composer ni Node ; super
+administrateurs ; pas de base applicative ; le code doit pouvoir être remplacé
+sans perdre `config/`, `var/`, `.htaccess`, `.htpasswd` ni les fichiers ajoutés
+dans `public/`.
+
+**Décision** :
+
+- contrôle de la version via `version.json` sur `raw.githubusercontent.com`
+  (cache), l’API GitHub n’étant appelée qu’à la préparation, avec repli sur
+  l’URL déterministe de l’archive et son `.sha256` ;
+- pas de jeton dédié : URL `public/updater_<16 hex>/`, `POST` + contrôle
+  d’origine + verrou, HTTP Basic recommandé ;
+- SHA-256 attendu et calculé affichés avant application ; suppressions
+  explicites dans `updater/removals.json` ;
+- remplacement en bloc de `app/`, `bin/`, `Docs/`, `resources/`, `vendor/`,
+  `updater/`, `public/assets/` et `public/brand/` ; préservation de
+  `config/`, `var/`, `.htaccess`, `.htpasswd`, `.user.ini` et des fichiers
+  ajoutés ; nouvelle version de `.htaccess` déposée dans `.htaccess.new` ;
+- maintenance `var/maintenance`, dossiers `.old` de secours, reprise et
+  nettoyage depuis le tableau de bord.
+
+**Conséquences** : PHP doit pouvoir écrire dans le code de l’application ; la
+première mise à jour depuis 0.9.6 est manuelle ; les releases ne sont pas
+signées en v1 ; `.htaccess` personnalisé à fusionner manuellement après une
+release qui le modifie.
+
+---
+
 ## 2. Dépendances PHP
 
 | Dépendance | Version | Licence | Usage | Remarque |
@@ -366,6 +398,8 @@ avec les mêmes comportements.
 - Les releases sont construites en CI, jamais depuis un poste avec des
   dépendances locales non verrouillées.
 - Les sommes de contrôle des artefacts sont publiées.
+- `version.json` est publié sur la branche par défaut ; le workflow de release
+  vérifie sa cohérence avec `app/Support/Version.php`.
 - Aucun script post-installation non maîtrisé dans les dépendances ; vérifier
   les `scripts` Composer/npm avant ajout.
 
