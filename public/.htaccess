@@ -21,6 +21,9 @@ DirectoryIndex index.php
 #      - conserver le DocumentRoot du domaine ailleurs, ou faire pointer
 #        l'alias vers public/.
 #      - vérifier que le sous-dossier est bien celui de app.base_path.
+#      - sur un mutualisé sans Alias, copier .htaccess.sample.txt en
+#        .htaccess dans www/manager-xxxxxx/ (pas dans public/) et mettre
+#        app.base_path='/manager-xxxxxx'. Voir DEPLOYMENT.md.
 #
 # 2. Protéger les points d'entrée sensibles par HTTP Basic.
 #    Le navigateur demande ces identifiants avant l'écran de connexion de

@@ -165,6 +165,22 @@
                 <code>runjobs.php</code>. Les exemples Apache sont commentés dans
                 <code>public/.htaccess</code> ; le fichier <code>.htpasswd</code> doit rester hors de <code>public/</code>.
               </li>
+              <li>
+                <strong>Vérifiez que seul le dossier <code>public/</code> est accessible depuis Internet</strong>
+                L’application expose <code>public/</code> et garde
+                <code>app/</code>, <code>config/</code>, <code>var/</code> et
+                <code>vendor/</code> privés. L’idéal est de faire pointer la
+                racine web sur <code>public/</code>. Sinon, sur un mutualisé
+                sans Alias, déployez dans <code>www/manager-xxxxxx/</code>, copiez
+                <code>.htaccess.sample.txt</code> en <code>.htaccess</code>
+                dans ce dossier (pas dans <code>public/</code>), mettez
+                <code>app.base_path</code> à <code>/manager-xxxxxx</code> et ouvrez
+                <code>https://votre-site/manager-xxxxxx/</code>.
+                <code>/manager-xxxxxx/public/...</code> et les dossiers privés sont
+                refusés. Si possible, préférez une racine web pointant sur
+                <code>public/</code> ou un lien symbolique : le rewrite est un
+                garde-fou, pas une garantie.
+              </li>
             </ul>
           </div>
         </section>

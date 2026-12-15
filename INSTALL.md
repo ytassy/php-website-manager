@@ -222,6 +222,12 @@ par exemple `/manager-7f3c/`, et de le déclarer dans `app.base_path`. Le fichie
 [`public/.htaccess`](public/.htaccess) contient des exemples commentés pour
 protéger `index.php` et `api.php` par HTTP Basic et/ou restriction IP.
 
+Sur un mutualisé sans Alias, copier
+[`.htaccess.sample.txt`](.htaccess.sample.txt) en `.htaccess` dans le dossier
+de l’application (`www/manager-xxxxxx/`), mettre `app.base_path = '/manager-xxxxxx'` et
+ouvrir `https://exemple.fr/manager-xxxxxx/`. Voir
+[`DEPLOYMENT.md`](DEPLOYMENT.md#déploiement-sur-le-serveur).
+
 ## Archives
 
 `app.archive_dir` est configurable (chemin absolu, hors `public/`,

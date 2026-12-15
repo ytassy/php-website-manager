@@ -19,6 +19,10 @@ La branche `main` et la dernière release sont maintenues.
 - Le code PHP des sites sauvegardés n’est pas exécuté par l’application, mais
   les archives peuvent contenir des secrets de site.
 - Placer `public/` comme seule racine web.
+- Sur un mutualisé sans Alias, copier `.htaccess.sample.txt` en `.htaccess`
+  dans `www/manager-xxxxxx/` et mettre `app.base_path = '/manager-xxxxxx'`. Le rewrite sert
+  `public/` et bloque les dossiers privés ; il reste une barrière `.htaccess`
+  (les fichiers sont sous la racine web). Préférer DocumentRoot/symlink.
 - Laisser `file_manager.allow_sensitive_roots=false`. Une racine parente est
   acceptée, mais le dossier du projet est masqué et inaccessible. L’activer
   révèle le projet et permet d’éditer son code et ses secrets.

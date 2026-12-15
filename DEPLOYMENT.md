@@ -106,6 +106,25 @@ Alias /manager-7f3c /home/compte/php-website-manager/public
 
 Puis `app.base_path` vaut `/manager-7f3c`.
 
+### Mutualisé sans Alias : repli par rewrite
+
+`Alias` et `<Directory>` exigent un accès vhost. Sinon :
+
+1. Déployer l’application dans `www/manager-xxxxxx/` (le dossier qui contient
+   `app/`, `config/`, `public/`, `var/`, `vendor/`).
+2. Copier [`.htaccess.sample.txt`](.htaccess.sample.txt) en `.htaccess` dans
+   ce dossier, pas dans `public/`.
+3. Mettre `app.base_path = '/manager-xxxxxx'` dans `config/Configuration.php`.
+4. Ouvrir `https://exemple.fr/manager-xxxxxx/`.
+
+Le `.htaccess` sert `public/` en interne et refuse les dossiers privés ainsi
+que `/manager-xxxxxx/public/` en 404. Les fichiers privés restent sous la racine
+web : si l’hébergeur ignore `.htaccess`, ils redeviennent accessibles. Si
+possible, préférer une racine web sur `public/` ou un symlink.
+
+Vérifier : `/manager-xxxxxx/` s’ouvre, `/manager-xxxxxx/config/Configuration.php` et
+`/manager-xxxxxx/public/` répondent 404.
+
 4. Vérifier :
 
 ```bash

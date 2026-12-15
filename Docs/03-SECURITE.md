@@ -464,6 +464,11 @@ nommer ses groupes de façon neutre.
   Les robots et scanners testent massivement `/`, `/admin`, `/manager` et les
   chemins connus. Ce sous-dossier réduit l'exposition mais **ne remplace pas**
   l'authentification.
+- **Mutualisé sans Alias** : copier `.htaccess.sample.txt` en `.htaccess`
+  dans `www/manager-xxxxxx/` et mettre `app.base_path = '/manager-xxxxxx'`. Le rewrite sert
+  `public/`, refuse les dossiers privés et `/manager-xxxxxx/public/` en 404, sans
+  redirection externe. Limite : les fichiers restent sous la racine web ;
+  préférer une racine web sur `public/` ou un symlink.
 - **Protection des entrées** : ajouter, selon l'hébergement, une
   authentification HTTP Basic ou une liste d'IP sur `index.php` et `api.php`.
   Le navigateur demande alors Basic avant l'écran de connexion ; les clients

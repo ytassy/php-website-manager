@@ -1,0 +1,57 @@
+# =============================================================================
+# PHP Website Manager — modèle de .htaccess pour mutualisé sans Alias
+# =============================================================================
+#
+# UTILISATION
+#
+#   1. Déployer l'application dans www/manager-xxxxxx/ (le dossier qui contient
+#      app/, config/, public/, var/, vendor/, updater/...).
+#   2. Copier ce fichier dans ce dossier sous le nom .htaccess :
+#         cp .htaccess.sample.txt .htaccess
+#      Ne pas le mettre dans public/ : public/.htaccess est déjà fourni.
+#   3. Dans config/Configuration.php, mettre :
+#         'app' => [ 'base_path' => '/manager-xxxxxx', ... ],
+#   4. Ouvrir https://exemple.fr/manager-xxxxxx/. C'est tout.
+#
+#   Vérifier : /manager-xxxxxx/ s'ouvre ; /manager-xxxxxx/config/Configuration.php et
+#   /manager-xxxxxx/public/ répondent 404.
+#
+#   Le fichier est lu par Apache dans www/manager-xxxxxx/ : le préfixe /manager-xxxxxx/ est
+#   retiré avant les règles. public/$1 désigne donc /www/manager-xxxxxx/public/$1,
+#   et l'URL reste /manager-xxxxxx/... . Le dossier public/ n'est servi que sous
+#   /manager-xxxxxx/ ; /manager-xxxxxx/public/... répond 404.
+#
+#   Si l'hébergeur peut pointer le DocumentRoot sur public/ (ou via un
+#   symlink), c'est préférable : ce fichier n'est alors pas nécessaire.
+#
+#   Limites : les fichiers privés restent physiquement sous la racine web ;
+#   si l'hébergeur ignore .htaccess, ils redeviennent accessibles. HTTPS et
+#   HTTP Basic sont recommandés.
+# =============================================================================
+
+Options -Indexes -MultiViews
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Dossiers privés et .git : 404, sans redirection.
+    RewriteRule ^(?:app|bin|config|docker|scripts|tests|var|vendor|Docs|resources|updater|\.git)(?:/|$) - [R=404,L,NC]
+
+    # /manager-xxxxxx/public/... n'est pas une URL publique : 404, sans redirection.
+    RewriteRule ^public(?:/|$) - [R=404,L,NC]
+
+    # Tout le reste est servi depuis public/ (réécriture interne).
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Fichiers racine non publics.
+<FilesMatch "(^\.|\.(?:md|markdown|json|lock|sql|log|sh|yml|yaml|ini|dist|example|bak|swp|tmp)$)">
+    Require all denied
+</FilesMatch>
+<FilesMatch "^(?:composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml.*|vite\.config\..*|LICENSE|version\.json)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+</IfModule>
