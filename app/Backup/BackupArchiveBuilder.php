@@ -455,7 +455,7 @@ final class BackupArchiveBuilder
                 'abs' => $real,
                 'rel' => '',
                 'depth' => 0,
-                'names' => array_values($names),
+                'names' => $names,
                 'offset' => 0,
             ]],
             'files' => 0,
@@ -521,7 +521,7 @@ final class BackupArchiveBuilder
                     'abs' => $child,
                     'rel' => $childRel,
                     'depth' => $depth + 1,
-                    'names' => array_values($children),
+                    'names' => $children,
                     'offset' => 0,
                 ];
                 continue;

@@ -4,6 +4,15 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.10] — 2026-12-17
+
+### Corrigé
+
+- Analyse statique (PHPStan niveau 6) : `array_values()` inutiles retirés dans
+  l’analyse des sources, type itérable du paramètre `$dbSource` de
+  `restoreTable()` documenté et `is_array()` redondant retiré. Aucun changement
+  de comportement.
+
 ## [0.9.9] — 2026-12-17
 
 ### Corrigé

@@ -6,5 +6,5 @@ namespace WebsiteManager\Support;
 
 final class Version
 {
-    public const CURRENT = '0.9.9';
+    public const CURRENT = '0.9.10';
 }

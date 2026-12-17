@@ -670,7 +670,9 @@ final class RestoreService
         ];
     }
 
-    /** @param array<string, mixed> $session */
+    /** @param array<string, mixed> $session
+     *  @param array<string, mixed> $dbSource
+     */
     private function restoreTable(array &$session, PDO $pdo, array &$dbSource, int $index, float $deadline): void
     {
         $table = &$dbSource['tables'][$index];
@@ -900,7 +902,7 @@ final class RestoreService
     {
         try {
             foreach ($this->backups->sources($this->backups->group($group)) as $source) {
-                if (is_array($source) && ($source['id'] ?? '') === $sourceId) {
+                if (($source['id'] ?? '') === $sourceId) {
                     return $source;
                 }
             }
