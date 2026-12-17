@@ -147,7 +147,9 @@ Utilisé après une reprise de session ou pour vérifier l'expiration.
 ```
 
 - Succès sans 2FA : `{"authenticated": true, "user": …, "csrf": "…"}`.
-- Succès avec 2FA : `{"two_factor_required": true, "challenge": {"expires_in": 600}}`.
+- Succès avec 2FA : `{"two_factor_required": true, "method": "email|telegram_code|telegram_number", "hint": "…", "expires_in": 600}`.
+  - `telegram_number` ajoute `number` (le nombre à comparer) et
+    `challenge: {id, expires_in}`. Le nombre n'est pas envoyé dans Telegram.
 - Échec : `AUTH_INVALID` générique. Aucun compteur exposé.
 - `csrf` peut être fourni dans le corps pour le bootstrap initial, en plus de
   l'en-tête.
@@ -158,28 +160,78 @@ Utilisé après une reprise de session ou pour vérifier l'expiration.
 {"action": "auth.verify", "code": "123456"}
 ```
 
-- Vérifie le code de la session intermédiaire.
+- Vérifie le code de la session intermédiaire pour les méthodes `email` et
+  `telegram_code`.
 - Succès : session authentifiée, nouveau CSRF, utilisateur.
 - Échec : `AUTH_INVALID`, tentative comptée ; au-delà de 5, session
-  intermédiaire invalidée.
+  intermédiaire invalidée. Une méthode `telegram_number` refuse `auth.verify`.
+- Le challenge est invalidé si `auth_version` ou la destination (e-mail/chat)
+  a changé depuis la vérification du mot de passe.
 - Le code n'est jamais renvoyé ni journalisé.
 
-### 5.5 `auth.resend`
+### 5.5 `auth.status`
 
-Renvoie un code si le délai est respecté. Réponse générique :
-`{"sent": true, "retry_after": 60}`.
+```json
+{"action": "auth.status"}
+```
 
-### 5.6 `auth.logout`
+Relève l'état de la vérification en cours. Action publique, CSRF exigé, liée à
+la session intermédiaire.
+
+- En attente : `{"two_factor_required": true, "method": …, "hint": …, "number": "42", "expires_in": 540}`.
+- Validée (Telegram) : session authentifiée, nouveau CSRF, `authenticated: true`.
+- Refusée : `{"two_factor_required": false, "refused": true, "message": "…"}`.
+- Expirée : `{"two_factor_required": false, "expired": true, "message": "…"}`.
+- En mode `telegram_number`, cet appel déclenche aussi la relève des mises à
+  jour Telegram si aucun webhook n'est enregistré.
+- Si le compte a été révoqué (`auth_version`) ou si la destination a changé,
+  la réponse passe à `expired: true` et le challenge est supprimé.
+
+### 5.6 `auth.resend`
+
+Renvoie le code ou une nouvelle demande Telegram si le délai est respecté.
+Réponse : `{"method": …, "number": "42", "retry_after": 60, …}`.
+`number` n'est présent que pour `telegram_number`.
+
+### 5.7 `auth.logout`
 
 Détruit la session, expire le cookie, répond `ok`. Toujours idempotent.
 
-### 5.7 `account.*`
+### 5.8 `account.*`
 
 | Action | Paramètres | Effet |
 | --- | --- | --- |
 | `account.profile` | `display_name`, `email` | Met à jour le profil ; e-mail vérifié par format. |
 | `account.password` | `current_password`, `new_password` | Vérifie l'ancien, hache, incrémente `auth_version`, déconnecte les autres sessions. |
-| `account.two_factor` | `enabled` | Active/désactive ; exige le mot de passe actuel. |
+| `account.two_factor` | `enabled`, `password` | Active/désactive la méthode courante ; exige le mot de passe actuel. |
+| `account.mfa` | `{}` | Renvoie `{two_factor, method, methods[], telegram{configured,linked,username,link_hint,linked_at,bot_username}}`. |
+| `account.mfa.update` | `enabled`, `method`, `password` | Enregistre la méthode (`email`, `telegram_code`, `telegram_number`) et l'activation ; exige le mot de passe. |
+| `account.telegram.link.start` | `password` | Génère un code d'appairage : `{code,url,expires_at,expires_in}`. Refusé si un chat est déjà associé (dissociation préalable requise). |
+| `account.telegram.link.status` | `{}` | Relève la mise à jour Telegram et renvoie `{linked, user, mfa}`. |
+| `account.telegram.unlink` | `password` | Dissocie le chat ; une méthode Telegram repasse en `email`. |
+| `account.telegram.test` | `password` | Envoie un message de test dans le chat associé. |
+
+Exemple de réponse `account.mfa` :
+
+```json
+{
+  "two_factor": true,
+  "method": "telegram_number",
+  "methods": [
+    {"id": "email", "available": true},
+    {"id": "telegram_code", "available": true},
+    {"id": "telegram_number", "available": true}
+  ],
+  "telegram": {
+    "configured": true,
+    "linked": true,
+    "username": "mon_compte",
+    "link_hint": "••••6789",
+    "linked_at": "2026-12-17T15:00:00+00:00",
+    "bot_username": "mon_bot_mfa"
+  }
+}
+```
 
 ## 6. Fichiers
 
@@ -393,6 +445,7 @@ GET|POST /runjobs.php?token=<jeton>
 GET|POST /runjobs.php?token=<jeton>&group=site-principal
 GET|POST /runjobs.php?token=<jeton>&groups=site-a,site-b
 GET|POST /runjobs.php?token=<jeton>&pending=1
+GET|POST /runjobs.php?token=<jeton>&group=site-principal&pending=1
 GET|POST /runjobs.php?job=<uuid>&exp=<ts>&sig=<hmac>
 GET|POST /runjobs.php?token=<jeton>&job=<uuid>
 ```
@@ -401,9 +454,13 @@ GET|POST /runjobs.php?token=<jeton>&job=<uuid>
   - sans paramètre de groupe : exécute **immédiatement tous les groupes
     activés** ;
   - `group` ou `groups` : exécute la sélection immédiatement ;
-  - `pending=1` : traite en plus les tâches créées par l'interface et restées
-    en attente.
+  - `pending=1` : traite les tâches en attente ; avec un jeton limité à un
+    groupe, ajouter `group=<id>` pour restreindre la reprise à ce groupe.
   - Aucune heure d'exécution n'est configurée : c'est l'appel qui déclenche.
+- L'autorisation du jeton ou de la signature est vérifiée **avant** de lire la
+  tâche : une tâche terminée ne renvoie pas ses métadonnées sans preuve. La
+  vérification d'un jeton lit l'état sans le modifier (pas de passage
+  automatique en `interrupted`).
 - Capacité signée (`job`, `exp`, `sig`) : exécute uniquement cette tâche,
   expire en 15 minutes ; c'est le lien d'exécution proposé par l'interface. Le
   jeton de tâche historique reste accepté pour la même portée.
@@ -417,8 +474,9 @@ GET|POST /runjobs.php?token=<jeton>&job=<uuid>
 
 - `404` sans jeton valide ; `429` trop fréquent ; `409` verrou occupé.
 - Aucune erreur détaillée, aucun log complet.
-- CLI : sans argument, tous les groupes ; `--group`, `--groups`, `--pending`,
-  `--job`, `--list`, `--status`, `--verbose`.
+- CLI : sans argument, tous les groupes ; `--group`, `--groups`, `--pending`
+  (avec `--group` pour restreindre la reprise), `--job`, `--list`, `--status`,
+  `--verbose`.
 
 ## 11. Limites et validation
 

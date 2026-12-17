@@ -22,13 +22,14 @@ flowchart LR
     API -.->|déclenchement interne| Runner
 ```
 
-Trois points d'entrée publics, un seul dossier exposé (`public/`).
+Quatre points d'entrée publics, un seul dossier exposé (`public/`).
 
 | Fichier | Rôle | Accès |
 | --- | --- | --- |
 | `public/index.php` | Coquille HTML de l'application Vue, injection du bootstrap. | Navigateur authentifié ou page de connexion. |
 | `public/api.php` | API JSON : session, fichiers, sauvegardes, restaurations, réglages. | Session + CSRF, même origine. |
 | `public/runjobs.php` | Exécuteur des tâches de sauvegarde et de transfert. | CLI local, URL à jeton, appel interne. |
+| `public/telegram.php` | Webhook Telegram (validation par numéro, appairage). | Secret `X-Telegram-Bot-Api-Secret-Token` dérivé de `app_key`. |
 
 Le code, la configuration, `vendor/` et `var/` sont **hors** de la racine web.
 L'utilisateur pointe le DocumentRoot de l'hébergement sur `public/`.
@@ -39,6 +40,7 @@ L'utilisateur pointe le DocumentRoot de l'hébergement sur `public/`.
 php-website-manager/
 ├── app/                         Code PHP applicatif (namespace WebsiteManager\)
 │   ├── Auth/                    Comptes, sessions, 2FA, limitation de débit
+│   │   └── Telegram/            Bot, challenges, webhook, appairage
 │   ├── Backup/                  Moteur de sauvegarde
 │   │   ├── Archive/             Écriture/lecture ZIP, chiffrement, manifeste
 │   │   ├── Database/            Dumper JSONL, export SQL, restauration
@@ -83,6 +85,7 @@ php-website-manager/
 ├── var/                         État privé, ignoré par Git, 0700
 │   ├── backups/                 Archives locales + fichiers .meta.json
 │   ├── sessions/                Sessions PHP
+│   ├── mfa/                     Challenges Telegram et codes d'appairage
 │   ├── jobs/                    Tâches et journaux
 │   ├── restores/                Sessions de restauration
 │   ├── mirrors/                 Miroirs IMAP et Drive

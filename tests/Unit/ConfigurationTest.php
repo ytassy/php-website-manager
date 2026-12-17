@@ -113,6 +113,14 @@ final class ConfigurationTest extends TestCase
         Configuration::fromArray($values, $this->temp->path());
     }
 
+    public function testPlaceholderAppKeyIsRejected(): void
+    {
+        $values = $this->values();
+        $values['security']['app_key'] = 'remplacer-par-une-cle-aleatoire-de-64-caracteres';
+        $this->expectException(ConfigurationException::class);
+        Configuration::fromArray($values, $this->temp->path());
+    }
+
     public function testUsersFileMustNotBePublic(): void
     {
         $values = $this->values();

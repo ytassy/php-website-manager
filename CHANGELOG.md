@@ -4,6 +4,65 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [Non publié]
+
+### Ajouté
+
+- Double authentification Telegram, par compte, avec deux modes : code à
+  6 chiffres dans Telegram et **validation par correspondance de numéro**
+  (un numéro s’affiche sur l’écran de connexion, l’utilisateur appuie sur le
+  même numéro dans Telegram ; le nombre correct n’est jamais écrit dans le
+  message).
+- Appairage du chat Telegram par code à usage unique (`/start <code>`) depuis
+  « Mon compte », avec confirmation par le bot.
+- Configuration `security.two_factor.telegram` (`enabled`, `bot_token`,
+  `bot_username`, `delivery`, `timeout`, `link_ttl_minutes`).
+- Webhook public `public/telegram.php`, protégé par un secret dérivé de
+  `security.app_key`, et repli automatique sur `getUpdates` quand aucun webhook
+  n’est enregistré.
+- CLI : `telegram:webhook --set|--delete|--info`, `user:2fa --method=`,
+  `--chat-id=`, `--unlink-telegram`.
+- API : `auth.status`, `account.mfa`, `account.mfa.update`,
+  `account.telegram.link.start|status|unlink|test`.
+- Tests unitaires du challenge Telegram, du service (numéro, refus, appairage)
+  et du modèle de comptes.
+
+### Modifié
+
+- `auth.login` et `auth.resend` renvoient la méthode de 2FA, l’indice de
+  destination et, le cas échéant, le numéro à comparer.
+- Les comptes existants sans `mfa_method` restent en 2FA e-mail.
+- La page de vérification affiche un numéro à comparer pour la méthode
+  Telegram, ou un code à 6 chiffres pour les autres méthodes.
+- Le tableau des comptes indique la méthode de 2FA réellement utilisée.
+
+### Sécurité
+
+- Le numéro Telegram n’est jamais inclus dans le message envoyé par le bot ;
+  seuls cinq boutons numériques et un bouton « Ce n’est pas moi » le sont.
+- Un challenge n’est consommé qu’après validation de la session, du compte et
+  du chat. Une seule réponse numérique est acceptée : un numéro erroné refuse
+  la demande.
+- Les challenges en attente sont liés à `auth_version` et à la destination du
+  second facteur : un changement de mot de passe, de méthode, d’e-mail ou de
+  chat les invalide (e-mail et Telegram).
+- Un lien d’appairage est lié à `auth_version`, révoqué à chaque changement de
+  mot de passe, de méthode, d’activation ou de dissociation. Un nouveau lien
+  exige que le chat existant soit d’abord dissocié.
+- L’association d’un chat ne révoque pas la session en cours ; changer de
+  méthode ou activer/désactiver la 2FA incrémente `auth_version`.
+- `security.app_key` refuse les valeurs d’exemple (secret de webhook prévisible).
+- Une méthode Telegram ne peut plus être écrite sans chat, même 2FA désactivée ;
+  les anciens enregistrements incohérents restent lisibles et réparables.
+- Appairage Telegram atomique sous le verrou du compte : version
+  d’authentification revérifiée et refus si un chat est déjà associé.
+- Décision du numéro Telegram et enregistrement du statut sous le même verrou :
+  une seule réponse peut clore le challenge.
+- Worker de sauvegarde : l’autorisation est vérifiée avant de renvoyer une
+  tâche terminée, `runPending()` respecte la portée de groupe du jeton, et la
+  vérification d’un jeton ne modifie plus l’état de la tâche.
+- Repli audité sur l’e-mail si Telegram est désactivé ou dissocié.
+
 ## [0.9.7] — 2026-12-15
 
 ### Ajouté

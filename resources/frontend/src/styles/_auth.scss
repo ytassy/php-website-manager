@@ -78,3 +78,32 @@
     font-size: 0.85rem;
   }
 }
+
+.two-factor-number {
+  padding: 0.5rem 0 1rem;
+  text-align: center;
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    height: 4rem;
+    margin-bottom: 0.9rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, #229ed9 14%, transparent);
+    color: #229ed9;
+    font-size: 2rem;
+  }
+
+  &__value {
+    margin: 0.35rem auto 0;
+    font-size: 2.75rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.25em;
+    font-variant-numeric: tabular-nums;
+    color: var(--wm-primary);
+    text-indent: 0.25em;
+  }
+}

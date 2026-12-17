@@ -75,14 +75,18 @@ final class AccountRepository
         string $displayName,
         string $password,
         bool $twoFactor = false,
+        string $mfaMethod = Account::MFA_EMAIL,
+        ?string $telegramChatId = null,
+        ?string $telegramUsername = null,
     ): Account {
         $id = trim($id);
         $email = mb_strtolower(trim($email));
         $displayName = trim($displayName);
         $this->assertIdentity($id, $email, $displayName);
         $this->hasher->assertPolicy($password, $id, $email);
+        $this->assertMfa($mfaMethod, $telegramChatId, $telegramUsername);
 
-        return $this->withLock(function () use ($id, $email, $displayName, $password, $twoFactor): Account {
+        return $this->withLock(function () use ($id, $email, $displayName, $password, $twoFactor, $mfaMethod, $telegramChatId, $telegramUsername): Account {
             $raw = $this->readRaw();
             if (count($raw['users']) >= $this->maxUsers) {
                 throw new AccountException('Le nombre maximal de comptes est atteint.');
@@ -102,6 +106,10 @@ final class AccountRepository
                 $displayName,
                 $this->hasher->hash($password),
                 $twoFactor,
+                $mfaMethod,
+                $telegramChatId === null ? null : Account::assertChatId($telegramChatId),
+                $telegramUsername,
+                $telegramChatId === null ? null : $now,
                 true,
                 false,
                 1,
@@ -149,6 +157,48 @@ final class AccountRepository
                 }
                 $twoFactor = $changes['two_factor'];
             }
+            $mfaMethod = $current->mfaMethod;
+            if (array_key_exists('mfa_method', $changes)) {
+                if (!is_string($changes['mfa_method'])
+                    || !in_array($changes['mfa_method'], Account::MFA_METHODS, true)) {
+                    throw new AccountException('Méthode de double authentification invalide.');
+                }
+                $mfaMethod = $changes['mfa_method'];
+            }
+            $telegramChatId = $current->telegramChatId;
+            if (array_key_exists('telegram_chat_id', $changes)) {
+                $telegramChatId = $changes['telegram_chat_id'] === null
+                    ? null : Account::assertChatId($changes['telegram_chat_id']);
+            }
+            $telegramUsername = $current->telegramUsername;
+            if (array_key_exists('telegram_username', $changes)) {
+                $value = $changes['telegram_username'];
+                if ($value !== null && (!is_string($value) || $value === '' || mb_strlen($value) > 64)) {
+                    throw new AccountException('Identifiant Telegram invalide.');
+                }
+                $telegramUsername = $value;
+            }
+            $telegramLinkedAt = $current->telegramLinkedAt;
+            if (array_key_exists('telegram_linked_at', $changes)) {
+                $value = $changes['telegram_linked_at'];
+                if ($value !== null && (!is_string($value) || $value === '')) {
+                    throw new AccountException('Date d\'association Telegram invalide.');
+                }
+                $telegramLinkedAt = $value;
+            }
+            $mfaChanged = false;
+            foreach (['two_factor', 'mfa_method', 'telegram_chat_id', 'telegram_username', 'telegram_linked_at'] as $key) {
+                if (array_key_exists($key, $changes)) {
+                    $mfaChanged = true;
+                    break;
+                }
+            }
+            // Ne pas bloquer la correction d'un ancien compte incohérent qui
+            // ne touche pas aux réglages de 2FA. Toute écriture MFA est
+            // strictement validée.
+            if ($mfaChanged) {
+                $this->assertMfa($mfaMethod, $telegramChatId, $telegramUsername);
+            }
             $active = $current->active;
             if (array_key_exists('active', $changes)) {
                 if (!is_bool($changes['active'])) {
@@ -167,16 +217,74 @@ final class AccountRepository
                 $mustChange = $changes['must_change_password'];
             }
 
-            $bump = ($twoFactor !== $current->twoFactor) || ($active !== $current->active);
+            // L'association d'un chat Telegram ne révoque pas la session en
+            // cours : elle a lieu hors session (webhook/polling) et la page
+            // Compte doit rester utilisable. La méthode et l'activation, elles,
+            // révoquent les autres sessions.
+            $bump = ($twoFactor !== $current->twoFactor)
+                || ($active !== $current->active)
+                || ($mfaMethod !== $current->mfaMethod);
             $updated = new Account(
                 $current->id,
                 $email,
                 $displayName,
                 $current->passwordHash,
                 $twoFactor,
+                $mfaMethod,
+                $telegramChatId,
+                $telegramUsername,
+                $telegramLinkedAt,
                 $active,
                 $mustChange,
                 $current->authVersion + ($bump ? 1 : 0),
+                $current->createdAt,
+                gmdate('c'),
+            );
+            $raw['users'][$index] = $updated->toArray();
+            $this->writeRaw($raw);
+            return $updated;
+        });
+    }
+
+    /**
+     * Associe un chat Telegram de façon atomique : sous le verrou du fichier,
+     * vérifie que la version d'authentification n'a pas changé et qu'aucun
+     * chat n'a été associé entre-temps.
+     */
+    public function linkTelegram(
+        string $id,
+        string $chatId,
+        ?string $telegramUsername,
+        int $expectedAuthVersion,
+    ): Account {
+        $chatId = Account::assertChatId($chatId);
+        if ($telegramUsername !== null && ($telegramUsername === '' || mb_strlen($telegramUsername) > 64)) {
+            throw new AccountException('Identifiant Telegram invalide.');
+        }
+
+        return $this->withLock(function () use ($id, $chatId, $telegramUsername, $expectedAuthVersion): Account {
+            $raw = $this->readRaw();
+            $index = $this->indexOf($raw, $id);
+            $current = Account::fromArray($raw['users'][$index]);
+            if (!$current->active || $current->authVersion !== $expectedAuthVersion) {
+                throw new AccountException('Lien d\'appairage expiré ou révoqué.');
+            }
+            if ($current->telegramChatId !== null) {
+                throw new AccountException('Un chat Telegram est déjà associé à ce compte.');
+            }
+            $updated = new Account(
+                $current->id,
+                $current->email,
+                $current->displayName,
+                $current->passwordHash,
+                $current->twoFactor,
+                $current->mfaMethod,
+                $chatId,
+                $telegramUsername,
+                gmdate('c'),
+                $current->active,
+                $current->mustChangePassword,
+                $current->authVersion,
                 $current->createdAt,
                 gmdate('c'),
             );
@@ -199,6 +307,10 @@ final class AccountRepository
                 $current->displayName,
                 $this->hasher->hash($password),
                 $current->twoFactor,
+                $current->mfaMethod,
+                $current->telegramChatId,
+                $current->telegramUsername,
+                $current->telegramLinkedAt,
                 $current->active,
                 $mustChange,
                 $current->authVersion + 1,
@@ -250,6 +362,25 @@ final class AccountRepository
             }
         }
         return $count;
+    }
+
+    private function assertMfa(
+        string $mfaMethod,
+        ?string $telegramChatId,
+        ?string $telegramUsername,
+    ): void {
+        if (!in_array($mfaMethod, Account::MFA_METHODS, true)) {
+            throw new AccountException('Méthode de double authentification invalide.');
+        }
+        if ($telegramChatId !== null) {
+            Account::assertChatId($telegramChatId);
+        }
+        if ($telegramUsername !== null && ($telegramUsername === '' || mb_strlen($telegramUsername) > 64)) {
+            throw new AccountException('Identifiant Telegram invalide.');
+        }
+        if ($mfaMethod !== Account::MFA_EMAIL && $telegramChatId === null) {
+            throw new AccountException('La double authentification Telegram exige un chat associé.');
+        }
     }
 
     private function assertIdentity(string $id, string $email, string $displayName): void

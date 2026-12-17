@@ -29,6 +29,10 @@ Structure d’un compte dans le tableau `users` :
     "display_name": "Administrateur",
     "password_hash": "<hash Argon2id généré>",
     "two_factor": true,
+    "mfa_method": "email",
+    "telegram_chat_id": null,
+    "telegram_username": null,
+    "telegram_linked_at": null,
     "active": true,
     "must_change_password": false,
     "auth_version": 1,
@@ -38,6 +42,23 @@ Structure d’un compte dans le tableau `users` :
 ```
 
 Le fichier complet doit contenir `{"schema": 1, "users": [ ... ]}`.
+
+- `mfa_method` : `email` (défaut), `telegram_code` ou `telegram_number`.
+  Absent, il vaut `email` ; les anciens fichiers restent donc valides.
+- `telegram_chat_id` : identifiant du chat privé associé au compte, rempli
+  automatiquement par le bot lors de l’appairage. Obligatoire pour les deux
+  méthodes Telegram.
+- `telegram_username` / `telegram_linked_at` : informations d’affichage et
+  date d’association. Modifiables par le CLI :
+
+```bash
+php bin/wm user:2fa --id=admin --enable --method=telegram_number --chat-id=123456789
+php bin/wm user:2fa --id=admin --disable
+php bin/wm user:2fa --id=admin --unlink-telegram
+```
+
+La méthode Telegram n’est proposée que si `security.two_factor.telegram` est
+activé et configuré. Voir `Docs/04-CONFIGURATION.md`.
 
 
 ## Générer un hash Argon2id manuellement

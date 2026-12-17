@@ -28,6 +28,7 @@ final class BackupRunnerDispatchTest extends TestCase
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
+        $values['security']['app_key'] = str_repeat('a', 64);
         $values['app']['data_dir'] = $this->temp->path('var');
         $values['app']['archive_dir'] = $this->temp->path('archives');
         $values['security']['users_file'] = $this->temp->path('users.json');

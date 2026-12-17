@@ -76,11 +76,21 @@ final class BackupJobStore
     /** @return array<string, mixed> */
     public function get(string $id): array
     {
+        return $this->refreshRunning($this->readJob($id));
+    }
+
+    /**
+     * Lecture brute, sans transition d'état (utilisée avant autorisation).
+     *
+     * @return array<string, mixed>
+     */
+    private function readJob(string $id): array
+    {
         $path = $this->path($id);
         if (!is_file($path)) {
             throw new BackupException('Tâche introuvable.');
         }
-        return $this->refreshRunning(JsonFile::read($path, 1048576));
+        return JsonFile::read($path, 1048576);
     }
 
     /** @return list<array<string, mixed>> */
@@ -99,10 +109,16 @@ final class BackupJobStore
     }
 
     /** @return array<string, mixed>|null */
-    public function findPending(): ?array
+    public function findPending(?string $group = null): ?array
     {
         foreach (array_reverse($this->list(100)) as $job) {
-            if (($job['status'] ?? '') === 'pending') return $job;
+            if (($job['status'] ?? '') !== 'pending') {
+                continue;
+            }
+            if ($group !== null && (string) ($job['group'] ?? '') !== $group) {
+                continue;
+            }
+            return $job;
         }
         return null;
     }
@@ -165,7 +181,9 @@ final class BackupJobStore
 
     public function verifyToken(string $id, string $token): bool
     {
-        $job = $this->get($id);
+        // Vérifier un jeton ne doit pas modifier l'état de la tâche (par
+        // exemple la marquer interrompue avant même de rejeter le jeton).
+        $job = $this->readJob($id);
         $expires = (string) ($job['token_expires_at'] ?? '');
         if ($expires === '' || strtotime($expires) < time()) return false;
         return hash_equals((string) ($job['token_hash'] ?? ''), hash('sha256', $token));

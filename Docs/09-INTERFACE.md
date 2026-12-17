@@ -56,7 +56,7 @@
 | Route | Écran | Accès |
 | --- | --- | --- |
 | `/login` | Connexion | Public |
-| `/login/2fa` | Code de double authentification | Session intermédiaire |
+| `/login/2fa` | Code ou validation de double authentification | Session intermédiaire |
 | `/files` | Gestionnaire de fichiers | Authentifié |
 | `/files/edit` | Fenêtre d'édition (au-dessus de `/files`) | Authentifié |
 | `/backups` | Groupes, tâches, archives, services S3/notifications | Authentifié |
@@ -97,14 +97,29 @@ progression ; il ne dépend ni de Vite ni de `vendor/`.
   minutes. ».
 - Le bouton est désactivé pendant la requête ; pas de double soumission.
 
-### 4.2 Code 2FA
+### 4.2 Code 2FA (e-mail ou Telegram)
 
 - Champ code à 6 chiffres, `autocomplete="one-time-code"`, focus automatique.
-- Rappel de l'adresse e-mail masquée (`a***@example.fr`).
+- Rappel de la destination masquée (`a***@example.fr` ou `Telegram ••••1234`).
 - Bouton « Renvoyer le code » avec compte à rebours (60 s).
 - Bouton « Utiliser un autre compte » qui abandonne la session intermédiaire.
 - Erreur après code invalide, sans révéler d'information.
 - Expiration : retour à la connexion avec message.
+
+### 4.3 Validation Telegram par numéro
+
+- L'écran affiche un nombre à deux chiffres en très grand, avec la consigne
+  d'appuyer sur le même numéro dans Telegram.
+- Avertissement : ne jamais communiquer ce numéro, ne pas valider une
+  connexion non déclenchée.
+- La page interroge `auth.status` toutes les 2 secondes ; indicateur d'attente
+  discret, puis succès ou refus.
+- Bouton « Renvoyer la demande » (nouveau numéro) avec compte à rebours.
+- Bouton « Utiliser un autre compte ».
+- En cas de refus ou d'expiration, message explicite invitant à se reconnecter.
+- Le message Telegram contient cinq boutons numériques et un bouton
+  « Ce n'est pas moi » ; il ne contient jamais le nombre correct en clair.
+  Une seule réponse est acceptée : un numéro erroné refuse la connexion.
 
 ## 5. Gestionnaire de fichiers
 

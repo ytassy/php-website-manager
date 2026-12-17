@@ -3,7 +3,7 @@
  * Coquille HTML servie par PHP. Les données de démarrage sont un bloc JSON
  * non exécutable ; aucun script inline applicatif n'est autorisé.
  *
- * @var array{version:string,app_name:string,base_path:string,router_base:string,api_url:string,home_url:string,csrf:string,authenticated:bool,two_factor_required:bool,email_hint:?string,must_change_password:bool,user:?array,dev:bool,vite_origin:string,timezone:string} $boot
+ * @var array{version:string,app_name:string,base_path:string,router_base:string,api_url:string,home_url:string,csrf:string,authenticated:bool,two_factor_required:bool,two_factor_method:?string,two_factor_hint:?string,two_factor_number:?string,email_hint:?string,must_change_password:bool,user:?array,dev:bool,vite_origin:string,timezone:string} $boot
  * @var list<string> $styles
  * @var list<string> $scripts
  * @var string $bootJson

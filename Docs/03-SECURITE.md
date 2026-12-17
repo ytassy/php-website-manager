@@ -23,7 +23,7 @@ Le modèle suppose :
 
 | Objectif | Mesure principale |
 | --- | --- |
-| Empêcher l'accès non authentifié | Sessions serveur, mots de passe Argon2id, 2FA e-mail optionnelle, limitation de débit. |
+| Empêcher l'accès non authentifié | Sessions serveur, mots de passe Argon2id, 2FA e-mail ou Telegram optionnelle, limitation de débit. |
 | Protéger les actions | CSRF sur toute mutation, vérification d'origine, SameSite, en-têtes CSP. |
 | Confiner les fichiers | Racines explicites, résolution canonique, refus des liens symboliques et des traversées. |
 | Protéger les secrets | Configuration `0600` hors docroot, jamais renvoyée par l'API, jamais journalisée. |
@@ -75,11 +75,11 @@ Le modèle suppose :
    - si 2FA désactivée : régénération de l'identifiant de session, marquage
      authentifié, rotation du jeton CSRF ;
    - si 2FA activée : session « en attente de 2FA » uniquement, aucun accès aux
-     API métier, code à 6 chiffres envoyé par e-mail.
+     API métier, code envoyé selon la méthode du compte (e-mail ou Telegram).
 5. Toute réponse reste générique (« Identifiants invalides »), sans indiquer
    si le compte existe.
 
-### 3.4 Double authentification par e-mail
+### 3.4 Double authentification par code
 
 - Code généré par `random_int(0, 999999)`, affiché avec six chiffres.
 - Stocké **haché** (`password_hash` ou HMAC du code avec un secret serveur)
@@ -98,6 +98,50 @@ Le modèle suppose :
   sur les autres comptes. Il indique l'adresse IP et l'heure de la tentative.
 - Si l'utilisateur n'a plus accès à sa boîte, un administrateur peut désactiver
   la 2FA depuis l'interface ou le CLI, après réauthentification.
+
+### 3.4.1 Double authentification par Telegram
+
+- Méthode optionnelle, choisie par utilisateur. Le bot est dédié et son jeton
+  reste dans `config/Configuration.php` (jamais renvoyé par l'API ni journalisé).
+- **Code Telegram** : même modèle que l'e-mail (6 chiffres, HMAC, expiration,
+  5 essais, 3 renvois, usage unique).
+- **Validation par numéro** : l'écran de connexion affiche un nombre à deux
+  chiffres ; le bot envoie cinq boutons numériques dont un seul correspond.
+  Le nombre correct n'est jamais écrit dans le message Telegram, sinon la
+  vérification serait contournable sans regarder le navigateur. Un bouton
+  « Ce n'est pas moi » refuse la connexion. Une seule réponse est acceptée :
+  un numéro erroné refuse immédiatement la demande. Ce mode est préféré à un
+  bouton « Approuver » pour limiter le MFA fatigue et les validations réflexes.
+- Le challenge est lié au hachage de la session, au compte, à `auth_version` et
+  au chat Telegram associé. Un changement de mot de passe, de méthode,
+  d'adresse e-mail ou de chat invalide la demande en attente, y compris pour
+  les méthodes par code. Un bouton pressé depuis un autre chat est ignoré et
+  audité.
+- La validation ne termine jamais la connexion depuis le webhook : le webhook
+  met seulement le challenge à `approved`. La session intermédiaire doit
+  ensuite relever l'état via `auth.status`, vérifier le propriétaire et
+  consommer le challenge pour ouvrir la session. Un challenge ne sert qu'une
+  fois.
+- Le code d'appairage est à usage unique, expire après 10 minutes, exige le
+  mot de passe courant et est lié à `auth_version`. Il est révoqué à chaque
+  changement de mot de passe, de méthode, d'activation de la 2FA ou de
+  dissociation. Un nouveau lien ne peut être généré que si aucun chat n'est
+  déjà associé : il faut d'abord dissocier explicitement le chat existant.
+  L'association finale est atomique sous le verrou du compte : la version est
+  revérifiée et un chat déjà présent n'est jamais remplacé.
+  L'association d'un chat ne révoque pas la session en cours (elle a lieu hors
+  navigateur) ; changer de méthode ou activer/désactiver la 2FA incrémente
+  `auth_version` et révoque les autres sessions.
+- En mode `auto`, le webhook est prioritaire quand il est enregistré ; sinon
+  l'application interroge `getUpdates` à la fréquence de la page de connexion
+  (au plus une fois par seconde). Le webhook est protégé par
+  `X-Telegram-Bot-Api-Secret-Token`, dérivé de `security.app_key`, et comparé
+  avec `hash_equals`. Une URL HTTPS publique est obligatoire pour le webhook.
+- Si Telegram est désactivé ou si le chat a été dissocié, la connexion retombe
+  sur un code e-mail et l'événement `auth.2fa / fallback` est audité, afin
+  d'éviter un verrouillage définitif du compte.
+- L'administration peut désactiver la 2FA d'un compte depuis l'interface ou le
+  CLI (`bin/wm user:2fa --disable`), ce qui suffit à récupérer l'accès.
 
 ### 3.5 Sessions
 
@@ -343,7 +387,9 @@ nommer ses groupes de façon neutre.
 ### 9.2 Accès web
 
 - `runjobs.php` sans jeton valide répond `404` (pas `401`, pour ne pas révéler
-  l'existence de l'exécuteur).
+  l'existence de l'exécuteur). L'autorisation est vérifiée avant de lire la
+  tâche, y compris lorsqu'elle est déjà terminée.
+- La reprise `pending` respecte la portée de groupe du jeton worker.
 - Méthode `GET` ou `POST` uniquement, avec `Cache-Control: no-store`.
 - Limitation : une exécution par IP toutes les 10 secondes, une sauvegarde à
   la fois, verrou global.

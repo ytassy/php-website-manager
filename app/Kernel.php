@@ -9,6 +9,9 @@ use WebsiteManager\Audit\AuditLogger;
 use WebsiteManager\Auth\AccountRepository;
 use WebsiteManager\Auth\AuthService;
 use WebsiteManager\Auth\PasswordHasher;
+use WebsiteManager\Auth\Telegram\TelegramApi;
+use WebsiteManager\Auth\Telegram\TelegramChallengeStore;
+use WebsiteManager\Auth\Telegram\TelegramMfaService;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Http\Request;
 use WebsiteManager\Mail\MailService;
@@ -58,7 +61,28 @@ final class Kernel
         $csrf = new Csrf($session);
         $limiter = new RateLimiter($config->dataDir() . '/ratelimit');
         $mailer = new MailService($config);
-        $auth = new AuthService($config, $accounts, $hasher, $session, $csrf, $limiter, $mailer, $audit, $logger);
+        $telegramStore = new TelegramChallengeStore($config->dataDir());
+        $telegramApi = new TelegramApi($config, $logger);
+        $telegram = new TelegramMfaService(
+            $config,
+            $telegramApi,
+            $telegramStore,
+            $accounts,
+            $audit,
+            $logger,
+        );
+        $auth = new AuthService(
+            $config,
+            $accounts,
+            $hasher,
+            $session,
+            $csrf,
+            $limiter,
+            $mailer,
+            $telegram,
+            $audit,
+            $logger,
+        );
         $checker = new ConfigChecker($config);
 
         return new Context(
@@ -73,6 +97,7 @@ final class Kernel
             $csrf,
             $limiter,
             $mailer,
+            $telegram,
             $auth,
             $checker,
         );

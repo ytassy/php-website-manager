@@ -11,7 +11,7 @@ final class Paths
 {
     /** @var list<string> */
     private const DATA_DIRECTORIES = [
-        'sessions', 'logs', 'locks', 'cache', 'tmp', 'jobs', 'restores', 'users', 'ratelimit', 'updates',
+        'sessions', 'logs', 'locks', 'cache', 'tmp', 'jobs', 'restores', 'users', 'ratelimit', 'updates', 'mfa',
     ];
 
     public static function ensure(string $dataDir, string $archiveDir): void

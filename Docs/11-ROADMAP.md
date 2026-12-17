@@ -70,7 +70,8 @@ sessions, 2FA et interface de base.
 - Sessions privées, cookies, CSRF, en-têtes de sécurité, limitation de débit.
 - Comptes `config/users.json`, CLI `user:create`, `user:password`,
   `config:check`.
-- Connexion, 2FA e-mail (Symfony Mailer), déconnexion, changement de mot de
+- Connexion, 2FA e-mail (Symfony Mailer) puis Telegram (code ou validation par
+  numéro), déconnexion, changement de mot de
   passe, activation/désactivation 2FA.
 - Coquille Vue (Router, Pinia, AppShell, système de modales, toasts).
 - Docker dev : web, MariaDB, Mailpit, Node/Vite, scripts.

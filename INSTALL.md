@@ -73,7 +73,23 @@ php bin/wm user:password --id=admin
 
 `user:create` demande le mot de passe, applique la politique et écrit
 `config/users.json`. `--two-factor` active la 2FA par e-mail ; elle peut aussi
-être modifiée ensuite dans **Mon compte**.
+être modifiée ensuite dans **Mon compte**. Pour la 2FA Telegram, configurez
+d'abord un bot dédié (voir ci-dessous) :
+
+```bash
+php bin/wm user:2fa --id=admin --enable --method=telegram_number
+php bin/wm user:2fa --id=admin --enable --method=telegram_code --chat-id=123456789
+```
+
+L'utilisateur peut ensuite associer son chat depuis **Mon compte → Telegram**
+(code d'appairage à usage unique). Si l'URL publique HTTPS est disponible :
+
+```bash
+php bin/wm telegram:webhook --set
+```
+
+Sans webhook, laisser `delivery` à `auto` ou `polling` : l'application
+interroge Telegram pendant la connexion, aucune URL entrante n'est requise.
 
 ### Création manuelle sans accès console
 
@@ -111,6 +127,10 @@ L’exemple contient un compte complet. Voici la structure attendue :
             "display_name": "Administrateur",
             "password_hash": "<hash Argon2id généré>",
             "two_factor": true,
+            "mfa_method": "email",
+            "telegram_chat_id": null,
+            "telegram_username": null,
+            "telegram_linked_at": null,
             "active": true,
             "must_change_password": false,
             "auth_version": 1,
@@ -146,6 +166,8 @@ JSON, le hash et les permissions `0600`.
 Ne jamais écrire de mot de passe en clair dans ce fichier. Les champs
 obligatoires sont `id`, `email`, `display_name`, `password_hash`, `two_factor`,
 `active`, `must_change_password`, `auth_version`, `created_at`, `updated_at`.
+`mfa_method`, `telegram_chat_id`, `telegram_username` et `telegram_linked_at`
+sont optionnels ; sans `mfa_method`, la méthode est `email`.
 La génération d’un hash et le détail des champs sont aussi dans
 [`config/users.README.md`](config/users.README.md).
 

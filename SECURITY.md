@@ -33,13 +33,18 @@ La branche `main` et la dernière release sont maintenues.
   un secret suffisant. Le bloc `FilesMatch` recommandé pour `index.php`
   couvre cet utilitaire.
 - Les clés d’archive, `backups.integrity_key`, les identifiants S3, les
-  webhooks et les credentials Google sont des secrets de `Configuration.php`.
+  webhooks, les credentials Google et le jeton du bot Telegram MFA sont des
+  secrets de `Configuration.php`.
+- Si HTTP Basic protège `index.php` et `api.php`, exclure `telegram.php` :
+  Telegram doit pouvoir joindre le webhook. Le secret du webhook est dérivé de
+  `security.app_key` et vérifié à chaque requête.
 - Ne jamais versionner `config/Configuration.php`, `config/users.json`,
   `config/credentials/*`, `docker/dev/.env`, `var/`, `public/updater_*/`.
 
 ## Contrôles intégrés
 
-- Sessions fichiers, CSRF, Argon2id, 2FA e-mail, limitation de tentatives.
+- Sessions fichiers, CSRF, Argon2id, 2FA e-mail ou Telegram (validation par
+  numéro), limitation de tentatives.
 - Contrôle des chemins, refus des liens symboliques et traversées.
 - ZIP AES-256, sidecar HMAC, vérification SHA-256.
 - Sauvegarde de sécurité obligatoire avant restauration destructive.

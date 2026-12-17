@@ -17,6 +17,7 @@ final class BackupConfigurationTest extends TestCase
         $path = dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         $values = require $path;
         self::assertIsArray($values);
+        $values['security']['app_key'] = str_repeat('a', 64);
 
         return $values;
     }

@@ -27,6 +27,7 @@ final class ConfigChecker
         $this->checkPaths();
         $this->checkPermissions();
         $this->checkMail();
+        $this->checkTelegramMfa();
         $this->checkFileManager();
         $this->checkZipEncryption();
         return $this->results;
@@ -95,6 +96,24 @@ final class ConfigChecker
     {
         $mail = $this->config->mail();
         $this->add('ok', 'E-mail', $mail['transport'] === 'smtp' ? 'SMTP configuré' : 'mail() configuré');
+    }
+
+    private function checkTelegramMfa(): void
+    {
+        $telegram = $this->config->twoFactorTelegram();
+        if (!$telegram['enabled']) {
+            $this->add('ok', '2FA Telegram', 'désactivée');
+            return;
+        }
+        if ($this->config->telegramBotToken() === '') {
+            $this->add('error', '2FA Telegram', 'activée sans bot_token');
+            return;
+        }
+        $this->add(
+            'ok',
+            '2FA Telegram',
+            'configurée (delivery=' . $telegram['delivery'] . ')',
+        );
     }
 
     private function checkFileManager(): void

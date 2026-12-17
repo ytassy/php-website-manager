@@ -36,6 +36,7 @@
                 <span :class="['badge', user.two_factor ? 'text-bg-success' : 'text-bg-secondary']">
                   {{ user.two_factor ? 'Activée' : 'Désactivée' }}
                 </span>
+                <span v-if="user.two_factor" class="d-block small text-muted mt-1">{{ mfaLabel(user.mfa_method) }}</span>
               </td>
               <td>
                 <span :class="['badge', user.active ? 'text-bg-success' : 'text-bg-secondary']">
@@ -128,6 +129,14 @@ onMounted(async () => {
 function openCreate() {
   Object.assign(form, { id: '', display_name: '', email: '', two_factor: false });
   createOpen.value = true;
+}
+
+function mfaLabel(method) {
+  return {
+    email: 'Code e-mail',
+    telegram_code: 'Code Telegram',
+    telegram_number: 'Validation numéro',
+  }[method] ?? 'Code e-mail';
 }
 
 async function createUser() {

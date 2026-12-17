@@ -113,7 +113,7 @@ uniquement sur l'activation de la double authentification et sur les favoris
 ## 8. Indicateurs de succès de la v1
 
 - Installation sur un mutualisé Apache/PHP 8.3 sans Node ni accès root.
-- Connexion, 2FA par e-mail et déconnexion fonctionnelles.
+- Connexion, 2FA par e-mail ou Telegram et déconnexion fonctionnelles.
 - Explorateur : navigation, upload, renommage, déplacement, suppression,
   permissions, ZIP/dézip, édition `.php`, `.css`, `.scss`, `.js`, `.htaccess`.
 - Sauvegarde d'un groupe contenant fichiers + base + IMAP + Drive + GSC.

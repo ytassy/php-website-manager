@@ -399,14 +399,17 @@ si proxy. HTTPS obligatoire en production, HSTS seulement si confirmé.
 
 **Impact** : important (lot 1).
 
-### Q34 — 2FA : code par e-mail uniquement
+### Q34 — 2FA : e-mail, Telegram, TOTP
 
-**Question** : confirmer l'absence de TOTP en v1 ?
+**Question** : quelles méthodes proposer en v1 ?
 
-**Recommandation** : e-mail uniquement (demande explicite). TOTP pourra être
-ajouté comme second facteur optionnel.
+**Décision** : code par e-mail (défaut), code par Telegram et validation
+Telegram par correspondance de numéro. La validation par numéro remplace les
+boutons « Approuver / Refuser » : le nombre correct n'est jamais écrit dans
+Telegram, ce qui limite le MFA fatigue et les validations réflexes. TOTP reste
+possible ultérieurement comme méthode supplémentaire.
 
-**Impact** : faible.
+**Impact** : moyen (configuration du bot, webhook facultatif).
 
 ---
 

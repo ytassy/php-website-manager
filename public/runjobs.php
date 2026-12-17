@@ -68,7 +68,7 @@ if ($isCli) {
         echo "Exécuteur de sauvegardes — PHP Website Manager\n";
         echo "  --group=<id>      Exécute un groupe\n";
         echo "  --groups=<id1,id2> Exécute une sélection\n";
-        echo "  --pending         Exécute les tâches en attente\n";
+        echo "  --pending         Exécute les tâches en attente (--group= pour restreindre)\n";
         echo "  --job=<uuid>      Exécute une tâche\n";
         echo "  --token=<jeton>   Jeton de la tâche (avec --job)\n";
         echo "  --list            Liste les groupes\n";
@@ -86,7 +86,8 @@ if ($isCli) {
         }
         if (isset($options['pending'])) {
             $count = 0;
-            while (($job = $runner->runPending()) !== null && $count < 10) {
+            $pendingGroup = isset($options['group']) && is_string($options['group']) ? $options['group'] : null;
+            while (($job = $runner->runPending($pendingGroup)) !== null && $count < 10) {
                 out($job, true);
                 ++$count;
                 if (($job['status'] ?? '') === 'pending') break;
@@ -141,7 +142,7 @@ try {
     if ($pending) {
         $jobs = [];
         $count = 0;
-        while (($job = $runner->runPending()) !== null && $count < 10) {
+        while (($job = $runner->runPending($group)) !== null && $count < 10) {
             $jobs[] = $job;
             ++$count;
             if (($job['status'] ?? '') === 'pending') break;

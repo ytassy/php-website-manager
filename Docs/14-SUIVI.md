@@ -12,7 +12,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Lots terminés | 0 à 10 |
 | Lot en cours | Aucun ; test réel de la mise à jour et validation charge/OVH |
 | Prochain jalon | Release 1.0 après validation OVH et charge |
-| Date de mise à jour | 2026-12-15 |
+| Date de mise à jour | 2026-12-17 |
 
 ## 2. Avancement par lot
 
@@ -54,6 +54,8 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Sous-dossier `/manager` supporté par `app.base_path`. | Q4 |
 | 2026-12-13 | Ports Docker de l’exemple : 8088, 3000, 8025, 1025, 3307. | Cadrage Docker |
 | 2026-12-13 | Sessions fichiers, CSRF, Argon2id et 2FA e-mail. | ADR-002, ADR-004 |
+| 2026-12-17 | 2FA Telegram par code ou validation de numéro, webhook facultatif et repli polling. | Q34 |
+| 2026-12-17 | Challenges 2FA liés à `auth_version` et à la destination, liens d’appairage révoqués, app_key d’exemple refusée, worker de sauvegarde durci. | Audit sécurité |
 | 2026-12-13 | Upload tous types, limites de l’hébergement uniquement, progression par fichier. | Q20 |
 | 2026-12-13 | Suppression définitive avec confirmation, sans corbeille. | Q22 |
 | 2026-12-13 | Presse-papiers interne copier/couper/coller. | Q3 lot 3 |
@@ -96,7 +98,8 @@ travail et est signalée dans les commits/PR du lot.
 - Composer, autoload PSR-4, configuration typée et validée, `app.base_path`.
 - Fichiers d’état privés : sessions, logs, audit, limites de débit.
 - Comptes `config/users.json`, CLI `bin/wm`, gestion UI des comptes.
-- Connexion, 2FA e-mail, déconnexion, mot de passe, profil, activation 2FA.
+- Connexion, 2FA e-mail ou Telegram (code ou validation par numéro),
+  déconnexion, mot de passe, profil, activation 2FA.
 - CSRF, cookies, en-têtes de sécurité, limitation de débit, audit.
 - Coquille Vue/Pinia/Router, modales, toasts, pages Connexion, 2FA, Accueil,
   Compte, Utilisateurs, 404.

@@ -87,7 +87,8 @@ Renseigner au minimum :
 - `app.url`, `app.base_path`, `app.timezone` ;
 - `security.app_key`, `security.https=true`, `security.trusted_hosts` ;
 - `security.users_file` hors `public/` ;
-- `mail` pour la 2FA ;
+- `mail` pour la 2FA e-mail et, si souhaité,
+  `security.two_factor.telegram` pour la 2FA Telegram (bot dédié) ;
 - `file_manager.roots` ;
 - `backups.encryption.keys`, `backups.integrity_key`, groupes/sources ;
 - `archive_dir` (absolu, inscriptible, hors `public/`).
@@ -150,6 +151,23 @@ Pour une création manuelle à partir de `config/users.sample.json`, voir
    cron éventuel. Les sauvegardes tentent un processus CLI, puis un loopback
    signé ; à défaut, l’interface affiche un lien d’exécution et relance les
    tâches `pending`. La construction est découpée par étapes bornées.
+
+### 2FA Telegram
+
+Avec une URL publique HTTPS, enregistrer le webhook après avoir configuré
+`security.two_factor.telegram` :
+
+```bash
+php bin/wm telegram:webhook --set
+php bin/wm telegram:webhook --info
+```
+
+L’URL est `app.url + app.base_path + /telegram.php`. Le secret est dérivé de
+`security.app_key` : changer `app_key` impose de réenregistrer le webhook. Si
+HTTP Basic protège `index.php`/`api.php`, exclure `telegram.php` de cette
+protection, sinon Telegram reçoit `401`. Sans URL publique, laisser
+`delivery` à `auto` ou `polling` : Telegram est interrogé pendant la
+connexion, sans flux entrant.
 
 ## Mise à jour intégrée
 

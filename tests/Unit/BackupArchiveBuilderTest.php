@@ -36,6 +36,7 @@ final class BackupArchiveBuilderTest extends TestCase
 
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
+        $values['security']['app_key'] = str_repeat('a', 64);
         $values['app']['data_dir'] = $this->temp->path('data');
         $values['app']['archive_dir'] = $this->temp->path('data/backups');
         $values['backups']['encryption'] = ['enabled' => false, 'keys' => []];

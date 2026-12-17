@@ -158,28 +158,25 @@ final class SessionManager
         return $this->pendingTwoFactor() !== null;
     }
 
-    public function startTwoFactor(string $userId, string $codeHash, int $expiresAt, string $emailHint): void
+    /** @param array<string, mixed> $pending */
+    public function startTwoFactor(array $pending): void
     {
-        $_SESSION['_2fa'] = [
-            'user_id' => $userId,
-            'code_hash' => $codeHash,
-            'expires_at' => $expiresAt,
+        $_SESSION['_2fa'] = $pending + [
+            'code_hash' => null,
             'attempts' => 0,
-            'email_hint' => $emailHint,
             'last_sent_at' => time(),
             'resends' => 0,
+            'challenge_id' => null,
         ];
     }
 
-    public function refreshTwoFactor(string $codeHash, int $expiresAt): void
+    /** @param array<string, mixed> $changes */
+    public function updateTwoFactor(array $changes): void
     {
         if (!$this->isTwoFactorPending()) {
             return;
         }
-        $_SESSION['_2fa']['code_hash'] = $codeHash;
-        $_SESSION['_2fa']['expires_at'] = $expiresAt;
-        $_SESSION['_2fa']['last_sent_at'] = time();
-        $_SESSION['_2fa']['resends'] = (int) ($_SESSION['_2fa']['resends'] ?? 0) + 1;
+        $_SESSION['_2fa'] = array_replace($_SESSION['_2fa'], $changes);
     }
 
     public function incrementTwoFactorAttempts(): int

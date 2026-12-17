@@ -36,6 +36,16 @@ final class Configuration
 
     private const LOG_LEVELS = ['debug', 'info', 'warning', 'error'];
 
+    /** Valeurs d'exemple à ne jamais accepter en production. */
+    private const PLACEHOLDER_APP_KEYS = [
+        'remplacer-par-une-cle-aleatoire-de-64-caracteres',
+        'remplacer-par-une-cle-aleatoire',
+        'change-me',
+        'changeme',
+        'your-app-key',
+        'app-key',
+    ];
+
     /** @var array<string, mixed> */
     private array $values;
 
@@ -121,6 +131,11 @@ final class Configuration
         if (preg_match('/\A[0-9a-f]{64}\z/i', $appKey) !== 1 && strlen($appKey) < 32) {
             throw new ConfigurationException('security.app_key doit contenir au moins 32 caractères.');
         }
+        if (in_array(mb_strtolower(trim($appKey)), self::PLACEHOLDER_APP_KEYS, true)) {
+            throw new ConfigurationException(
+                'security.app_key utilise encore la valeur d\'exemple. Générez une clé aléatoire.',
+            );
+        }
 
         $trustedHosts = $security['trusted_hosts'] ?? [];
         if (!is_array($trustedHosts) || !array_is_list($trustedHosts)) {
@@ -147,10 +162,38 @@ final class Configuration
         $loginWindow = self::int($login, 'window_minutes', 15, 1, 1440);
 
         $twoFactor = self::map($security, 'two_factor');
-        self::assertKnownKeys($twoFactor, ['code_ttl_minutes', 'max_attempts', 'resend_seconds'], 'security.two_factor');
+        self::assertKnownKeys(
+            $twoFactor,
+            ['code_ttl_minutes', 'max_attempts', 'resend_seconds', 'telegram'],
+            'security.two_factor',
+        );
         $codeTtl = self::int($twoFactor, 'code_ttl_minutes', 10, 1, 60);
         $codeAttempts = self::int($twoFactor, 'max_attempts', 5, 1, 20);
         $resendSeconds = self::int($twoFactor, 'resend_seconds', 60, 10, 300);
+
+        $telegram = self::map($twoFactor, 'telegram');
+        self::assertKnownKeys(
+            $telegram,
+            ['enabled', 'bot_token', 'bot_username', 'delivery', 'timeout', 'link_ttl_minutes'],
+            'security.two_factor.telegram',
+        );
+        $telegramEnabled = self::bool($telegram, 'enabled', false);
+        $botToken = self::string($telegram, 'bot_token', '', 0, 200);
+        if ($telegramEnabled) {
+            if ($botToken === '' || preg_match('/\A[0-9]{1,20}:[A-Za-z0-9_-]{20,120}\z/', $botToken) !== 1) {
+                throw new ConfigurationException('security.two_factor.telegram.bot_token est invalide.');
+            }
+        }
+        $botUsername = ltrim(self::string($telegram, 'bot_username', '', 0, 64), '@');
+        if ($botUsername !== '' && preg_match('/\A[A-Za-z0-9_]{3,64}\z/', $botUsername) !== 1) {
+            throw new ConfigurationException('security.two_factor.telegram.bot_username est invalide.');
+        }
+        $telegramDelivery = self::string($telegram, 'delivery', 'auto', 1, 8);
+        if (!in_array($telegramDelivery, ['auto', 'webhook', 'polling'], true)) {
+            throw new ConfigurationException('security.two_factor.telegram.delivery doit valoir auto, webhook ou polling.');
+        }
+        $telegramTimeout = self::int($telegram, 'timeout', 5, 1, 30);
+        $telegramLinkTtl = self::int($telegram, 'link_ttl_minutes', 10, 1, 60);
 
         $usersFile = self::absolutePath($security['users_file'] ?? $root . '/config/users.json', 'security.users_file');
         if (str_starts_with($usersFile, $publicDir . DIRECTORY_SEPARATOR)) {
@@ -208,6 +251,14 @@ final class Configuration
             'code_ttl_minutes' => $codeTtl,
             'max_attempts' => $codeAttempts,
             'resend_seconds' => $resendSeconds,
+            'telegram' => [
+                'enabled' => $telegramEnabled,
+                'bot_token' => $botToken,
+                'bot_username' => $botUsername,
+                'delivery' => $telegramDelivery,
+                'timeout' => $telegramTimeout,
+                'link_ttl_minutes' => $telegramLinkTtl,
+            ],
         ];
         $normalized['security']['users_file'] = $usersFile;
         $normalized['security']['max_users'] = $maxUsers;
@@ -355,6 +406,56 @@ final class Configuration
     public function twoFactorResendSeconds(): int
     {
         return (int) $this->values['security']['two_factor']['resend_seconds'];
+    }
+
+    /** @return array{enabled:bool,bot_token:string,bot_username:string,delivery:string,timeout:int,link_ttl_minutes:int} */
+    public function twoFactorTelegram(): array
+    {
+        return $this->values['security']['two_factor']['telegram'];
+    }
+
+    public function telegramMfaEnabled(): bool
+    {
+        return $this->twoFactorTelegram()['enabled'];
+    }
+
+    public function telegramBotToken(): string
+    {
+        return $this->twoFactorTelegram()['bot_token'];
+    }
+
+    public function telegramBotUsername(): string
+    {
+        return $this->twoFactorTelegram()['bot_username'];
+    }
+
+    public function telegramDelivery(): string
+    {
+        return $this->twoFactorTelegram()['delivery'];
+    }
+
+    public function telegramTimeout(): int
+    {
+        return $this->twoFactorTelegram()['timeout'];
+    }
+
+    public function telegramLinkTtlMinutes(): int
+    {
+        return $this->twoFactorTelegram()['link_ttl_minutes'];
+    }
+
+    /**
+     * Secret envoyé par Telegram dans X-Telegram-Bot-Api-Secret-Token.
+     * Dérivé de la clé applicative pour ne pas dupliquer un secret.
+     */
+    public function telegramWebhookSecret(): string
+    {
+        return substr(hash_hmac('sha256', 'telegram-webhook', $this->appKey()), 0, 48);
+    }
+
+    public function telegramWebhookUrl(): string
+    {
+        return $this->publicBaseUrl() . '/telegram.php';
     }
 
     public function usersFile(): string

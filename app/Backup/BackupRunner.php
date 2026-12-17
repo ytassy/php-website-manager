@@ -52,15 +52,18 @@ final class BackupRunner
         int $expires = 0,
     ): array
     {
-        $job = $this->jobs->get($id);
-        if (($job['status'] ?? '') === 'succeeded' || ($job['status'] ?? '') === 'partial') {
-            return $this->publicJob($job);
-        }
+        // L'autorisation précède toute lecture de la tâche : une tâche
+        // terminée ne doit pas exposer ses métadonnées sans jeton.
         $authorized = $allowWithoutToken
             || ($token !== null && $token !== '' && $this->jobs->verifyToken($id, $token))
             || ($signature !== null && $signature !== '' && $this->verifyDispatch($id, $signature, $expires));
         if (!$authorized) {
             throw new BackupException('Jeton de tâche invalide ou expiré.');
+        }
+
+        $job = $this->jobs->get($id);
+        if (($job['status'] ?? '') === 'succeeded' || ($job['status'] ?? '') === 'partial') {
+            return $this->publicJob($job);
         }
 
         $locks = $this->jobs->acquireLocks((string) $job['group']);
@@ -285,9 +288,9 @@ final class BackupRunner
     }
 
     /** @return array<string, mixed>|null */
-    public function runPending(): ?array
+    public function runPending(?string $group = null): ?array
     {
-        $job = $this->jobs->findPending();
+        $job = $this->jobs->findPending($group);
         if ($job === null) return null;
         try {
             return $this->runJob((string) $job['id'], null, true);

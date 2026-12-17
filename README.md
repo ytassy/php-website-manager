@@ -39,7 +39,9 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
 - **Notifications** Telegram, Discord et Slack.
 - **Restauration locale** de bases et de fichiers pilotée par l'interface, par
   étapes, avec sauvegarde de sécurité et reprise. S3 non pris en charge en v1.
-- **Double authentification par e-mail** optionnelle par utilisateur.
+- **Double authentification** optionnelle par utilisateur : code par e-mail,
+  code par Telegram ou validation Telegram par correspondance de numéro
+  (number matching), avec appairage du chat depuis « Mon compte ».
 - **Déclenchement des sauvegardes** par interface, URL ou CLI, avec loopback
   signé, lien de repli et construction découpée pour les hébergements mutualisés.
 - **Mises à jour intégrées** : contrôle de la dernière release GitHub via
@@ -83,7 +85,10 @@ l'application dans un sous-dossier `/manager` :
 | MariaDB | 127.0.0.1:3307 |
 
 Le compte initial `admin` et son mot de passe sont créés au premier démarrage
-et affichés par le script. Les codes 2FA arrivent dans Mailpit.
+et affichés par le script. Les codes 2FA e-mail arrivent dans Mailpit. La
+2FA Telegram se configure via `security.two_factor.telegram` puis s'associe
+depuis « Mon compte » ; sans URL publique, le mode `auto` interroge Telegram
+pendant la connexion.
 
 ## Documentation de conception
 

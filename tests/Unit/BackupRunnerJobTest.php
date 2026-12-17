@@ -6,6 +6,7 @@ namespace WebsiteManager\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use WebsiteManager\Backup\BackupConfiguration;
+use WebsiteManager\Backup\BackupException;
 use WebsiteManager\Backup\BackupRunner;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Tests\Support\TempDir;
@@ -28,6 +29,7 @@ final class BackupRunnerJobTest extends TestCase
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
+        $values['security']['app_key'] = str_repeat('a', 64);
         $values['app']['data_dir'] = $this->temp->path('var');
         $values['app']['archive_dir'] = $this->temp->path('archives');
         $values['security']['users_file'] = $this->temp->path('users.json');
@@ -66,5 +68,18 @@ final class BackupRunnerJobTest extends TestCase
         self::assertFileExists($this->temp->path('archives/' . (string) $job['archive']['archive']));
         self::assertSame(7, $job['archive']['files']);
         self::assertNull($job['build'] ?? null);
+    }
+
+    public function testCompletedJobStillRequiresAuthorization(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site);
+        $job = $runner->runGroup('site-test', 'cli');
+        self::assertSame('succeeded', $job['status']);
+
+        $this->expectException(BackupException::class);
+        $runner->runJob((string) $job['id']);
     }
 }

@@ -187,13 +187,15 @@ attente ni horaire configuré dans l'application :
   - `&group=<id>` : exécute ce groupe ;
   - `&groups=<id1>,<id2>` : exécute la sélection (les groupes inconnus ou
     désactivés sont refusés ou ignorés selon la politique documentée) ;
-  - `&pending=1` : traite les tâches en attente (`pending`) ;
+  - `&pending=1` : traite les tâches en attente (`pending`) ; avec un jeton
+    limité à un groupe, ajouter `&group=<id>` pour restreindre la reprise ;
   - `&job=<uuid>&exp=<ts>&sig=<hmac>` : exécute une tâche créée par l'UI avec
     une URL signée ; le jeton de tâche historique reste accepté.
 - CLI :
   - `php public/runjobs.php` : tous les groupes activés ;
   - `--group=<id>` ou `--groups=<id1>,<id2>` : sélection ;
   - `--pending` : traite les tâches en attente (facultatif, pour un cron) ;
+    ajouter `--group=<id>` pour restreindre la reprise à un groupe ;
   - `--job=<uuid>` : une tâche précise ;
   - `--list`, `--status=<uuid>`.
 - Une exécution directe prend le verrou global et les verrous de groupe. Si une

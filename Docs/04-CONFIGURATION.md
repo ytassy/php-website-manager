@@ -90,9 +90,15 @@ return [
 | `session.absolute_hours` | int | `12` | Durée absolue. |
 | `login.max_attempts` | int | `5` | Échecs avant blocage temporaire. |
 | `login.window_minutes` | int | `15` | Fenêtre de comptage. |
-| `two_factor.code_ttl_minutes` | int | `10` | Validité du code. |
+| `two_factor.code_ttl_minutes` | int | `10` | Validité du code ou de la demande Telegram. |
 | `two_factor.max_attempts` | int | `5` | Essais avant invalidation. |
 | `two_factor.resend_seconds` | int | `60` | Délai de renvoi. |
+| `two_factor.telegram.enabled` | bool | `false` | Active la méthode Telegram. |
+| `two_factor.telegram.bot_token` | string | `""` | Jeton du bot BotFather (secret, jamais affiché). |
+| `two_factor.telegram.bot_username` | string | `""` | Nom public du bot, sans `@` (facultatif). |
+| `two_factor.telegram.delivery` | enum | `auto` | `auto`, `webhook` ou `polling`. |
+| `two_factor.telegram.timeout` | int | `5` | Délai HTTP vers l'API Telegram (1 à 30 s). |
+| `two_factor.telegram.link_ttl_minutes` | int | `10` | Validité du code d'appairage du chat. |
 | `users_file` | string | `__DIR__ . '/users.json'` | Fichier des comptes. |
 | `max_users` | int | `20` | Nombre maximal de comptes. |
 | `worker_tokens` | list | `[]` | Jetons d'exécution URL, hachés et à portée. |
@@ -113,6 +119,89 @@ Exemple de jeton :
 Le jeton en clair n'est jamais stocké dans la configuration ; il est généré
 une fois, affiché à l'opérateur et conservé dans le gestionnaire de secrets
 de l'appelant (cron externe, webhook ou script).
+
+#### 3.2.1 Double authentification par Telegram
+
+La méthode Telegram est optionnelle et se choisit par compte. Deux modes sont
+disponibles :
+
+1. **Code Telegram** : le code à 6 chiffres est envoyé dans la conversation
+   du bot, comme le code e-mail.
+2. **Validation par numéro** : l'écran de connexion affiche un nombre à deux
+   chiffres ; le bot envoie cinq boutons numériques et l'utilisateur doit
+   appuyer sur le bouton qui correspond au nombre affiché. Un bouton
+   « Ce n'est pas moi » refuse explicitement la connexion. Une seule réponse
+   est acceptée : un numéro erroné refuse la demande. La correspondance de
+   numéro est préférée à un simple bouton « Approuver » : elle évite les
+   validations réflexes et le harcèlement de notifications.
+
+Configuration minimale :
+
+```php
+'security' => [
+    'two_factor' => [
+        // ...
+        'telegram' => [
+            'enabled' => true,
+            'bot_token' => '123456789:AA…',
+            'bot_username' => 'mon_bot_mfa',
+            'delivery' => 'auto',
+            'timeout' => 5,
+            'link_ttl_minutes' => 10,
+        ],
+    ],
+],
+```
+
+Créer un bot dédié avec @BotFather, puis vérifier la configuration :
+
+```bash
+php bin/wm config:check
+php bin/wm user:list
+```
+
+Chaque utilisateur associe son chat depuis **Mon compte → Telegram** : un code
+d'appairage à usage unique est généré, puis l'utilisateur ouvre le lien
+`https://t.me/<bot>?start=<code>` et appuie sur **Démarrer**. Le chat est
+enregistré automatiquement dans `config/users.json`. Le lien est lié à
+`auth_version` et révoqué à chaque changement de mot de passe, de méthode,
+d'activation de la 2FA ou de dissociation. Pour remplacer un chat déjà associé,
+il faut d'abord le dissocier : aucun nouveau lien n'est délivré tant que
+l'ancien chat est présent.
+
+**Réception des boutons.** Avec `delivery = auto` (défaut), le webhook est
+accepté s'il est enregistré ; sinon l'application interroge Telegram
+(`getUpdates`) pendant que la page de connexion attend. `polling` force
+l'interrogation, `webhook` la désactive. Pour un hébergement sans URL publique,
+laisser `auto` ou `polling` : aucune URL entrante n'est nécessaire.
+
+Pour enregistrer le webhook (URL HTTPS publique obligatoire) :
+
+```bash
+php bin/wm telegram:webhook --set
+php bin/wm telegram:webhook --info
+php bin/wm telegram:webhook --delete
+```
+
+L'URL est `app.url + app.base_path + /telegram.php`. Le secret envoyé par
+Telegram dans `X-Telegram-Bot-Api-Secret-Token` est dérivé de
+`security.app_key` : ne pas changer `app_key` sans réenregistrer le webhook.
+La valeur d'exemple de `security.app_key` est refusée par la validation :
+générez une clé aléatoire avant d'activer le webhook.
+Si l'application est protégée par HTTP Basic, exclure `telegram.php` de cette
+protection, sinon Telegram reçoit `401` et les boutons ne fonctionnent pas.
+
+Gestion par CLI :
+
+```bash
+php bin/wm user:2fa --id=admin --enable --method=telegram_number
+php bin/wm user:2fa --id=admin --enable --method=telegram_code --chat-id=123456789
+php bin/wm user:2fa --id=admin --unlink-telegram
+```
+
+Si Telegram est désactivé ou si le chat n'est plus associé, la connexion
+retombe explicitement sur un code e-mail (événement `fallback` dans le journal
+d'audit) pour ne pas verrouiller le compte.
 
 ### 3.3 `mail`
 

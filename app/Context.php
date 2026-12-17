@@ -8,6 +8,7 @@ use WebsiteManager\Audit\AuditLogger;
 use WebsiteManager\Auth\AccountRepository;
 use WebsiteManager\Auth\AuthService;
 use WebsiteManager\Auth\PasswordHasher;
+use WebsiteManager\Auth\Telegram\TelegramMfaService;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Http\Request;
 use WebsiteManager\Mail\MailService;
@@ -32,6 +33,7 @@ final readonly class Context
         public Csrf $csrf,
         public RateLimiter $limiter,
         public MailService $mailer,
+        public TelegramMfaService $telegram,
         public AuthService $auth,
         public ConfigChecker $checker,
     ) {

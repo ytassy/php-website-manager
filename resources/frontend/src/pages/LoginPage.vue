@@ -36,8 +36,8 @@
     </form>
 
     <p class="auth-hint">
-      La double authentification, si elle est activée, vous sera demandée par e-mail.
-      En cas d'oubli, contactez un administrateur.
+      La double authentification, si elle est activée, vous sera demandée par e-mail
+      ou via Telegram selon votre compte. En cas d'oubli, contactez un administrateur.
     </p>
   </AuthLayout>
 </template>

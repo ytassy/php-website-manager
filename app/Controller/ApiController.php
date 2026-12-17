@@ -28,7 +28,7 @@ final class ApiController
 {
     /** @var list<string> */
     private const PUBLIC_ACTIONS = [
-        'session.get', 'session', 'auth.login', 'auth.verify', 'auth.resend', 'auth.logout',
+        'session.get', 'session', 'auth.login', 'auth.verify', 'auth.resend', 'auth.status', 'auth.logout',
     ];
 
     public function __construct(private readonly Context $context)
@@ -139,6 +139,7 @@ final class ApiController
                 $this->context->request->ip,
             ),
             'auth.resend' => $this->context->auth->resendTwoFactor($this->context->request->ip),
+            'auth.status' => $this->context->auth->twoFactorStatus(),
             'auth.logout' => $this->logout(),
             'account.profile' => $this->context->auth->updateProfile(
                 $this->requiredString($body, 'display_name', 80),
@@ -150,6 +151,22 @@ final class ApiController
             ),
             'account.two_factor' => $this->context->auth->setTwoFactor(
                 $this->requiredBool($body, 'enabled'),
+                $this->requiredString($body, 'password', 1024),
+            ),
+            'account.mfa' => $this->context->auth->mfaStatus(),
+            'account.mfa.update' => $this->context->auth->setMfaSettings(
+                $this->requiredBool($body, 'enabled'),
+                $this->requiredString($body, 'method', 32),
+                $this->requiredString($body, 'password', 1024),
+            ),
+            'account.telegram.link.start' => $this->context->auth->startTelegramLink(
+                $this->requiredString($body, 'password', 1024),
+            ),
+            'account.telegram.link.status' => $this->context->auth->telegramLinkStatus(),
+            'account.telegram.unlink' => $this->context->auth->unlinkTelegram(
+                $this->requiredString($body, 'password', 1024),
+            ),
+            'account.telegram.test' => $this->context->auth->sendTelegramTest(
                 $this->requiredString($body, 'password', 1024),
             ),
             'settings.info' => $this->settingsInfo(),
@@ -290,7 +307,10 @@ final class ApiController
             'user' => $account?->sanitized(),
             'csrf' => $this->context->csrf->token(),
             'two_factor_required' => $pending !== null,
-            'email_hint' => $pending['email_hint'] ?? null,
+            'two_factor_method' => $pending['method'] ?? null,
+            'two_factor_hint' => $pending['hint'] ?? null,
+            'two_factor_number' => $pending['number'] ?? null,
+            'email_hint' => $pending['hint'] ?? null,
             'must_change_password' => $account === null ? false : $account->mustChangePassword,
             'app' => [
                 'name' => $this->context->config->appName(),
@@ -475,7 +495,17 @@ final class ApiController
         }
         $account = $this->context->auth->requireAccount();
         if ($account->mustChangePassword
-            && !in_array($action, ['account.password', 'account.profile', 'account.two_factor'], true)) {
+            && !in_array($action, [
+                'account.password',
+                'account.profile',
+                'account.two_factor',
+                'account.mfa',
+                'account.mfa.update',
+                'account.telegram.link.start',
+                'account.telegram.link.status',
+                'account.telegram.unlink',
+                'account.telegram.test',
+            ], true)) {
             throw new HttpException(403, 'PASSWORD_CHANGE_REQUIRED', 'Changez votre mot de passe temporaire avant de continuer.');
         }
         return $account;

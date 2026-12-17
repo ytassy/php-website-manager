@@ -3,11 +3,17 @@
 
 declare(strict_types=1);
 
+use WebsiteManager\Audit\AuditLogger;
+use WebsiteManager\Auth\Account;
 use WebsiteManager\Auth\AccountRepository;
 use WebsiteManager\Auth\PasswordHasher;
+use WebsiteManager\Auth\Telegram\TelegramApi;
+use WebsiteManager\Auth\Telegram\TelegramChallengeStore;
+use WebsiteManager\Auth\Telegram\TelegramMfaService;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Config\ConfigurationException;
 use WebsiteManager\Support\ConfigChecker;
+use WebsiteManager\Support\Logger;
 use WebsiteManager\Support\Paths;
 
 $root = dirname(__DIR__);
@@ -30,13 +36,17 @@ function usage(): void
     echo "  user:list                    Liste les comptes\n";
     echo "  user:enable|user:disable     Active ou désactive un compte\n";
     echo "  user:2fa                     Active/désactive la 2FA d'un compte\n";
+    echo "  telegram:webhook             Enregistre, supprime ou affiche le webhook Telegram\n";
     echo "  restore:files                Restaure des fichiers d'une archive\n";
     echo "  restore:db                   Restaure une base d'une archive\n";
     echo "  restore:resume               Reprend une session\n";
     echo "  restore:list                 Liste les sessions\n";
     echo "  logs:prune                   Purge les journaux de plus de N jours\n\n";
-    echo "Options user:create : --id= --email= --name= [--two-factor] [--password-stdin]\n";
+    echo "Options user:create : --id= --email= --name= [--two-factor] [--method=] [--chat-id=] [--password-stdin]\n";
     echo "Options user:password : --id= [--password-stdin] [--temporary]\n";
+    echo "Options user:2fa : --id= --enable|--disable [--method=email|telegram_code|telegram_number]\n";
+    echo "                   [--chat-id=] [--telegram-username=] [--unlink-telegram]\n";
+    echo "Options telegram:webhook : --set | --delete | --info\n";
 }
 
 /** @param list<string> $args
@@ -194,14 +204,58 @@ if (in_array($command, ['restore:files', 'restore:db', 'restore:resume', 'restor
 $hasher = new PasswordHasher();
 $accounts = new AccountRepository($config->usersFile(), $hasher, $config->maxUsers());
 
+if ($command === 'telegram:webhook') {
+    $logger = new Logger($config->dataDir() . '/logs', 'info', 'cli');
+    $audit = new AuditLogger($config->dataDir() . '/logs', 'cli', '127.0.0.1', 'cli');
+    $service = new TelegramMfaService(
+        $config,
+        new TelegramApi($config, $logger),
+        new TelegramChallengeStore($config->dataDir()),
+        $accounts,
+        $audit,
+        $logger,
+    );
+    if (!$service->available()) {
+        fail('Activez security.two_factor.telegram et renseignez bot_token.');
+    }
+    try {
+        if (isset($options['set'])) {
+            $result = $service->setWebhook();
+            if (!$result['ok']) {
+                fail('Webhook Telegram refusé : ' . $result['description']);
+            }
+            echo "Webhook enregistré : " . $service->webhookUrl() . "\n";
+            echo "Secret transmis à Telegram (dérivé de security.app_key).\n";
+            exit(0);
+        }
+        if (isset($options['delete'])) {
+            $result = $service->deleteWebhook();
+            if (!$result['ok']) {
+                fail('Suppression du webhook refusée : ' . $result['description']);
+            }
+            echo "Webhook Telegram supprimé.\n";
+            exit(0);
+        }
+        $result = $service->webhookInfo();
+        if (!$result['ok']) {
+            fail('Lecture du webhook impossible : ' . $result['description']);
+        }
+        echo json_encode($result['result'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";
+        exit(0);
+    } catch (Throwable $error) {
+        fail('Telegram : ' . $error->getMessage());
+    }
+}
+
 if ($command === 'user:list') {
     foreach ($accounts->all() as $account) {
         printf(
-            "%-20s %-30s %-25s 2FA=%-3s actif=%-3s changement=%s\n",
+            "%-20s %-30s %-25s 2FA=%-26s tg=%-3s actif=%-3s changement=%s\n",
             $account->id,
             $account->email,
             $account->displayName,
-            $account->twoFactor ? 'oui' : 'non',
+            $account->twoFactor ? 'oui:' . $account->mfaMethod : 'non',
+            $account->telegramChatId !== null ? 'oui' : 'non',
             $account->active ? 'oui' : 'non',
             $account->mustChangePassword ? 'oui' : 'non',
         );
@@ -224,8 +278,20 @@ if ($command === 'user:create') {
             fail('Les deux mots de passe ne correspondent pas.');
         }
     }
+    $method = (string) ($options['method'] ?? Account::MFA_EMAIL);
+    $chatId = isset($options['chat-id']) ? (string) $options['chat-id'] : null;
+    $telegramUsername = isset($options['telegram-username']) ? (string) $options['telegram-username'] : null;
     try {
-        $account = $accounts->create($id, $email, $name, $password, ($options['two-factor'] ?? false) === true);
+        $account = $accounts->create(
+            $id,
+            $email,
+            $name,
+            $password,
+            ($options['two-factor'] ?? false) === true,
+            $method,
+            $chatId,
+            $telegramUsername,
+        );
         echo "Compte créé : " . $account->id . "\n";
         exit(0);
     } catch (Throwable $error) {
@@ -275,8 +341,33 @@ if ($command === 'user:2fa') {
         fail('Options requises : --id= et --enable ou --disable');
     }
     try {
-        $accounts->update($id, ['two_factor' => isset($options['enable'])]);
-        echo 'Double authentification ' . (isset($options['enable']) ? 'activée' : 'désactivée') . ' pour ' . $id . ".\n";
+        $current = $accounts->find($id);
+        if ($current === null) {
+            fail('Compte introuvable : ' . $id);
+        }
+        $changes = ['two_factor' => isset($options['enable'])];
+        if (isset($options['method'])) {
+            $changes['mfa_method'] = (string) $options['method'];
+        }
+        if (isset($options['chat-id'])) {
+            $changes['telegram_chat_id'] = (string) $options['chat-id'];
+            $changes['telegram_linked_at'] = gmdate('c');
+        }
+        if (isset($options['telegram-username'])) {
+            $changes['telegram_username'] = (string) $options['telegram-username'];
+        }
+        if (isset($options['unlink-telegram'])) {
+            $changes['telegram_chat_id'] = null;
+            $changes['telegram_username'] = null;
+            $changes['telegram_linked_at'] = null;
+            if ($current->usesTelegram()) {
+                $changes['mfa_method'] = Account::MFA_EMAIL;
+            }
+        }
+        $updated = $accounts->update($id, $changes);
+        echo 'Double authentification ' . ($updated->twoFactor ? 'activée' : 'désactivée')
+            . ' pour ' . $id . ' (méthode=' . $updated->mfaMethod . ", telegram="
+            . ($updated->telegramChatId !== null ? 'associé' : 'non associé') . ").\n";
         exit(0);
     } catch (Throwable $error) {
         fail($error->getMessage());

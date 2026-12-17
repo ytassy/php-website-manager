@@ -69,6 +69,36 @@ return [
             'code_ttl_minutes' => 10,
             'max_attempts' => 5,
             'resend_seconds' => 60,
+            /*
+             * Double authentification par Telegram (optionnelle, par compte).
+             *
+             * Créer un bot dédié avec @BotFather, puis renseigner son jeton et
+             * son nom public (sans @). L'utilisateur associe ensuite son chat
+             * depuis la page « Mon compte » grâce à un code d'appairage.
+             *
+             * Deux modes par compte : telegram_code (code à 6 chiffres dans
+             * Telegram) et telegram_number (l'écran affiche un nombre, le bot
+             * propose cinq boutons numériques ; le nombre correct n'est jamais
+             * écrit dans le message, et une seule réponse est acceptée). Le
+             * mode numéro est recommandé.
+             *
+             * delivery :
+             *   auto    — webhook accepté et repli sur l'interrogation Telegram
+             *             tant qu'aucun webhook n'est enregistré ;
+             *   webhook — uniquement le webhook (URL publique HTTPS requise) ;
+             *   polling — uniquement l'interrogation déclenchée par le navigateur.
+             *
+             * Enregistrer le webhook avec : php bin/wm telegram:webhook --set
+             * (le secret est dérivé de security.app_key).
+             */
+            'telegram' => [
+                'enabled' => false,
+                'bot_token' => '',
+                'bot_username' => '',
+                'delivery' => 'auto',
+                'timeout' => 5,
+                'link_ttl_minutes' => 10,
+            ],
         ],
         /*
          * Exemple de génération d'un hash Argon2id pour `config/users.json`.

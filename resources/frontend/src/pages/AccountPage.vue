@@ -60,7 +60,8 @@
               <div>
                 <h2 class="h6 mb-1">Double authentification</h2>
                 <p class="text-muted small mb-0">
-                  Un code à 6 chiffres sera envoyé à {{ auth.user?.email }} lors de chaque connexion.
+                  Choisissez la méthode utilisée à chaque connexion : code par e-mail,
+                  code dans Telegram ou validation par numéro dans Telegram.
                 </p>
               </div>
               <span :class="['badge', auth.isTwoFactorEnabled ? 'text-bg-success' : 'text-bg-secondary']">
@@ -68,17 +69,106 @@
               </span>
             </div>
 
-            <form class="row gy-2 gx-3 align-items-end mt-1" novalidate @submit.prevent="toggleTwoFactor">
-              <div class="col-md-6">
-                <label class="form-label" for="two-factor-password">Mot de passe actuel</label>
-                <input id="two-factor-password" v-model="twoFactorPassword" class="form-control" type="password" autocomplete="current-password" required>
+            <div v-if="mfaLoading" class="d-flex align-items-center gap-2 text-muted small mt-3" role="status">
+              <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+              Chargement des réglages…
+            </div>
+
+            <div v-else class="row g-3 mt-1">
+              <div class="col-lg-7">
+                <fieldset>
+                  <legend class="form-label h6 mb-2">Méthode</legend>
+                  <div class="vstack gap-2">
+                    <div v-for="method in methodOptions" :key="method.id" class="form-check mfa-method">
+                      <input
+                        :id="`mfa-method-${method.id}`"
+                        v-model="mfaMethod"
+                        class="form-check-input"
+                        type="radio"
+                        :value="method.id"
+                        :disabled="!method.available || savingMfa"
+                      >
+                      <label class="form-check-label" :for="`mfa-method-${method.id}`">
+                        <span class="fw-semibold">{{ method.label }}</span>
+                        <span v-if="!method.available" class="badge text-bg-light ms-2">Indisponible</span>
+                        <span class="d-block small text-muted">{{ method.description }}</span>
+                      </label>
+                    </div>
+                  </div>
+                </fieldset>
               </div>
-              <div class="col-md-6">
-                <button type="submit" :class="['btn', auth.isTwoFactorEnabled ? 'btn-outline-danger' : 'btn-outline-primary']" :disabled="savingTwoFactor">
-                  {{ auth.isTwoFactorEnabled ? 'Désactiver la double authentification' : 'Activer la double authentification' }}
+              <div class="col-lg-5">
+                <div class="form-check form-switch mb-3">
+                  <input id="mfa-enabled" v-model="mfaEnabled" class="form-check-input" type="checkbox" :disabled="savingMfa">
+                  <label class="form-check-label" for="mfa-enabled">Activer la double authentification</label>
+                </div>
+                <label class="form-label" for="mfa-password">Mot de passe actuel</label>
+                <input id="mfa-password" v-model="mfaPassword" class="form-control" type="password" autocomplete="current-password">
+                <div class="form-text">Requis pour modifier la méthode ou l’association Telegram.</div>
+                <button type="button" class="btn btn-primary mt-3" :disabled="savingMfa || mfaPassword === ''" @click="saveMfa">
+                  <span v-if="savingMfa" class="spinner-border spinner-border-sm me-2" aria-hidden="true" />
+                  Enregistrer
                 </button>
               </div>
-            </form>
+            </div>
+
+            <hr class="my-4">
+
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+              <div>
+                <h3 class="h6 mb-1"><i class="bi bi-telegram me-1" aria-hidden="true" />Telegram</h3>
+                <p v-if="!telegram.configured" class="text-muted small mb-0">
+                  La double authentification Telegram n’est pas configurée sur cette instance.
+                  Un administrateur doit renseigner <code>security.two_factor.telegram</code>.
+                </p>
+                <p v-else-if="telegram.linked" class="text-muted small mb-0">
+                  Chat associé
+                  <template v-if="telegram.username"> (@{{ telegram.username }})</template>
+                  <template v-else-if="telegram.link_hint"> ({{ telegram.link_hint }})</template>.
+                </p>
+                <p v-else class="text-muted small mb-0">
+                  Associez votre compte Telegram pour recevoir les codes ou valider les connexions par numéro.
+                </p>
+              </div>
+              <div v-if="telegram.configured" class="d-flex flex-wrap gap-2">
+                <button
+                  v-if="!telegram.linked"
+                  type="button"
+                  class="btn btn-outline-primary"
+                  :disabled="telegramBusy || mfaPassword === ''"
+                  @click="startLink"
+                >
+                  <i class="bi bi-link-45deg me-1" aria-hidden="true" />Associer mon Telegram
+                </button>
+                <template v-else>
+                  <button type="button" class="btn btn-outline-secondary" :disabled="telegramBusy || mfaPassword === ''" @click="testTelegram">
+                    <i class="bi bi-send me-1" aria-hidden="true" />Envoyer un test
+                  </button>
+                  <button type="button" class="btn btn-outline-danger" :disabled="telegramBusy || mfaPassword === ''" @click="unlinkTelegram">
+                    Dissocier
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <div v-if="linkData" class="alert alert-info mt-3 mb-0" role="status">
+              <p class="mb-2">
+                Ouvrez ce lien depuis votre téléphone, puis appuyez sur <strong>Démarrer</strong> :
+              </p>
+              <p v-if="linkData.url" class="mb-2 text-break">
+                <a :href="linkData.url" target="_blank" rel="noopener noreferrer">{{ linkData.url }}</a>
+              </p>
+              <p v-else class="mb-2">
+                Envoyez <code>/start {{ linkData.code }}</code> à votre bot Telegram.
+              </p>
+              <p class="mb-2 small">Code d’appairage : <code>{{ linkData.code }}</code></p>
+              <div class="d-flex align-items-center gap-2 small text-muted">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true" />
+                <span>En attente de l’association… La page vérifie automatiquement.</span>
+              </div>
+            </div>
+
+            <div v-if="telegramError" class="alert alert-danger py-2 mt-3 mb-0" role="alert">{{ telegramError }}</div>
           </div>
         </section>
       </div>
@@ -87,7 +177,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useAuthStore } from '../stores/auth.js';
 import { useUiStore } from '../stores/ui.js';
 
@@ -98,15 +188,75 @@ const profileEmail = ref('');
 const currentPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
-const twoFactorPassword = ref('');
 const savingProfile = ref(false);
 const savingPassword = ref(false);
-const savingTwoFactor = ref(false);
 
-onMounted(() => {
+const mfaLoading = ref(true);
+const savingMfa = ref(false);
+const telegramBusy = ref(false);
+const telegramError = ref('');
+const mfaPassword = ref('');
+const mfaEnabled = ref(false);
+const mfaMethod = ref('email');
+const linkData = ref(null);
+let linkTimer = null;
+
+const methodLabels = {
+  email: {
+    label: 'Code par e-mail',
+    description: 'Un code à 6 chiffres est envoyé à votre adresse e-mail.',
+  },
+  telegram_code: {
+    label: 'Code par Telegram',
+    description: 'Un code à 6 chiffres est envoyé dans votre conversation Telegram.',
+  },
+  telegram_number: {
+    label: 'Validation par numéro Telegram',
+    description: 'Un numéro s’affiche ici ; vous appuyez sur le même numéro dans Telegram.',
+  },
+};
+
+const telegram = computed(() => auth.mfa?.telegram ?? {
+  configured: false,
+  linked: false,
+  username: null,
+  link_hint: null,
+});
+
+const methodOptions = computed(() => {
+  const availability = new Map(
+    (auth.mfa?.methods ?? []).map((method) => [method.id, method.available === true]),
+  );
+  return Object.entries(methodLabels).map(([id, meta]) => ({
+    id,
+    label: meta.label,
+    description: meta.description,
+    available: id === 'email' ? true : availability.get(id) === true,
+  }));
+});
+
+onMounted(async () => {
   profileName.value = auth.user?.display_name ?? '';
   profileEmail.value = auth.user?.email ?? '';
+  await loadMfa();
 });
+
+onBeforeUnmount(() => {
+  stopLinkPolling();
+});
+
+async function loadMfa() {
+  mfaLoading.value = true;
+  try {
+    const data = await auth.loadMfa();
+    mfaEnabled.value = data?.two_factor === true;
+    mfaMethod.value = data?.method ?? 'email';
+  } catch (error) {
+    telegramError.value = error.message || 'Les réglages de double authentification n’ont pas pu être chargés.';
+  } finally {
+    mfaLoading.value = false;
+  }
+}
 
 async function saveProfile() {
   savingProfile.value = true;
@@ -139,24 +289,101 @@ async function savePassword() {
   }
 }
 
-async function toggleTwoFactor() {
-  const enabled = !auth.isTwoFactorEnabled;
+async function saveMfa() {
+  savingMfa.value = true;
+  telegramError.value = '';
+  try {
+    const data = await auth.setMfaSettings(mfaEnabled.value, mfaMethod.value, mfaPassword.value);
+    mfaEnabled.value = data?.two_factor === true;
+    mfaMethod.value = data?.method ?? mfaMethod.value;
+    mfaPassword.value = '';
+    ui.toast('Double authentification mise à jour.');
+  } catch (error) {
+    telegramError.value = error.message || 'La double authentification n’a pas pu être modifiée.';
+  } finally {
+    savingMfa.value = false;
+  }
+}
+
+async function startLink() {
+  if (mfaPassword.value === '') return;
+  telegramBusy.value = true;
+  telegramError.value = '';
+  try {
+    const data = await auth.startTelegramLink(mfaPassword.value);
+    linkData.value = data;
+    startLinkPolling();
+  } catch (error) {
+    telegramError.value = error.message || 'Le lien d’appairage n’a pas pu être créé.';
+  } finally {
+    telegramBusy.value = false;
+  }
+}
+
+function startLinkPolling() {
+  stopLinkPolling();
+  linkTimer = window.setInterval(checkLink, 2000);
+}
+
+function stopLinkPolling() {
+  if (linkTimer) {
+    window.clearInterval(linkTimer);
+    linkTimer = null;
+  }
+}
+
+async function checkLink() {
+  try {
+    const data = await auth.telegramLinkStatus();
+    if (data?.linked === true) {
+      stopLinkPolling();
+      linkData.value = null;
+      mfaPassword.value = '';
+      mfaMethod.value = data?.method && data.method !== 'email'
+        ? data.method
+        : 'telegram_number';
+      ui.toast('Compte Telegram associé. Choisissez la validation par numéro puis Enregistrer.');
+    }
+  } catch {
+    // Une erreur réseau ponctuelle ne doit pas interrompre l'attente.
+  }
+}
+
+async function testTelegram() {
+  if (mfaPassword.value === '') return;
+  telegramBusy.value = true;
+  telegramError.value = '';
+  try {
+    await auth.testTelegram(mfaPassword.value);
+    ui.toast('Message de test envoyé dans Telegram.');
+  } catch (error) {
+    telegramError.value = error.message || 'Le message de test n’a pas pu être envoyé.';
+  } finally {
+    telegramBusy.value = false;
+  }
+}
+
+async function unlinkTelegram() {
+  if (mfaPassword.value === '') return;
   const confirmed = await ui.confirm(
-    enabled
-      ? 'Activer la double authentification par e-mail ?'
-      : 'Désactiver la double authentification ?',
-    { title: 'Double authentification', confirmLabel: enabled ? 'Activer' : 'Désactiver', variant: enabled ? 'info' : 'warning' },
+    'Dissocier ce compte de Telegram ? Les méthodes Telegram seront remplacées par le code par e-mail.',
+    { title: 'Dissocier Telegram', confirmLabel: 'Dissocier', variant: 'warning' },
   );
   if (!confirmed) return;
-  savingTwoFactor.value = true;
+  telegramBusy.value = true;
+  telegramError.value = '';
   try {
-    await auth.setTwoFactor(enabled, twoFactorPassword.value);
-    twoFactorPassword.value = '';
-    ui.toast(enabled ? 'Double authentification activée.' : 'Double authentification désactivée.');
+    const data = await auth.unlinkTelegram(mfaPassword.value);
+    mfaMethod.value = data?.method ?? 'email';
+    mfaEnabled.value = data?.two_factor === true;
+    mfaPassword.value = '';
+    stopLinkPolling();
+    linkData.value = null;
+    ui.toast('Compte Telegram dissocié.');
   } catch (error) {
-    ui.error(error.message || 'La double authentification n’a pas pu être modifiée.');
+    telegramError.value = error.message || 'Le compte Telegram n’a pas pu être dissocié.';
   } finally {
-    savingTwoFactor.value = false;
+    telegramBusy.value = false;
   }
 }
 </script>
