@@ -62,9 +62,9 @@ final class BackupConfigurationTest extends TestCase
                 'archive_path' => 'files/site',
             ]],
         ]);
-        self::assertSame(8, $backups->stepSeconds());
+        self::assertSame(20, $backups->stepSeconds());
         self::assertSame(20, $backups->timeMarginSeconds());
-        self::assertSame(200, $backups->filesPerStep());
+        self::assertSame(3000, $backups->filesPerStep());
         self::assertSame(67108864, $backups->bytesPerStep());
 
         $values = $this->sample();

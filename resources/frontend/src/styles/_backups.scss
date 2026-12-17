@@ -166,21 +166,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.6rem;
   padding: 0.45rem 0;
   border-top: 1px solid var(--wm-border);
   font-size: 0.82rem;
 }
 
+// Liste ouverte par le bouton « Archives » : pleine largeur sous la ligne du
+// disque, hauteur bornée et défilement vertical (la zone reste focusable).
 .backup-s3-list {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
+  max-height: min(220px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin-top: 0.35rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--wm-border);
+  border-radius: 0.35rem;
+  background: var(--wm-bg);
   font-size: 0.75rem;
+
+  &:focus-visible {
+    outline: 2px solid var(--wm-link);
+    outline-offset: 1px;
+  }
 
   ul {
     padding-left: 1.1rem;
-    max-height: 160px;
-    overflow: auto;
+    margin: 0;
+  }
+
+  li {
+    margin-bottom: 0.15rem;
+    overflow-wrap: anywhere;
   }
 
   code {

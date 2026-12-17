@@ -95,6 +95,26 @@ final class BackupArchiveBuilder
         $this->maxBytes = $this->backups->bytesPerStep();
         $this->lastHeartbeat = 0.0;
 
+        $total = count($sources);
+
+        // Phase d'analyse : compte les fichiers et les octets avant la collecte
+        // pour que la progression soit proportionnelle, pas seulement par
+        // source. En CLI (sans échéance), l'analyse est inutile : la
+        // progression n'est pas affichée et on passe directement à la collecte.
+        if (($state['phase'] ?? 'collect') === 'plan') {
+            if ($deadline === null) {
+                $state['plans'] = array_fill(0, $total, null);
+                $state['plan_index'] = $total;
+                $state['scan'] = null;
+                $state['phase'] = 'collect';
+            } else {
+                $planned = $this->planStep($state, $sources, $progress);
+                if ($planned !== null) {
+                    return $planned;
+                }
+            }
+        }
+
         $resume = (int) ($state['source_index'] ?? 0) > 0 || is_array($state['current'] ?? null);
         if (!$resume) {
             @unlink($archiveTmp);
@@ -106,7 +126,6 @@ final class BackupArchiveBuilder
 
         $zip = $this->openArchive($archiveTmp, $resume, $state);
 
-        $total = count($sources);
         try {
             while ((int) $state['source_index'] < $total) {
                 if ($this->shouldStop()) break;
@@ -123,7 +142,7 @@ final class BackupArchiveBuilder
                         'id' => $id,
                         'label' => $label,
                         'archive_path' => (string) ($source['archive_path'] ?? ''),
-                        'stats' => ['warnings' => []],
+                        'stats' => ['warnings' => [], 'collected_files' => 0, 'collected_bytes' => 0],
                     ];
                 }
                 $completed = false;
@@ -178,9 +197,12 @@ final class BackupArchiveBuilder
     {
         return [
             'schema' => 1,
-            'phase' => 'collect',
+            'phase' => 'plan',
             'created_at' => gmdate('c'),
             'source_index' => 0,
+            'plan_index' => 0,
+            'plans' => [],
+            'scan' => null,
             'reports' => [],
             'warnings' => [],
             'totals' => ['files' => 0, 'bytes' => 0],
@@ -204,6 +226,9 @@ final class BackupArchiveBuilder
         if (!is_array($state['warnings'])) $state['warnings'] = [];
         if (!is_array($state['totals'])) $state['totals'] = ['files' => 0, 'bytes' => 0];
         if (!is_array($state['current'])) $state['current'] = null;
+        if (!is_array($state['plans'])) $state['plans'] = [];
+        if (!is_int($state['plan_index'])) $state['plan_index'] = 0;
+        if (!is_array($state['scan'])) $state['scan'] = null;
         return $state;
     }
 
@@ -220,6 +245,7 @@ final class BackupArchiveBuilder
             @$zip->close();
             @unlink($archiveTmp);
             $state = $this->initialState();
+            $state['phase'] = 'collect';
         }
         if ($zip->open($archiveTmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
             throw new BackupException('Création de l’archive impossible.');
@@ -251,6 +277,8 @@ final class BackupArchiveBuilder
         if (!is_array($stats['warnings'] ?? null)) $stats['warnings'] = [];
         if (!is_int($stats['skipped_symlinks'] ?? null)) $stats['skipped_symlinks'] = 0;
         if (!is_int($stats['skipped_unreadable'] ?? null)) $stats['skipped_unreadable'] = 0;
+        if (!is_int($stats['collected_files'] ?? null)) $stats['collected_files'] = 0;
+        if (!is_int($stats['collected_bytes'] ?? null)) $stats['collected_bytes'] = 0;
 
         if ($type === 'dir') {
             $done = $this->addDirectoryStep($zip, $source, $password, $stats);
@@ -318,6 +346,195 @@ final class BackupArchiveBuilder
         if (($report['complete'] ?? true) === false) $state['complete'] = false;
         $state['source_index'] = (int) ($state['source_index'] ?? 0) + 1;
         $state['current'] = null;
+    }
+
+    /**
+     * Analyse une source de type dossier pour estimer le volume total.
+     * Le curseur (pile de dossiers, offset par dossier) est conservé dans
+     * l'état : l'analyse peut donc être reprise sur l'étape suivante.
+     *
+     * @param array<string, mixed> $state
+     * @param list<array<string, mixed>> $sources
+     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}|null
+     */
+    private function planStep(array &$state, array $sources, ?callable $progress): ?array
+    {
+        $total = count($sources);
+        while ((int) ($state['plan_index'] ?? 0) < $total) {
+            $index = (int) $state['plan_index'];
+            $source = $sources[$index];
+            $type = (string) ($source['type'] ?? '');
+            $label = (string) ($source['label'] ?? $source['id'] ?? $index);
+
+            if ($type !== 'dir') {
+                // Volume inconnu avant collecte : progression par source.
+                $state['plans'][$index] = null;
+                $state['plan_index'] = $index + 1;
+                $state['scan'] = null;
+                if ($this->deadlineReached()) {
+                    return [
+                        'done' => false, 'state' => $state, 'result' => null,
+                        'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
+                    ];
+                }
+                continue;
+            }
+
+            $scan = is_array($state['scan'] ?? null) && (int) ($state['scan']['source_index'] ?? -1) === $index
+                ? $state['scan']
+                : $this->beginScan($source, $index);
+            if ($scan === null) {
+                // Chemin invalide : la collecte produira le message explicite.
+                $state['plans'][$index] = null;
+                $state['plan_index'] = $index + 1;
+                $state['scan'] = null;
+                continue;
+            }
+
+            if ($progress) $progress('plan', 'Analyse : ' . $label);
+            $this->beat(true);
+            if (!$this->scanDirectoryStep($source, $scan)) {
+                $state['scan'] = $scan;
+                return [
+                    'done' => false, 'state' => $state, 'result' => null,
+                    'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
+                ];
+            }
+            $state['plans'][$index] = [
+                'files' => (int) ($scan['files'] ?? 0),
+                'bytes' => (int) ($scan['bytes'] ?? 0),
+            ];
+            $state['plan_index'] = $index + 1;
+            $state['scan'] = null;
+            if ($this->deadlineReached()) {
+                return [
+                    'done' => false, 'state' => $state, 'result' => null,
+                    'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
+                ];
+            }
+        }
+
+        $state['phase'] = 'collect';
+        $state['scan'] = null;
+        if ($progress) $progress('collect', 'Analyse terminée.');
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $source
+     * @return array<string, mixed>|null
+     */
+    private function beginScan(array $source, int $index): ?array
+    {
+        $path = (string) ($source['path'] ?? '');
+        if ($path === '' || $path[0] !== DIRECTORY_SEPARATOR || str_contains($path, "\0") || is_link($path)) {
+            return null;
+        }
+        $real = realpath($path);
+        if ($real === false || !is_dir($real) || !is_readable($real)) {
+            return null;
+        }
+        $names = @scandir($real);
+        if ($names === false) {
+            return null;
+        }
+        return [
+            'source_index' => $index,
+            'stack' => [[
+                'abs' => $real,
+                'rel' => '',
+                'depth' => 0,
+                'names' => array_values($names),
+                'offset' => 0,
+            ]],
+            'files' => 0,
+            'bytes' => 0,
+        ];
+    }
+
+    /**
+     * Parcourt un dossier avec un curseur reprenable. Renvoie false quand
+     * l'échéance de l'étape est atteinte ; l'appelant conserve alors le curseur.
+     *
+     * @param array<string, mixed> $source
+     * @param array<string, mixed> $scan
+     */
+    private function scanDirectoryStep(array $source, array &$scan): bool
+    {
+        $exclude = is_array($source['exclude'] ?? null) ? $source['exclude'] : [];
+        $include = is_array($source['include'] ?? null) ? $source['include'] : [];
+        $maxFile = $source['max_file_bytes'] ?? null;
+        $maxFile = is_int($maxFile) ? $maxFile : null;
+        $processed = 0;
+
+        while (is_array($scan['stack'] ?? null) && $scan['stack'] !== []) {
+            if ($processed > 0 && $this->deadlineReached()) {
+                return false;
+            }
+            $index = count($scan['stack']) - 1;
+            $entry = $scan['stack'][$index];
+            $offset = (int) ($entry['offset'] ?? 0);
+            $names = is_array($entry['names'] ?? null) ? $entry['names'] : [];
+            $name = $names[$offset] ?? null;
+            if (!is_string($name)) {
+                array_pop($scan['stack']);
+                continue;
+            }
+            $entry['offset'] = $offset + 1;
+            $scan['stack'][$index] = $entry;
+            ++$processed;
+
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $abs = (string) $entry['abs'];
+            $rel = (string) $entry['rel'];
+            $depth = (int) $entry['depth'];
+            $childRel = $rel === '' ? $name : $rel . '/' . $name;
+            if ($this->matches($childRel, $exclude)) {
+                continue;
+            }
+            $child = $abs . DIRECTORY_SEPARATOR . $name;
+            if (is_link($child)) {
+                continue;
+            }
+            if (is_dir($child)) {
+                if ($depth >= 64) {
+                    throw new BackupException('Arborescence trop profonde.');
+                }
+                $children = @scandir($child);
+                if ($children === false) {
+                    continue;
+                }
+                $scan['stack'][] = [
+                    'abs' => $child,
+                    'rel' => $childRel,
+                    'depth' => $depth + 1,
+                    'names' => array_values($children),
+                    'offset' => 0,
+                ];
+                continue;
+            }
+            if (!is_file($child) || !is_readable($child)) {
+                continue;
+            }
+            if ($include !== [] && !$this->matches($childRel, $include)) {
+                continue;
+            }
+            $size = (int) (filesize($child) ?: 0);
+            if ($maxFile !== null && $size > $maxFile) {
+                continue;
+            }
+            $scan['files'] = (int) ($scan['files'] ?? 0) + 1;
+            $scan['bytes'] = (int) ($scan['bytes'] ?? 0) + $size;
+            $this->beat();
+        }
+        return true;
+    }
+
+    private function deadlineReached(): bool
+    {
+        return $this->deadline !== null && microtime(true) >= $this->deadline;
     }
 
     /**
@@ -406,6 +623,8 @@ final class BackupArchiveBuilder
             $this->secureEntry($zip, $entry, $password);
             $this->chunkFiles++;
             $this->chunkBytes += $size;
+            $stats['collected_files'] = (int) ($stats['collected_files'] ?? 0) + 1;
+            $stats['collected_bytes'] = (int) ($stats['collected_bytes'] ?? 0) + $size;
             $this->beat();
             if ($this->shouldStop()) {
                 $this->stop = true;
@@ -547,14 +766,60 @@ final class BackupArchiveBuilder
      */
     private function progressFor(array $state, int $total): array
     {
-        $done = (int) ($state['source_index'] ?? 0);
-        $percent = $total > 0 ? (int) round(10 + 80 * min(1, $done / $total)) : 10;
-        if (($state['phase'] ?? 'collect') === 'finalize') $percent = 95;
+        $phase = (string) ($state['phase'] ?? 'collect');
+        $index = (int) ($state['source_index'] ?? 0);
+        $current = is_array($state['current'] ?? null) ? $state['current'] : null;
+        $stats = is_array($current['stats'] ?? null) ? $current['stats'] : [];
+        $collectedFiles = (int) ($stats['collected_files'] ?? 0);
+        $collectedBytes = (int) ($stats['collected_bytes'] ?? 0);
+
+        if ($phase === 'plan') {
+            $planned = (int) ($state['plan_index'] ?? 0);
+            $percent = $total > 0 ? (int) round(10 * min(1, $planned / $total)) : 0;
+        } elseif ($phase === 'finalize') {
+            $percent = 95;
+        } else {
+            // Fraction de la source en cours : octets si l'analyse les connaît,
+            // sinon fichiers. Les sources non analysables (base de données,
+            // IMAP, Drive) avancent par source entière.
+            $fraction = 0.0;
+            $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
+            $plan = is_array($plans[$index] ?? null) ? $plans[$index] : null;
+            if ($plan !== null) {
+                $plannedBytes = (int) ($plan['bytes'] ?? 0);
+                $plannedFiles = (int) ($plan['files'] ?? 0);
+                if ($plannedBytes > 0) {
+                    $fraction = min(1, $collectedBytes / $plannedBytes);
+                } elseif ($plannedFiles > 0) {
+                    $fraction = min(1, $collectedFiles / $plannedFiles);
+                }
+            }
+            $percent = 10 + (int) round(80 * min(1, ($index + $fraction) / max(1, $total)));
+        }
+
+        $filesTotal = 0;
+        $bytesTotal = 0;
+        $known = false;
+        if ($total > 0 && count((array) ($state['plans'] ?? [])) >= $total) {
+            $known = true;
+            $plans = (array) ($state['plans'] ?? []);
+            for ($cursor = 0; $cursor < $total; ++$cursor) {
+                $plan = $plans[$cursor] ?? null;
+                if (!is_array($plan)) {
+                    $known = false;
+                    break;
+                }
+                $filesTotal += (int) ($plan['files'] ?? 0);
+                $bytesTotal += (int) ($plan['bytes'] ?? 0);
+            }
+        }
+
         return [
             'percent' => $percent,
-            'bytes_done' => (int) ($state['totals']['bytes'] ?? 0),
-            'items_done' => (int) ($state['totals']['files'] ?? 0),
-            'items_total' => (int) ($state['totals']['files'] ?? 0),
+            'bytes_done' => (int) ($state['totals']['bytes'] ?? 0) + $collectedBytes,
+            'bytes_total' => $known ? $bytesTotal : 0,
+            'items_done' => (int) ($state['totals']['files'] ?? 0) + $collectedFiles,
+            'items_total' => $known ? $filesTotal : 0,
         ];
     }
 

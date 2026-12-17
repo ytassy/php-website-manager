@@ -167,7 +167,10 @@ export const useAuthStore = defineStore('auth', {
     },
     async telegramLinkStatus() {
       const data = await api('account.telegram.link.status', {}, { silent: true });
-      return this.applyMfa(data);
+      this.applyMfa(data);
+      // Renvoyer la charge brute : elle porte `linked` au premier niveau,
+      // alors que `applyMfa` ne renvoie que le bloc `mfa`.
+      return data;
     },
     async unlinkTelegram(password) {
       return this.applyMfa(await api('account.telegram.unlink', { password }, { silent: true }));

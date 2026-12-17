@@ -71,7 +71,13 @@
               </button>
               <button type="button" class="btn btn-sm btn-outline-secondary" @click="listS3(disk)">Archives</button>
             </div>
-            <div v-if="store.s3Archives[disk.id]" class="backup-s3-list">
+            <div
+              v-if="store.s3Archives[disk.id]"
+              class="backup-s3-list"
+              role="region"
+              tabindex="0"
+              :aria-label="`Archives S3 du disque ${disk.id}`"
+            >
               <p v-if="store.s3Archives[disk.id].length === 0" class="text-muted small mb-0">Aucune archive S3.</p>
               <ul v-else class="mb-0">
                 <li v-for="item in store.s3Archives[disk.id]" :key="item.key">
@@ -131,7 +137,10 @@
           </div>
           <span>{{ store.currentJob.progress?.percent ?? 0 }} %</span>
         </div>
-        <p class="text-muted small mb-2">Phase : {{ store.currentJob.phase || '—' }}</p>
+        <p class="text-muted small mb-2">Phase : {{ phaseLabel(store.currentJob.phase) }}</p>
+        <p v-if="progressDetails(store.currentJob.progress)" class="text-muted small mb-2">
+          {{ progressDetails(store.currentJob.progress) }}
+        </p>
         <div v-if="store.currentJob.error" class="alert alert-danger py-2">{{ store.currentJob.error }}</div>
         <div v-if="store.currentJob.warnings?.length" class="alert alert-warning py-2">
           <strong>Avertissements :</strong>
@@ -245,7 +254,10 @@ let pollTimer = null;
 
 onMounted(async () => {
   await store.load();
-  if (store.jobs[0]) store.currentJob = store.jobs[0];
+  // Au rechargement, reprendre la tâche active (sinon la plus récente) avec
+  // son journal et son suivi automatique.
+  const target = store.jobs.find((job) => isRunning(job)) ?? store.jobs[0];
+  if (target) await showJob(target);
 });
 onBeforeUnmount(stopPolling);
 
@@ -308,8 +320,8 @@ async function startGroup(group) {
   try {
     const job = await store.start(group.id);
     store.currentJob = job;
-    if (job.status === 'running' || (job.status === 'pending' && job.launched !== false)) schedulePolling();
-    else if (!isRunning(job)) ui.toast('Sauvegarde terminée.');
+    if (isRunning(job)) schedulePolling();
+    else ui.toast('Sauvegarde terminée.');
   } catch (error) {
     ui.error(error?.message || 'Le lancement de la sauvegarde a échoué.');
   } finally {
@@ -359,6 +371,40 @@ function relaunchMessage(job) {
 
 function isGroupRunning(groupId) {
   return store.jobs.some((job) => job.group === groupId && ['pending', 'running'].includes(job.status));
+}
+
+function phaseLabel(phase) {
+  return {
+    preflight: 'Préparation',
+    plan: 'Analyse des sources',
+    collect: 'Collecte',
+    finalize: 'Finalisation',
+    upload: 'Envoi S3',
+    done: 'Terminé',
+    failed: 'Échec',
+  }[phase] || phase || '—';
+}
+
+function progressDetails(progress) {
+  if (!progress || typeof progress !== 'object') return '';
+  const parts = [];
+  const filesDone = Number(progress.items_done);
+  const filesTotal = Number(progress.items_total);
+  if (Number.isFinite(filesDone) && filesDone > 0) {
+    const total = Number.isFinite(filesTotal) && filesTotal > 0 ? ` / ${formatCount(filesTotal)}` : '';
+    parts.push(`${formatCount(filesDone)}${total} fichier(s)`);
+  }
+  const bytesDone = Number(progress.bytes_done);
+  const bytesTotal = Number(progress.bytes_total);
+  if (Number.isFinite(bytesDone) && bytesDone > 0) {
+    const total = Number.isFinite(bytesTotal) && bytesTotal > 0 ? ` / ${formatSize(bytesTotal)}` : '';
+    parts.push(`${formatSize(bytesDone)}${total}`);
+  }
+  return parts.join(' · ');
+}
+
+function formatCount(value) {
+  return new Intl.NumberFormat('fr-FR').format(Number(value) || 0);
 }
 
 function statusLabel(status) {

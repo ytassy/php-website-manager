@@ -277,8 +277,8 @@ final class BackupConfiguration
     /** Durée de travail visée par requête HTTP pour construire une archive. */
     public function stepSeconds(): int
     {
-        $value = $this->backups['step_seconds'] ?? 8;
-        return is_int($value) ? max(1, min(30, $value)) : 8;
+        $value = $this->backups['step_seconds'] ?? 20;
+        return is_int($value) ? max(1, min(30, $value)) : 20;
     }
 
     /** Marge conservée sous max_execution_time. */
@@ -291,8 +291,8 @@ final class BackupConfiguration
     /** Nombre de fichiers ajoutés avant de rendre la main. */
     public function filesPerStep(): int
     {
-        $value = $this->backups['files_per_step'] ?? 200;
-        return is_int($value) ? max(10, min(5000, $value)) : 200;
+        $value = $this->backups['files_per_step'] ?? 3000;
+        return is_int($value) ? max(10, min(5000, $value)) : 3000;
     }
 
     /** Volume ajouté avant de rendre la main. */

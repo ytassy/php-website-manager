@@ -103,8 +103,18 @@
                   <label class="form-check-label" for="mfa-enabled">Activer la double authentification</label>
                 </div>
                 <label class="form-label" for="mfa-password">Mot de passe actuel</label>
-                <input id="mfa-password" v-model="mfaPassword" class="form-control" type="password" autocomplete="current-password">
-                <div class="form-text">Requis pour modifier la méthode ou l’association Telegram.</div>
+                <input
+                  id="mfa-password"
+                  ref="mfaPasswordField"
+                  v-model="mfaPassword"
+                  class="form-control"
+                  type="password"
+                  autocomplete="current-password"
+                >
+                <div class="form-text">
+                  Obligatoire pour enregistrer la méthode et pour les actions Telegram
+                  (association, test, dissociation).
+                </div>
                 <button type="button" class="btn btn-primary mt-3" :disabled="savingMfa || mfaPassword === ''" @click="saveMfa">
                   <span v-if="savingMfa" class="spinner-border spinner-border-sm me-2" aria-hidden="true" />
                   Enregistrer
@@ -129,6 +139,18 @@
                 <p v-else class="text-muted small mb-0">
                   Associez votre compte Telegram pour recevoir les codes ou valider les connexions par numéro.
                 </p>
+                <p
+                  v-if="telegram.configured && mfaPassword === ''"
+                  id="telegram-password-hint"
+                  class="text-muted small mb-0 mt-2"
+                >
+                  <i class="bi bi-lock-fill me-1" aria-hidden="true" />
+                  Saisissez d’abord votre mot de passe actuel (champ « Mot de passe actuel »
+                  au-dessus) pour activer les boutons Telegram.
+                  <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="focusMfaPassword">
+                    Saisir le mot de passe
+                  </button>
+                </p>
               </div>
               <div v-if="telegram.configured" class="d-flex flex-wrap gap-2">
                 <button
@@ -136,15 +158,31 @@
                   type="button"
                   class="btn btn-outline-primary"
                   :disabled="telegramBusy || mfaPassword === ''"
+                  :title="telegramActionHint"
+                  :aria-describedby="telegramActionHintId"
                   @click="startLink"
                 >
                   <i class="bi bi-link-45deg me-1" aria-hidden="true" />Associer mon Telegram
                 </button>
                 <template v-else>
-                  <button type="button" class="btn btn-outline-secondary" :disabled="telegramBusy || mfaPassword === ''" @click="testTelegram">
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary"
+                    :disabled="telegramBusy || mfaPassword === ''"
+                    :title="telegramActionHint"
+                    :aria-describedby="telegramActionHintId"
+                    @click="testTelegram"
+                  >
                     <i class="bi bi-send me-1" aria-hidden="true" />Envoyer un test
                   </button>
-                  <button type="button" class="btn btn-outline-danger" :disabled="telegramBusy || mfaPassword === ''" @click="unlinkTelegram">
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger"
+                    :disabled="telegramBusy || mfaPassword === ''"
+                    :title="telegramActionHint"
+                    :aria-describedby="telegramActionHintId"
+                    @click="unlinkTelegram"
+                  >
                     Dissocier
                   </button>
                 </template>
@@ -196,6 +234,7 @@ const savingMfa = ref(false);
 const telegramBusy = ref(false);
 const telegramError = ref('');
 const mfaPassword = ref('');
+const mfaPasswordField = ref(null);
 const mfaEnabled = ref(false);
 const mfaMethod = ref('email');
 const linkData = ref(null);
@@ -222,6 +261,26 @@ const telegram = computed(() => auth.mfa?.telegram ?? {
   username: null,
   link_hint: null,
 });
+
+const telegramActionHint = computed(() => {
+  if (telegramBusy.value) {
+    return 'Opération Telegram en cours…';
+  }
+  return mfaPassword.value === ''
+    ? 'Mot de passe actuel requis pour activer cette action.'
+    : undefined;
+});
+
+const telegramActionHintId = computed(
+  () => (mfaPassword.value === '' ? 'telegram-password-hint' : undefined),
+);
+
+function focusMfaPassword() {
+  const field = mfaPasswordField.value;
+  if (!field) return;
+  field.focus();
+  field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
 
 const methodOptions = computed(() => {
   const availability = new Map(
@@ -333,20 +392,30 @@ function stopLinkPolling() {
 }
 
 async function checkLink() {
+  if (isLinkExpired()) {
+    stopLinkPolling();
+    linkData.value = null;
+    telegramError.value = 'Le code d’appairage a expiré. Relancez « Associer mon Telegram ».';
+    return;
+  }
   try {
     const data = await auth.telegramLinkStatus();
-    if (data?.linked === true) {
-      stopLinkPolling();
-      linkData.value = null;
-      mfaPassword.value = '';
-      mfaMethod.value = data?.method && data.method !== 'email'
-        ? data.method
-        : 'telegram_number';
-      ui.toast('Compte Telegram associé. Choisissez la validation par numéro puis Enregistrer.');
-    }
+    const linked = data?.linked === true || data?.mfa?.telegram?.linked === true;
+    if (!linked) return;
+    stopLinkPolling();
+    linkData.value = null;
+    mfaPassword.value = '';
+    const method = data?.mfa?.method ?? auth.mfa?.method;
+    mfaMethod.value = method && method !== 'email' ? method : 'telegram_number';
+    ui.toast('Compte Telegram associé. Choisissez la validation par numéro puis Enregistrer.');
   } catch {
     // Une erreur réseau ponctuelle ne doit pas interrompre l'attente.
   }
+}
+
+function isLinkExpired() {
+  const expiresAt = linkData.value?.expires_at;
+  return typeof expiresAt === 'number' && Date.now() / 1000 > expiresAt;
 }
 
 async function testTelegram() {

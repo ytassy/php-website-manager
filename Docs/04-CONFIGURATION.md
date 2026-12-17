@@ -327,9 +327,9 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
     'tmp_min_free_bytes' => 1073741824,
     'definer_policy' => 'strip', // strip | preserve | current_user
     // Découpage de la construction en appels HTTP bornés (mutualisé).
-    'step_seconds' => 8,
+    'step_seconds' => 20,
     'time_margin_seconds' => 20,
-    'files_per_step' => 200,
+    'files_per_step' => 3000,
     'bytes_per_step' => 67108864,
     'groups' => [
         'site-principal' => [
@@ -373,7 +373,8 @@ bornent chaque étape de construction d'archive. Sur un hébergement mutualisé,
 le worker s'arrête avant `max_execution_time`, referme le ZIP et déclenche
 l'étape suivante. La tâche reste `pending` entre deux étapes et reprend au
 prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs par défaut :
-8 s, 20 s, 200 fichiers et 64 Mio. `bytes_per_step` accepte 1 Mio à 512 Mio.
+20 s par étape, 20 s de marge sous `max_execution_time`, 3000 fichiers et
+64 Mio. `bytes_per_step` accepte 1 Mio à 512 Mio.
 
 #### Source `dir`
 
@@ -703,9 +704,9 @@ return [
         'integrity_key' => 'à-remplacer-32-caracteres-minimum',
         'retention' => ['local_days' => 31, 's3_days' => 90],
         'max_concurrent_jobs' => 1,
-        'step_seconds' => 8,
+        'step_seconds' => 20,
         'time_margin_seconds' => 20,
-        'files_per_step' => 200,
+        'files_per_step' => 3000,
         'bytes_per_step' => 67108864,
         'groups' => [
             'site' => [

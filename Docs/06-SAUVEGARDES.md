@@ -39,19 +39,21 @@ Déclenchements supportés :
 1. Création de la tâche (UI/CLI/URL)
 2. Préflight : configuration, verrous, espace disque, capacités, connexions
 3. Dossier temporaire privé
-4. Collecte :
+4. Analyse (web uniquement) : comptage des fichiers et octets des sources
+   `dir`, pour une progression proportionnelle pendant la collecte
+5. Collecte :
    a. dossiers → entrées ZIP
    b. base → JSONL canonique + export SQL
    c. IMAP → miroir incrémental → entrées ZIP
    d. Drive → miroir incrémental → entrées ZIP
    e. GSC → fichiers CSV/JSONL → entrées ZIP
-5. Manifeste + fermeture ZIP + chiffrement
-6. Vérification : taille + SHA-256 + relecture de l'index
-7. Publication locale atomique + sidecar
-8. Upload S3 (optionnel) + vérification
-9. Rétention locale et S3
-10. Notifications
-11. Nettoyage temporaire, statut final et journal
+6. Manifeste + fermeture ZIP + chiffrement
+7. Vérification : taille + SHA-256 + relecture de l'index
+8. Publication locale atomique + sidecar
+9. Upload S3 (optionnel) + vérification
+10. Rétention locale et S3
+11. Notifications
+12. Nettoyage temporaire, statut final et journal
 ```
 
 ### 3.1 Préflight
@@ -218,7 +220,7 @@ sont enchaînées dans le même processus.
 
 - Les fichiers déjà présents dans le ZIP sont ignorés : reprendre une étape ne
   duplique aucune entrée.
-- `files_per_step` (200) et `bytes_per_step` (64 Mio) bornent aussi l'étape,
+- `files_per_step` (3000) et `bytes_per_step` (64 Mio) bornent aussi l'étape,
   même quand `max_execution_time` est absent ou désactivé.
 - `backups.jobs` et `backups.job` relancent automatiquement les tâches
   `pending` (au plus deux toutes les 30 s) quand l'administrateur ouvre la page

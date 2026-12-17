@@ -90,6 +90,50 @@ return [
              *
              * Enregistrer le webhook avec : php bin/wm telegram:webhook --set
              * (le secret est dérivé de security.app_key).
+             *
+             * GESTION DU WEBHOOK
+             *
+             *   php bin/wm telegram:webhook --set     enregistre l'URL
+             *   php bin/wm telegram:webhook --info    URL, erreurs, updates
+             *                                         en attente, dernier échec
+             *   php bin/wm telegram:webhook --delete  supprime le webhook et
+             *                                         remet le flag local à zéro
+             *
+             * Équivalent direct auprès de l'API Bot, depuis n'importe quelle
+             * machine : le webhook appartient au bot, pas au serveur qui l'a
+             * enregistré. Ne pas laisser le jeton dans l'historique du shell :
+             *
+             *   read -rs TOKEN && export TOKEN
+             *   curl -sS "https://api.telegram.org/bot${TOKEN}/getWebhookInfo"
+             *   curl -sS "https://api.telegram.org/bot${TOKEN}/deleteWebhook?drop_pending_updates=false"
+             *
+             * drop_pending_updates=true jette les pressions de boutons encore
+             * en attente ; false les conserve pour la prochaine relève.
+             *
+             * @BotFather ne supprime pas le webhook : il ne gère que le bot
+             * (nom, description, commandes, jeton, suppression du bot).
+             * Révoquer le jeton ne supprime pas non plus le webhook ; après un
+             * changement de security.app_key, refaire --set, sinon Telegram
+             * présente l'ancien secret et l'application répond 403.
+             *
+             * POLLING ET WEBHOOK SONT EXCLUSIFS
+             *
+             * Telegram n'accepte qu'un webhook et qu'une lecture getUpdates par
+             * bot. Tant qu'un webhook est enregistré, delivery=polling ne peut
+             * rien recevoir : getUpdates répond 409. Supprimer le webhook avant
+             * de forcer le polling.
+             *
+             * Le flag « webhook actif » (var/mfa/poll-state.json, clé
+             * webhook_active_at) est local : en delivery=auto, il désactive le
+             * repli polling pendant une heure après qu'un webhook a été vu.
+             * --delete le remet à zéro ; une suppression faite par curl depuis
+             * une autre machine ne le réveille pas immédiatement, forcer
+             * delivery=polling en attendant.
+             *
+             * Deux environnements (dev et production) qui partagent le même
+             * bot_token se volent leurs updates : l'offset de getUpdates est
+             * global au bot, et un seul webhook peut exister. Prévoir un bot
+             * distinct par environnement, ou désactiver Telegram en dev.
              */
             'telegram' => [
                 'enabled' => false,
@@ -241,11 +285,13 @@ return [
         // Construction découpée par requête HTTP (indispensable en mutualisé).
         // Chaque étape referme l'archive et rend la main ; la suivante reprend
         // l'état enregistré dans la tâche. En CLI, tout est fait d'un coup.
-        'step_seconds' => 8,
+        // La durée réellement appliquée est aussi bornée par
+        // max_execution_time - time_margin_seconds.
+        'step_seconds' => 20,
         // Marge conservée sous max_execution_time (ex. 30 s - 20 s = 10 s).
         'time_margin_seconds' => 20,
         // Limites d'une étape : fichiers et octets ajoutés avant de rendre la main.
-        'files_per_step' => 200,
+        'files_per_step' => 3000,
         'bytes_per_step' => 67108864,
         // Refuse de démarrer si l'espace libre sous data_dir est inférieur.
         'tmp_min_free_bytes' => 1073741824,

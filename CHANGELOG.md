@@ -4,6 +4,45 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.9] — 2026-12-17
+
+### Corrigé
+
+- Association Telegram : la boîte « En attente de l’association… » ne se fermait
+  jamais après l’appairage. La réponse de `account.telegram.link.status` était
+  réduite au bloc `mfa` avant le test de `linked` ; le chat était bien associé
+  mais l’écran restait bloqué et le polling toutes les 2 s continuait.
+- Association Telegram : si le code d’appairage expire sans confirmation, le
+  polling s’arrête et un message invite à relancer la procédure.
+- Sauvegardes → Services → Stockage S3 : la liste ouverte par « Archives »
+  s’affichait à côté des boutons (`grid-column` sans effet sur un parent flex).
+  Elle passe sous la ligne du disque, sur toute la largeur, avec une hauteur
+  maximale et un défilement vertical.
+- Sauvegardes : au rechargement de la page, la tâche active (ou la plus récente)
+  est reprise avec son journal et son suivi automatique toutes les 2 s. Une
+  tâche `pending` lancée en mode manuel est désormais suivie elle aussi.
+
+### Modifié
+
+- Découpage des sauvegardes web : `step_seconds` passe de 8 à 20 s et
+  `files_per_step` de 200 à 3000 par défaut, soit nettement moins d’appels
+  HTTP pour une même archive.
+- Progression des sauvegardes : une phase d’analyse compte les fichiers et
+  octets des sources `dir` avant la collecte ; la barre devient proportionnelle
+  et l’interface affiche les compteurs « fichiers » et « volume » ainsi que des
+  libellés de phase en français.
+- Mon compte : les actions Telegram rappellent explicitement que le mot de passe
+  actuel est obligatoire (encart, info-bulle et lien de focus vers le champ).
+- La liste des archives S3 est focusable au clavier (`role="region"`,
+  `tabindex="0"`), et les longues clés ne provoquent plus de défilement
+  horizontal.
+
+### Documentation
+
+- `config/Configuration.sample.php` : procédure de suppression du webhook
+  Telegram (CLI et API Bot), exclusivité polling/webhook, flag local
+  `webhook_active_at` et avertissement « un bot par environnement ».
+
 ## [0.9.8] — 2026-12-17
 
 ### Ajouté
