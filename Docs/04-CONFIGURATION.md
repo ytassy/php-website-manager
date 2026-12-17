@@ -368,6 +368,16 @@ racines : 1 à 40 caractères, minuscules, chiffres, `-` ou `_`, en commençant
 par une lettre ou un chiffre. Un identifiant de source est unique dans son
 groupe.
 
+Un groupe ne peut déclarer qu'**une seule source `dir`** et **une seule source
+`database`** ; les types IMAP, Drive et Search Console restent multiples. La
+restauration ne cible donc qu'un dossier et une base par session.
+
+Les `archive_path` d'un même groupe doivent être distincts et ne pas être
+préfixes l'un de l'autre : `files/site` et `files/site/uploads` sont refusés,
+car les deux sources écriraient des entrées ZIP en collision (le builder ignore
+alors silencieusement l'entrée déjà présente). Le contrôle est fait au sens des
+segments : `files` et `files2` restent autorisés.
+
 `step_seconds`, `time_margin_seconds`, `files_per_step` et `bytes_per_step`
 bornent chaque étape de construction d'archive. Sur un hébergement mutualisé,
 le worker s'arrête avant `max_execution_time`, referme le ZIP et déclenche

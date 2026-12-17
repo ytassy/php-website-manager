@@ -220,6 +220,12 @@ sont enchaînées dans le même processus.
 
 - Les fichiers déjà présents dans le ZIP sont ignorés : reprendre une étape ne
   duplique aucune entrée.
+- Un groupe contient au plus une source `dir` et une source `database` : la
+  restauration ne cible qu'un dossier et une base.
+- Les `archive_path` des sources d'un groupe sont validés avant la collecte :
+  deux sources ne peuvent pas partager le même chemin, ni l'une préfixer
+  l'autre (`files` / `files/site`), sinon des entrées ZIP seraient ignorées
+  silencieusement.
 - `files_per_step` (3000) et `bytes_per_step` (64 Mio) bornent aussi l'étape,
   même quand `max_execution_time` est absent ou désactivé.
 - `backups.jobs` et `backups.job` relancent automatiquement les tâches
@@ -327,6 +333,7 @@ gsc/<source-id>/<période>/keywords.jsonl
       "id": "fichiers",
       "label": "Fichiers du site",
       "archive_path": "files/site-principal",
+      "path": "/home/compte/www/site-principal",
       "file_count": 1234,
       "total_bytes": 45678901,
       "skipped_symlinks": 2,
@@ -388,6 +395,12 @@ gsc/<source-id>/<période>/keywords.jsonl
 
 Le manifeste est ajouté en dernier, puis l'archive est fermée. Il ne contient
 aucun secret (pas de mot de passe, pas de clé S3).
+
+Le champ `path` d'une source `dir` est le chemin absolu effectivement sauvegardé.
+Il est **obligatoire** pour la restauration : l'écran de restauration le compare
+au chemin configuré du groupe et refuse toute différence. Une archive dont une
+source `dir` n'a pas de `path` n'est pas restaurable (aucune compatibilité n'est
+prévue) : il faut la recréer.
 
 `directory_modes=true` indique que les modes Unix des dossiers sont enregistrés
 dans les attributs externes ZIP. Les archives antérieures n'ont pas ce champ :

@@ -92,6 +92,91 @@ final class BackupConfigurationTest extends TestCase
         self::assertSame(1048576, $clamped->bytesPerStep());
     }
 
+    /** @param list<array<string, mixed>> $sources */
+    private function groupWithSources(array $sources): BackupConfiguration
+    {
+        return $this->configuration([
+            'label' => 'Site',
+            'enabled' => true,
+            'sources' => $sources,
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function dirSource(string $id, string $archivePath): array
+    {
+        return ['type' => 'dir', 'id' => $id, 'label' => $id, 'path' => '/srv/' . $id, 'archive_path' => $archivePath];
+    }
+
+    /** @return array<string, mixed> */
+    private function databaseSource(string $id, string $archivePath): array
+    {
+        return ['type' => 'database', 'id' => $id, 'label' => $id, 'archive_path' => $archivePath];
+    }
+
+    public function testDuplicateArchivePathsAreRejected(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('fichiers', 'files/site'),
+            $this->databaseSource('base', 'files/site'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessageMatches('/collision/i');
+        $backups->group('site_demo');
+    }
+
+    public function testOverlappingArchivePathsAreRejected(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('fichiers', 'files'),
+            $this->databaseSource('base', 'files/site'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessageMatches('/collision/i');
+        $backups->group('site_demo');
+    }
+
+    public function testDistinctArchivePathsAreAllowed(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('fichiers', 'files/site'),
+            $this->databaseSource('base', 'db/base'),
+        ]);
+        self::assertCount(2, $backups->sources($backups->group('site_demo')));
+    }
+
+    public function testArchivePathsThatShareASegmentPrefixAreAllowed(): void
+    {
+        // « files » et « files2 » ne sont pas un préfixe au sens des segments.
+        $backups = $this->groupWithSources([
+            $this->dirSource('fichiers', 'files'),
+            $this->databaseSource('base', 'files2'),
+        ]);
+        self::assertCount(2, $backups->sources($backups->group('site_demo')));
+    }
+
+    public function testOnlyOneDirSourcePerGroup(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('un', 'files/un'),
+            $this->dirSource('deux', 'files/deux'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessage('une seule source de fichiers');
+        $backups->group('site_demo');
+    }
+
+    public function testOnlyOneDatabaseSourcePerGroup(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->databaseSource('base', 'db/base'),
+            $this->databaseSource('base2', 'db/base2'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessage('une seule source de base');
+        $backups->group('site_demo');
+    }
+
     public function testGroupIdCannotStartWithUnderscore(): void
     {
         $values = $this->sample();

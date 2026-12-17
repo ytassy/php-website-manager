@@ -5,7 +5,6 @@ export const useRestoresStore = defineStore('restores', {
   state: () => ({
     archives: [],
     groups: [],
-    roots: [],
     sessions: [],
     inspection: null,
     current: null,
@@ -17,15 +16,13 @@ export const useRestoresStore = defineStore('restores', {
       this.loading = true;
       this.error = '';
       try {
-        const [archives, groups, roots, sessions] = await Promise.all([
+        const [archives, groups, sessions] = await Promise.all([
           api('backups.archives', {}, { silent: true }),
           api('backups.groups', {}, { silent: true }),
-          api('files.roots', {}, { silent: true }),
           api('restore.list', {}, { silent: true }),
         ]);
         this.archives = Array.isArray(archives.archives) ? archives.archives : [];
         this.groups = Array.isArray(groups.groups) ? groups.groups : [];
-        this.roots = Array.isArray(roots.roots) ? roots.roots : [];
         this.sessions = Array.isArray(sessions.sessions) ? sessions.sessions : [];
       } catch (error) {
         this.error = error?.message || 'Les restaurations n’ont pas pu être chargées.';

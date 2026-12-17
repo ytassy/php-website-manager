@@ -324,6 +324,11 @@ final class BackupArchiveBuilder
             'label' => (string) ($source['label'] ?? ''),
             'archive_path' => $archivePath,
         ] + $this->archiveStats($zip, $archivePath);
+        if ($type === 'dir') {
+            // Chemin absolu au moment de la sauvegarde : l'écran de restauration
+            // le compare au chemin configuré actuel et refuse en cas d'écart.
+            $report['path'] = (string) ($source['path'] ?? '');
+        }
         $report['warnings'] = is_array($stats['warnings'] ?? null) ? $stats['warnings'] : [];
         $report['skipped_symlinks'] = (int) ($stats['skipped_symlinks'] ?? 0);
         $report['skipped_unreadable'] = (int) ($stats['skipped_unreadable'] ?? 0);

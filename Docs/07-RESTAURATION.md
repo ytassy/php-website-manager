@@ -116,7 +116,7 @@ aucun secret.
   },
   "scope": {
     "database": {"source_id": "base", "tables": ["users", "pages"]},
-    "files": {"source_id": "fichiers", "mode": "overwrite", "target_root": "site-principal"}
+    "files": {"source_id": "fichiers", "mode": "overwrite"}
   },
   "target": {"database": "site_principal", "root": "site-principal"},
   "phase": "data",
@@ -367,18 +367,30 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 
 | Mode | Comportement | Sécurité |
 | --- | --- | --- |
-| `overwrite` (défaut) | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité exigée. |
-| `alternate` | Extrait dans un dossier de restauration hors des racines, pour inspection. | Aucune écriture dans le site. |
-| `mirror` | Rend la cible identique à l'archive : écrase, crée, puis supprime les entrées absentes. | Confirmation explicite (`confirm_mirror`) + sauvegarde de sécurité. |
+| `overwrite` (défaut) | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité + confirmation explicite (`confirm_target`). |
+| `alternate` | Extrait dans un dossier de restauration hors du site, pour inspection. | Aucune écriture dans le site. |
+| `mirror` | Rend la cible identique à l'archive : écrase, crée, puis supprime les entrées absentes. | Confirmations `confirm_target` et `confirm_mirror` + sauvegarde de sécurité. |
 
-### 6.2 Correspondance des racines
+### 6.2 Correspondance des dossiers
 
-- Chaque source `dir` de l'archive a un `id` et un `archive_path`.
-- La racine cible est celle qui porte le même `id` dans la configuration.
-- Si la racine n'existe plus, l'interface propose de faire correspondre à une
-  autre racine (même contrainte de confinement) ou d'extraire en mode
-  `alternate`.
-- Aucun chemin absolu de l'archive n'est utilisé pour écrire.
+- Chaque groupe contient au plus une source `dir` et une source `database`.
+- La source `dir` de l'archive porte un `id`, un `archive_path` et le chemin
+  absolu `path` du dossier effectivement sauvegardé.
+- La cible de restauration est le `path` de la source `dir` qui porte le même
+  `id` dans la configuration du groupe. Les racines de l'explorateur de
+  fichiers ne sont plus utilisées.
+- L'interface affiche ce dossier et exige une confirmation explicite
+  (`confirm_target=true`) pour `overwrite` et `mirror`.
+- Si la source n'existe plus dans la configuration, si son type a changé, ou si
+  le `path` de l'archive diffère du chemin configuré, `restore.start` **refuse**
+  la restauration : aucune écriture n'a lieu. Il faut réaligner la
+  configuration, puis relancer.
+- Une archive dont la source `dir` n'a pas de `path` (archive antérieure à ce
+  mécanisme) est refusée : aucune compatibilité n'est prévue, il faut la
+  recréer.
+- Pour inspecter une archive sans toucher au site, utiliser `alternate`.
+- Une cible qui contient l'application, ses données ou le dossier des archives
+  est refusée.
 
 ### 6.3 Algorithme
 
@@ -438,9 +450,8 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 - Le mode est refusé si le manifeste n'a pas d'`archive_path`, si l'archive ou
   la source est incomplète, ou si la sauvegarde a ignoré des fichiers ou des
   liens (`skipped_unreadable`, `skipped_symlinks`).
-- La racine cible doit être exactement le chemin source `dir` configuré pour le
-  groupe ; toute autre racine est refusée. L'interface ne présélectionne plus
-  de racine et affiche son chemin.
+- La cible est le chemin source `dir` configuré pour le groupe, comparé au
+  chemin sauvegardé dans le manifeste ; tout écart est refusé.
 - La cible est écrasée comme en mode `overwrite`, puis tout fichier ou dossier
   absent de l'archive est supprimé. Un conflit de type (fichier devenu dossier,
   ou l'inverse) est remplacé par la version de l'archive.
@@ -456,8 +467,8 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
   sous-arbre intact.
 - Les suppressions ont lieu après l'écriture des entrées ; les permissions des
   dossiers sont appliquées ensuite (`restore.directory_modes`).
-- La racine cible doit être inscriptible et ne pas masquer le projet (racine
-  parente) : sinon `restore.start` refuse le mode miroir.
+- La cible doit être inscriptible ; elle ne peut pas être un lien symbolique ni
+  contenir l'application ou ses données.
 - Le parcours de la cible n'est pas borné par `step_seconds` : une très grande
   arborescence peut dépasser le budget d'une requête HTTP.
 - Une erreur pendant la suppression laisse la cible partiellement modifiée :

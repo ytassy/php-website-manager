@@ -48,6 +48,8 @@
             <strong>{{ source.label || source.archive_path || 'Source' }}</strong>
             <span class="text-muted">({{ sourceType(source.type) }})</span>
             <span v-if="source.type === 'database'" class="text-muted">— {{ source.tables }} table(s), {{ source.rows }} ligne(s)</span>
+            <span v-if="source.type === 'dir'" class="text-muted">— dossier <code>{{ source.path || 'inconnu' }}</code></span>
+            <span v-if="source.blocked_reason" class="badge text-bg-danger">restauration bloquée</span>
           </li>
         </ul>
         <div v-if="inspection.complete === false" class="alert alert-warning py-2 mb-0">Cette archive est partielle. La restauration doit être confirmée explicitement.</div>
@@ -65,11 +67,13 @@
                 <input v-model="includeDatabase" class="form-check-input" type="checkbox">
                 <span class="form-check-label">Restaurer la base</span>
               </label>
-              <select v-if="includeDatabase" v-model="databaseSource" class="form-select form-select-sm">
-                <option v-for="source in databaseSources" :key="source.id" :value="source.id">{{ source.label }}</option>
-              </select>
               <p v-if="!databaseSources.length" class="text-muted small mb-0">Aucune source base dans cette archive.</p>
-              <p v-else class="text-muted small mt-2 mb-0">La cible est la base déclarée dans le groupe ; aucune substitution de nom.</p>
+              <template v-else-if="includeDatabase">
+                <div v-if="databaseSource?.blocked_reason" class="alert alert-danger py-2 mb-0 small mt-2">{{ databaseSource.blocked_reason }}</div>
+                <p v-else class="text-muted small mt-2 mb-0">
+                  <strong>{{ databaseSource.label }}</strong> — la cible est la base déclarée dans le groupe.
+                </p>
+              </template>
             </div>
           </div>
           <div class="card">
@@ -79,22 +83,36 @@
                 <input v-model="includeFiles" class="form-check-input" type="checkbox">
                 <span class="form-check-label">Restaurer les fichiers</span>
               </label>
-              <select v-if="includeFiles" v-model="filesSource" class="form-select form-select-sm mb-2">
-                <option v-for="source in filesSources" :key="source.id" :value="source.id">{{ source.label }}</option>
-              </select>
-              <select v-if="includeFiles" v-model="fileMode" class="form-select form-select-sm mb-2">
-                <option value="overwrite">Écraser les fichiers existants</option>
-                <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
-                <option value="alternate">Dossier alternatif (inspection)</option>
-              </select>
-              <select v-if="includeFiles && (fileMode === 'overwrite' || fileMode === 'mirror')" v-model="targetRoot" class="form-select form-select-sm">
-                <option value="" disabled>Choisir la racine cible</option>
-                <option v-for="root in store.roots" :key="root.id" :value="root.id">{{ root.label }} — {{ root.path }}</option>
-              </select>
-              <p v-if="includeFiles && (fileMode === 'overwrite' || fileMode === 'mirror')" class="text-muted small mt-1 mb-0">
-                Choisissez explicitement la racine cible. En mode miroir, elle doit être exactement le
-                dossier source configuré.
+              <p v-if="includeFiles && filesSource" class="text-muted small mb-2">
+                <strong>{{ filesSource.label }}</strong> — <code>{{ filesSource.path || 'chemin inconnu' }}</code>
               </p>
+              <div v-if="includeFiles && filesSource?.blocked_reason" class="alert alert-danger py-2 mb-0 small">
+                {{ filesSource.blocked_reason }} La restauration est bloquée.
+              </div>
+              <template v-else>
+                <select v-if="includeFiles" v-model="fileMode" class="form-select form-select-sm mb-2" @change="confirmTarget = false">
+                  <option value="overwrite">Écraser les fichiers existants</option>
+                  <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
+                  <option value="alternate">Dossier alternatif (inspection)</option>
+                </select>
+                <div v-if="includeFiles && filesSource" class="mt-1">
+                  <p v-if="fileMode === 'alternate'" class="text-muted small mb-2">
+                    Extraction dans le dossier de restauration, sans écrire dans le site.
+                  </p>
+                  <template v-else>
+                    <p class="text-muted small mb-2">
+                      Dossier cible : <code>{{ filesSource.configured_path }}</code>
+                      <span v-if="filesSource.path && filesSource.path !== filesSource.configured_path">
+                        (sauvegardé depuis <code>{{ filesSource.path }}</code>)
+                      </span>
+                    </p>
+                    <label class="form-check">
+                      <input v-model="confirmTarget" class="form-check-input" type="checkbox">
+                      <span class="form-check-label">Je confirme restaurer dans ce dossier</span>
+                    </label>
+                  </template>
+                </div>
+              </template>
               <div v-if="includeFiles && fileMode === 'mirror'" class="alert alert-warning small py-2 mt-2 mb-0">
                 Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
                 les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
@@ -175,9 +193,7 @@ const selectedArchive = ref('');
 const inspection = ref(null);
 const includeFiles = ref(false);
 const includeDatabase = ref(false);
-const filesSource = ref('');
-const databaseSource = ref('');
-const targetRoot = ref('');
+const confirmTarget = ref(false);
 const fileMode = ref('overwrite');
 const confirmMirror = ref(false);
 const allowPartial = ref(false);
@@ -186,9 +202,18 @@ const startError = ref('');
 
 const filesSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'dir'));
 const databaseSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'database'));
-const canStart = computed(() => (includeFiles.value || includeDatabase.value)
-  && (!includeFiles.value || fileMode.value === 'alternate' || targetRoot.value !== '')
-  && (!includeFiles.value || fileMode.value !== 'mirror' || confirmMirror.value));
+const filesSource = computed(() => filesSources.value[0] ?? null);
+const databaseSource = computed(() => databaseSources.value[0] ?? null);
+const canStart = computed(() => {
+  if (!includeFiles.value && !includeDatabase.value) return false;
+  if (includeFiles.value) {
+    if (!filesSource.value || filesSource.value.blocked_reason) return false;
+    if (fileMode.value !== 'alternate' && !confirmTarget.value) return false;
+    if (fileMode.value === 'mirror' && !confirmMirror.value) return false;
+  }
+  if (includeDatabase.value && databaseSource.value?.blocked_reason) return false;
+  return true;
+});
 const progressPercent = computed(() => {
   const session = store.current;
   if (!session) return 0;
@@ -214,9 +239,7 @@ async function inspectSelected() {
     inspection.value = await store.inspect(selectedArchive.value);
     includeFiles.value = filesSources.value.length > 0;
     includeDatabase.value = databaseSources.value.length > 0;
-    filesSource.value = filesSources.value[0]?.id ?? '';
-    databaseSource.value = databaseSources.value[0]?.id ?? '';
-    targetRoot.value = '';
+    confirmTarget.value = false;
     confirmMirror.value = false;
   } catch (error) {
     startError.value = error?.message || 'Archive illisible.';
@@ -228,13 +251,14 @@ async function startRestore() {
   running.value = true;
   try {
     const scope = {};
-    if (includeFiles.value) scope.files = { source_id: filesSource.value, target_root: targetRoot.value, mode: fileMode.value };
-    if (includeDatabase.value) scope.database = { source_id: databaseSource.value };
+    if (includeFiles.value && filesSource.value) scope.files = { source_id: filesSource.value.id, mode: fileMode.value };
+    if (includeDatabase.value && databaseSource.value) scope.database = { source_id: databaseSource.value.id };
     const session = await store.start({
       group: inspection.value.manifest.group.id,
       archive: selectedArchive.value,
       scope,
       allow_partial: allowPartial.value,
+      confirm_target: includeFiles.value && fileMode.value !== 'alternate' && confirmTarget.value,
       confirm_mirror: fileMode.value === 'mirror' && confirmMirror.value,
     });
     await runSession(session);

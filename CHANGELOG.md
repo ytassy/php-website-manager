@@ -18,6 +18,10 @@ projet utilise un versionnement sémantique.
   s’affichait à côté des boutons (`grid-column` sans effet sur un parent flex).
   Elle passe sous la ligne du disque, sur toute la largeur, avec une hauteur
   maximale et un défilement vertical.
+- Sauvegardes : deux sources d’un même groupe pouvaient partager un
+  `archive_path`, ou l’un préfixer l’autre ; les entrées ZIP en collision
+  étaient alors ignorées silencieusement. La configuration est désormais
+  refusée (égalité ou préfixe au sens des segments) avant toute collecte.
 - Sauvegardes : au rechargement de la page, la tâche active (ou la plus récente)
   est reprise avec son journal et son suivi automatique toutes les 2 s. Une
   tâche `pending` lancée en mode manuel est désormais suivie elle aussi.
@@ -38,6 +42,17 @@ projet utilise un versionnement sémantique.
   octets des sources `dir` avant la collecte ; la barre devient proportionnelle
   et l’interface affiche les compteurs « fichiers » et « volume » ainsi que des
   libellés de phase en français.
+- Sauvegardes : un groupe est limité à une source de fichiers (`dir`) et une
+  source de base (`database`) ; la configuration est refusée au-delà. La
+  restauration reste donc mono-dossier et mono-base, sans sélection multiple.
+- Restauration de fichiers : la cible n’est plus une racine de l’explorateur de
+  fichiers mais le dossier `dir` effectivement sauvegardé, retrouvé par `id`
+  dans la configuration du groupe. Le manifeste porte désormais le chemin
+  absolu `path` ; `restore.start` refuse la restauration si la source n’est
+  plus configurée ou si le chemin sauvegardé diffère du chemin configuré, exige
+  `confirm_target` pour `overwrite` et `mirror`, et refuse une cible qui
+  contient l’application ou ses données. Aucune compatibilité n’est prévue avec
+  les archives sans `path`.
 - Mon compte : les actions Telegram rappellent explicitement que le mot de passe
   actuel est obligatoire (encart, info-bulle et lien de focus vers le champ).
 - La liste des archives S3 est focusable au clavier (`role="region"`,

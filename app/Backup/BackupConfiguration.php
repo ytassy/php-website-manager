@@ -94,6 +94,8 @@ final class BackupConfiguration
             throw new BackupException('sources doit être une liste.');
         }
         $ids = [];
+        $archivePaths = [];
+        $typeCounts = [];
         foreach ($sources as $source) {
             if (!is_array($source) || array_is_list($source)) {
                 throw new BackupException('Source invalide.');
@@ -106,8 +108,32 @@ final class BackupConfiguration
             if (!in_array($type, ['dir', 'database', 'imap', 'google_drive', 'google_search_console'], true)) {
                 throw new BackupException('Type de source inconnu : ' . (string) $type . '.');
             }
+            // Modèle simple : au plus un dossier et une base par groupe. La
+            // restauration ne manipule donc qu'une cible de chaque nature.
+            $typeCounts[$type] = (int) ($typeCounts[$type] ?? 0) + 1;
+            if (in_array($type, ['dir', 'database'], true) && $typeCounts[$type] > 1) {
+                throw new BackupException($type === 'dir'
+                    ? 'Un groupe ne peut contenir qu’une seule source de fichiers (dir).'
+                    : 'Un groupe ne peut contenir qu’une seule source de base (database).');
+            }
             $archivePath = $source['archive_path'] ?? '';
             self::assertRelativeArchivePath($archivePath);
+            // Deux sources ne doivent jamais produire les mêmes entrées ZIP :
+            // le builder ignore silencieusement une entrée déjà présente.
+            foreach ($archivePaths as $otherId => $otherPath) {
+                if ($archivePath === $otherPath
+                    || str_starts_with($archivePath . '/', $otherPath . '/')
+                    || str_starts_with($otherPath . '/', $archivePath . '/')) {
+                    throw new BackupException(sprintf(
+                        'Les sources « %s » et « %s » produisent des entrées ZIP en collision (« %s » et « %s »).',
+                        $otherId,
+                        (string) $id,
+                        $otherPath,
+                        $archivePath,
+                    ));
+                }
+            }
+            $archivePaths[$id] = $archivePath;
             $ids[$id] = true;
         }
         return $sources;
