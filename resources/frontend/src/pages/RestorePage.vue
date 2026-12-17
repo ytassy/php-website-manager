@@ -43,9 +43,9 @@
           <span v-if="inspection.complete === false" class="badge text-bg-warning ms-2">archive partielle</span>
         </p>
         <ul class="restore-sources">
-          <li v-for="source in inspection.sources" :key="source.id">
+          <li v-for="(source, index) in inspection.sources" :key="source.id || source.archive_path || index">
             <i :class="sourceIcon(source.type)" aria-hidden="true" />
-            <strong>{{ source.label }}</strong>
+            <strong>{{ source.label || source.archive_path || 'Source' }}</strong>
             <span class="text-muted">({{ sourceType(source.type) }})</span>
             <span v-if="source.type === 'database'" class="text-muted">— {{ source.tables }} table(s), {{ source.rows }} ligne(s)</span>
           </li>

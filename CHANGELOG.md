@@ -21,6 +21,13 @@ projet utilise un versionnement sémantique.
 - Sauvegardes : au rechargement de la page, la tâche active (ou la plus récente)
   est reprise avec son journal et son suivi automatique toutes les 2 s. Une
   tâche `pending` lancée en mode manuel est désormais suivie elle aussi.
+- Restauration : régression apparue avec la construction par étapes (0.9.6). Le
+  rapport d’une source base ne contenait plus ni `type`, ni `id`, ni `label`
+  dans `manifest.json`, contrairement au format documenté. La source n’était
+  donc pas détectée (« Aucune source base dans cette archive ») et la
+  restauration de base était impossible. Les nouvelles archives sont conformes ;
+  celles créées en 0.9.6 – 0.9.9 avec une source base doivent être recréées (les
+  archives 0.9.5 et antérieures sont déjà conformes).
 
 ### Modifié
 

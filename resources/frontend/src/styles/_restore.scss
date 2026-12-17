@@ -22,9 +22,15 @@
   display: grid;
   gap: 0.35rem;
 
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
   i {
     color: var(--wm-primary);
-    margin-right: 0.35rem;
   }
 }
 

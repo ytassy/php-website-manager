@@ -338,6 +338,12 @@ final class BackupArchiveBuilder
      */
     private function appendReport(array &$state, array $report): void
     {
+        // Le manifeste doit toujours décrire la source : une régression a déjà
+        // produit des rapports de base sans type/id, illisibles au moment de
+        // restaurer.
+        if ((string) ($report['type'] ?? '') === '' || (string) ($report['id'] ?? '') === '') {
+            throw new BackupException('Rapport de source incomplet : type ou identifiant manquant.');
+        }
         $archivePath = (string) ($report['archive_path'] ?? '');
         $report['archive_path'] = $archivePath;
         $state['reports'][] = $report;
@@ -844,6 +850,9 @@ final class BackupArchiveBuilder
         $bytes = 0;
         foreach ($files as $file) $bytes += (int) (filesize($file) ?: 0);
         return [
+            'type' => 'database',
+            'id' => (string) ($source['id'] ?? ''),
+            'label' => (string) ($source['label'] ?? $source['id'] ?? 'database'),
             'archive_path' => $archiveBase,
             'file_count' => count($files), 'total_bytes' => $bytes,
             'complete' => (bool) ($info['complete'] ?? false),
