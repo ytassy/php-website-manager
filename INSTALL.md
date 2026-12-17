@@ -2,7 +2,7 @@
 
 ## Prérequis
 
-- PHP **8.3 ou supérieur** (testé jusqu’en 8.5).
+- PHP **8.3 ou supérieur** (testé jusqu’en 8.6).
 - Apache avec `AllowOverride All` ou équivalent pour `public/.htaccess`.
 - Extensions PHP : `json`, `mbstring`, `openssl`, `session`, `filter`,
   `curl`, `fileinfo`, `pdo`, `pdo_mysql`, `zip`.

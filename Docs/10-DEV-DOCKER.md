@@ -289,7 +289,7 @@ Tests dédiés :
 
 GitHub Actions :
 
-- matrice PHP 8.3, 8.4 ;
+- matrice PHP 8.3, 8.4, 8.5, 8.6 ;
 - Composer install + `composer validate` + `composer audit` ;
 - PHPStan niveau 6 ;
 - PHPUnit unitaires ;
@@ -393,7 +393,7 @@ La procédure est documentée dans `INSTALL.md`.
 
 ## CI et release
 
-- `.github/workflows/ci.yml` : PHP 8.3/8.4, tests, PHPStan, audits, build front.
+- `.github/workflows/ci.yml` : PHP 8.3 à 8.6, tests, PHPStan, audits, build front.
 - `.github/workflows/release.yml` : release sur tag `v*`.
 - `scripts/build-release.sh` : `composer install --no-dev`, assets Vite, vendor,
   archive ZIP et SHA-256.

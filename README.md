@@ -117,7 +117,7 @@ La conception interne est dans [`Docs/`](Docs/README.md) :
 
 ## Prérequis
 
-- PHP **8.3 ou supérieur** (testé jusqu’en 8.5) ;
+- PHP **8.3 ou supérieur** (testé jusqu’en 8.6) ;
 - extensions `pdo_mysql`, `zip` (avec AES-256), `openssl`, `mbstring`, `curl`,
   `json`, `fileinfo` ; `intl` recommandée ;
 - Apache avec `mod_rewrite` (ou configuration équivalente) ;

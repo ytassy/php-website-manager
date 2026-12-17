@@ -21,7 +21,7 @@ Légende :
 sur l'hébergement cible ? `ZipArchive` avec AES-256, `pdo_mysql`, `curl`,
 `mbstring`, `openssl`, `intl`, `fileinfo` sont-elles disponibles ?
 
-**Décision** : PHP 8.3 minimum, testé 8.3/8.4 ; extensions listées
+**Décision** : PHP 8.3 minimum, testé 8.3 à 8.6 ; extensions listées
 dans le document 12. Si `intl` ou `fileinfo` manquent, l'application doit
 fonctionner en dégradé (dates en `date()`, types déduits par extension).
 
@@ -435,7 +435,7 @@ Pas de jeton dédié ; HTTP Basic recommandé.
 
 | Réf. | Sujet | Lot concerné | Statut |
 | --- | --- | --- | --- |
-| Q1 | PHP et extensions | 1 | Tranché (PHP 8.3/8.4) |
+| Q1 | PHP et extensions | 1 | Tranché (PHP 8.3 à 8.6) |
 | Q2 | MariaDB uniquement | 5 | Tranché |
 | Q3 | URL/CLI et exécution | 5 | Tranché |
 | Q6 | Périmètre de restauration | 8 | Tranché (fichiers + base) |

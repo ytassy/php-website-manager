@@ -365,6 +365,7 @@ ils partagent le même modèle de sélection et de conflits.
 | --- | --- |
 | PHP 8.3 + MariaDB 10.6 | Fonctionnel. |
 | PHP 8.4 + MariaDB 11.4 | Fonctionnel. |
+| PHP 8.5 / 8.6 | Matrice CI. |
 | Chiffrement ZIP indisponible | Refus explicite, pas de repli non chiffré. |
 | Sans `proc_open` | Lien d'exécution ou CLI ; pas de blocage silencieux. |
 | Sans cron | URL, CLI et lien d'exécution fonctionnent seuls. |

@@ -4,7 +4,7 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
-## [Non publié]
+## [0.9.8] — 2026-12-17
 
 ### Ajouté
 
@@ -35,6 +35,12 @@ projet utilise un versionnement sémantique.
 - La page de vérification affiche un numéro à comparer pour la méthode
   Telegram, ou un code à 6 chiffres pour les autres méthodes.
 - Le tableau des comptes indique la méthode de 2FA réellement utilisée.
+- Dépendances Composer : `symfony/mailer` et `symfony/mime` 7.4.27,
+  `guzzlehttp/guzzle` 8.8.1, `aws/aws-sdk-php` 3.415.1,
+  `google/apiclient` 2.20.3, `phpunit/phpunit` 12.5.50.
+- Front : `pinia` 4.1.1, `vue-router` 5.7.2, `vite` 8.4.4. `sass` reste en
+  1.109.0 : Vite 8 déclare `sass ^1.70.0` en peer dependency.
+- PHP 8.6 ajouté à la matrice CI et à la documentation.
 
 ### Sécurité
 

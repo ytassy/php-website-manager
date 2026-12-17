@@ -319,7 +319,7 @@ release qui le modifie.
 
 | Dépendance | Version | Licence | Usage | Remarque |
 | --- | --- | --- | --- | --- |
-| PHP | 8.3+ | PHP License | Runtime | Testé 8.3/8.4. |
+| PHP | 8.3+ | PHP License | Runtime | Testé 8.3 à 8.6. |
 | `ext-pdo`, `ext-pdo_mysql` | — | PHP License | Bases | Obligatoire. |
 | `ext-zip` + libzip crypto | — | PHP License / libzip BSD | Archives AES | Capacité testée. |
 | `ext-openssl` | — | PHP License | TLS, hachage | Obligatoire. |

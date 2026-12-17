@@ -28,7 +28,7 @@ php bin/wm config:check
 
 ## Style
 
-- PHP 8.3, `declare(strict_types=1)`, PSR-4 `WebsiteManager\`.
+- PHP 8.3 à 8.6, `declare(strict_types=1)`, PSR-4 `WebsiteManager\`.
 - Pas de framework PHP ; les dépendances sont ciblées.
 - Interface en français, libellés sans jargon interne (« lot »).
 - Aucun secret, identifiant réel ou chemin personnel dans le code, les tests,

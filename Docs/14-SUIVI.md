@@ -42,7 +42,7 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Deux formats de base : JSONL et SQL. | ADR-006 |
 | 2026-12-13 | Restauration progressive pilotée par l'UI. | ADR-009 |
 | 2026-12-13 | Pas de partage, pas d'ouverture navigateur, pas de recherche. | ADR-017 |
-| 2026-12-13 | PHP 8.3/8.4, MariaDB uniquement. | Q1, Q2 |
+| 2026-12-13 | PHP 8.3 à 8.6, MariaDB uniquement. | Q1, Q2 |
 | 2026-12-13 | Sauvegarde URL/CLI directe, sans horaire ni cron obligatoire. | ADR-008 |
 | 2026-12-14 | Loopback signé, reprise des tâches `pending`, construction par étapes bornées. | ADR-008 |
 | 2026-12-13 | Restauration fichiers + base, en JSONL. | Q6, Q35 |
@@ -68,7 +68,7 @@ Les autres ADR sont au statut « proposé » jusqu'à validation explicite.
 
 | Réf. | Sujet | Impact | Statut |
 | --- | --- | --- | --- |
-| Q1 | PHP et extensions | Choix de versions, chiffrement. | Tranché (PHP 8.3/8.4) |
+| Q1 | PHP et extensions | Choix de versions, chiffrement. | Tranché (PHP 8.3 à 8.6) |
 | Q2 | MariaDB uniquement | Adaptateur base. | Tranché |
 | Q3 | URL/CLI, lien d'exécution | Exécution des tâches. | Tranché |
 | Q6 | Périmètre restauration | Lots 8. | Tranché (fichiers + base) |
@@ -105,7 +105,7 @@ travail et est signalée dans les commits/PR du lot.
   Compte, Utilisateurs, 404.
 - Identité visuelle : logo, icône, favicons et palette.
 - Docker : PHP 8.4/Apache, MariaDB 11.4, Mailpit, Vite, scripts.
-- CI GitHub Actions (PHP 8.3/8.4, build front).
+- CI GitHub Actions (PHP 8.3 à 8.6, build front).
 - Tests : 41 tests unitaires / 124 assertions, test HTTP de fumée, parcours Playwright (connexion, fichiers, opérations, éditeur, ZIP, sauvegardes, services, restauration, journal). Aller-retour fichiers/base, sauvegarde de sécurité et collages avec conflits testés.
 
 Commandes vérifiées :
@@ -226,7 +226,7 @@ arborescence paresseuse, téléchargements et CSP sur les aperçus.
 
 - Journal applicatif et audit consultables dans `/system`, purge CLI/UI.
 - Documentation publique : INSTALL, SECURITY, CONTRIBUTING, README.
-- CI PHP 8.3/8.4 + frontend, audits Composer/npm.
+- CI PHP 8.3 à 8.6 + frontend, audits Composer/npm.
 - Workflow de release et script de construction vendor + assets + checksum.
 - Audit des dépendances : aucune vulnérabilité signalée.
 - Validation restante : charge réelle et installation OVH/Apache propre.
