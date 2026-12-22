@@ -192,16 +192,32 @@
                     <code>php -r "define('TOKEN', bin2hex(random_bytes(32))); echo 'Token: ' . TOKEN, PHP_EOL, 'Hash: ' . hash('sha256', TOKEN), PHP_EOL;"</code>
                   </div>
                   <p class="mb-1 text-muted small">Affiche le jeton sur la première ligne, son hash sur la seconde.</p>
+                  <p class="mb-1">
+                    Dans <code>config/Configuration.php</code>, section <code>security</code> :
+                  </p>
+                  <pre class="dashboard-install__snippet"><code>'worker_tokens' => [
+    [
+        'id' => 'cron-sauvegarde',
+        'hash' => 'hash-sha256-issu-de-la-commande',
+        'groups' => ['*'],
+        'enabled' => true,
+    ],
+],</code></pre>
+                  <ul class="dashboard-install__notes mb-2">
+                    <li><code>id</code> : libellé libre.</li>
+                    <li><code>hash</code> : le hash SHA-256 (2<sup>e</sup> ligne de la commande) ; ne jamais mettre le jeton en clair dans ce fichier.</li>
+                    <li><code>groups</code> : groupes autorisés, défaut <code>['*']</code> (tous).</li>
+                    <li><code>enabled</code> : <code>false</code> désactive le jeton sans le supprimer.</li>
+                  </ul>
                   <p class="mb-1">URL à appeler par le cron :</p>
                   <div class="dashboard-install__code">
                     <code>{{ cronBaseUrl }}</code>
-                    <code>{{ cronBaseUrl }}&amp;groups=site-principal</code>
+                    <code>{{ cronBaseUrl }}&amp;group=site-principal</code>
                     <code>{{ cronBaseUrl }}&amp;pending=1</code>
                   </div>
                   <ul class="dashboard-install__notes mb-0">
-                    <li>Sans paramètre : tous les groupes activés. <code>&amp;groups=id1,id2</code> pour une sélection, <code>&amp;pending=1</code> pour reprendre les tâches en attente.</li>
+                    <li>Sans paramètre : tous les groupes activés. <code>&amp;group=id</code> exécute un groupe précis (obligatoire si le jeton est limité à certains groupes) ; <code>&amp;groups=id1,id2</code> sélectionne plusieurs groupes avec un jeton de portée <code>['*']</code> ; <code>&amp;pending=1</code> reprend les tâches en attente.</li>
                     <li>Si <code>index.php</code> et <code>api.php</code> sont protégés par HTTP Basic, le cron doit envoyer l’en-tête <code>Authorization</code> (par exemple <code>curl -u …</code>).</li>
-                    <li>Un jeton peut être limité à certains groupes dans sa déclaration <code>worker_tokens</code>.</li>
                   </ul>
                 </div>
               </div>

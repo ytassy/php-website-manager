@@ -13,6 +13,15 @@ projet utilise un versionnement sémantique.
   `?v=<version>` (`assetUrl()` du manifeste Vite), si bien que le navigateur
   recharge ces fichiers après chaque mise à jour de version.
 
+### Documentation
+
+- `config/Configuration.sample.php` : `security.worker_tokens` est désormais
+  documenté (commande de génération jeton + hash, champs `id`, `hash`,
+  `groups`, `enabled`, URLs `runjobs.php`, portée des groupes et HTTP Basic).
+- Dashboard, rubrique « URL CRON des sauvegardes » : même documentation
+  (exemple `worker_tokens` et description des champs) directement dans
+  l’interface ; l’exemple de portée restreinte utilise `&group=<id>`.
+
 ## [0.9.11] — 2026-12-22
 
 ### Modifié

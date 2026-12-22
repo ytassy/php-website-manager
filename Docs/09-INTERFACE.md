@@ -83,9 +83,10 @@ progression ; il ne dépend ni de Vite ni de `vendor/`.
 Le tableau de bord comporte aussi une carte « Installation » aux accents
 neutres, qui regroupe des rubriques repliables (« menu ») :
 
-- « URL CRON des sauvegardes » : rappelle que le cron est facultatif, comment
-  déclarer un jeton dans `security.worker_tokens` et fournit les URLs
-  d’exécution du worker (`runjobs.php?token=…`, avec `groups` ou `pending=1`) ;
+- « URL CRON des sauvegardes » : rappelle que le cron est facultatif, fournit
+  la commande de génération jeton + hash, un exemple de déclaration
+  `security.worker_tokens` (`id`, `hash`, `groups`, `enabled`) et les URLs
+  d’exécution du worker (`runjobs.php?token=…`, avec `group` ou `pending=1`) ;
 - « Recommandations de sécurité » : protection HTTP Basic/IP des points
   d’entrée et exposition limitée au dossier `public/`.
 

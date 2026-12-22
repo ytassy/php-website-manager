@@ -158,6 +158,55 @@ return [
          */
         'users_file' => __DIR__ . '/users.json',
         'max_users' => 20,
+        /*
+         * Jetons d'exécution URL des sauvegardes (facultatif : un cron externe
+         * n'est pas nécessaire, une sauvegarde se lance aussi depuis l'interface).
+         *
+         * Chaque jeton est stocké HACHÉ (SHA-256) ; le jeton en clair ne figure
+         * jamais dans ce fichier. Il sert uniquement dans l'URL appelée par le
+         * cron externe ou un service de planification :
+         *
+         *   https://manager.example.fr/runjobs.php?token=<jeton en clair>
+         *   https://manager.example.fr/runjobs.php?token=<jeton>&group=site-principal
+         *   https://manager.example.fr/runjobs.php?token=<jeton>&pending=1
+         *
+         * (préfixer par app.base_path si l'application vit dans un sous-dossier :
+         * https://manager.example.fr/manager-xxxxxx/runjobs.php?token=…)
+         *
+         * Générer un jeton et son hash avec une seule commande (double guillemets,
+         * compatible Windows, Linux et macOS ; le jeton sort sur la 1re ligne,
+         * son hash sur la 2e) :
+         *
+         *   php -r "define('TOKEN', bin2hex(random_bytes(32))); echo TOKEN, PHP_EOL, hash('sha256', TOKEN), PHP_EOL;"
+         *
+         * Champs de chaque entrée :
+         *   id      : libellé libre pour s'y retrouver (ex. « cron-sauvegarde »).
+         *   hash    : SHA-256 hexadécimal du jeton (2e ligne de la commande).
+         *             Le jeton en clair n'est jamais enregistré ici.
+         *   groups  : groupes de sauvegarde autorisés, ex. ['site-principal'].
+         *             Défaut ['*'] = tous les groupes activés. Avec une portée
+         *             restreinte, utiliser le paramètre &group=<id> (le
+         *             paramètre &groups=a,b n'est vérifié qu'avec ['*']).
+         *   enabled : true par défaut ; false désactive le jeton sans le
+         *             supprimer (utile pour une rotation).
+         *
+         * Sans paramètre de groupe, l'URL exécute tous les groupes activés ;
+         * &group=<id> exécute un groupe précis ; &pending=1 reprend les tâches
+         * restées en attente. Un appel renvoie du JSON. Si index.php/api.php
+         * sont protégés par HTTP Basic, le cron doit envoyer l'en-tête
+         * Authorization (ex. curl -u utilisateur:motdepasse).
+         *
+         * Exemple :
+         *
+         *   'worker_tokens' => [
+         *       [
+         *           'id' => 'cron-sauvegarde',
+         *           'hash' => 'hash-sha256-issu-de-la-commande',
+         *           'groups' => ['*'],
+         *           'enabled' => true,
+         *       ],
+         *   ],
+         */
         'worker_tokens' => [],
     ],
 

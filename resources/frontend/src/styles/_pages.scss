@@ -150,6 +150,21 @@
   }
 }
 
+.dashboard-install__snippet {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.45rem;
+  background: var(--wm-lavender);
+  color: var(--wm-link);
+  font-size: 0.78rem;
+  overflow-x: auto;
+
+  code {
+    color: inherit;
+    white-space: pre;
+  }
+}
+
 .dashboard-install__notes {
   display: grid;
   gap: 0.35rem;
