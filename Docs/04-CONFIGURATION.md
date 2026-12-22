@@ -120,6 +120,14 @@ Le jeton en clair n'est jamais stocké dans la configuration ; il est généré
 une fois, affiché à l'opérateur et conservé dans le gestionnaire de secrets
 de l'appelant (cron externe, webhook ou script).
 
+Génération d'un jeton et de son hash en une commande (double guillemets pour
+rester compatible avec Windows, Linux et macOS ; le jeton est affiché sur la
+première ligne, son hash sur la seconde) :
+
+```bash
+php -r "define('TOKEN', bin2hex(random_bytes(32))); echo TOKEN, PHP_EOL, hash('sha256', TOKEN), PHP_EOL;"
+```
+
 #### 3.2.1 Double authentification par Telegram
 
 La méthode Telegram est optionnelle et se choisit par compte. Deux modes sont

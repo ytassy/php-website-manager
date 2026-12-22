@@ -80,6 +80,18 @@ installée, dernière version, lien vers la release, SHA-256 attendu, bouton
 est une page PHP autonome, avec sa propre feuille de style et sa propre
 progression ; il ne dépend ni de Vite ni de `vendor/`.
 
+Le tableau de bord comporte aussi une carte « Installation » aux accents
+neutres, qui regroupe des rubriques repliables (« menu ») :
+
+- « URL CRON des sauvegardes » : rappelle que le cron est facultatif, comment
+  déclarer un jeton dans `security.worker_tokens` et fournit les URLs
+  d’exécution du worker (`runjobs.php?token=…`, avec `groups` ou `pending=1`) ;
+- « Recommandations de sécurité » : protection HTTP Basic/IP des points
+  d’entrée et exposition limitée au dossier `public/`.
+
+Les rubriques sont fermées par défaut et s’ouvrent au clic sans style
+d’avertissement.
+
 ## 4. Connexion et 2FA
 
 ### 4.1 Connexion

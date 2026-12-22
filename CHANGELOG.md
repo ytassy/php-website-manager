@@ -4,6 +4,19 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.11] — 2026-12-22
+
+### Modifié
+
+- Tableau de bord : l’encart « Recommandations de sécurité » devient une carte
+  « Installation » aux accents neutres (fin du bandeau orange), organisée en
+  rubriques repliables ouvertes au clic.
+- Tableau de bord : nouvelle rubrique « URL CRON des sauvegardes » expliquant
+  la déclaration d’un jeton `security.worker_tokens` et les URLs du worker
+  (`runjobs.php?token=…`, `&groups=…`, `&pending=1`), avec les commandes
+  `php -r` à double guillemets (compatibles Windows) pour générer un jeton
+  et son hash SHA-256 en une seule commande.
+
 ## [0.9.10] — 2026-12-17
 
 ### Corrigé

@@ -151,37 +151,100 @@
       </div>
 
       <div class="col-12">
-        <section class="card dashboard-security">
+        <section class="card dashboard-install">
           <div class="card-body">
             <div class="dashboard-card__head">
-              <span class="dashboard-card__icon"><i class="bi bi-shield-lock" aria-hidden="true" /></span>
-              <span class="badge text-bg-warning">À faire à l’installation</span>
+              <div class="d-flex align-items-center gap-3">
+                <span class="dashboard-card__icon"><i class="bi bi-sliders" aria-hidden="true" /></span>
+                <div>
+                  <h2 class="h5 mb-0">Installation</h2>
+                  <p class="text-muted small mb-0">
+                    Quelques réglages facultatifs pour tirer le meilleur parti de l’outil.
+                  </p>
+                </div>
+              </div>
+              <span class="badge text-bg-light">À consulter</span>
             </div>
-            <h2 class="h5 mt-3">Recommandations de sécurité</h2>
-            <ul class="dashboard-security__list mb-0">
-              <li>
-                <strong>Protégez au minimum <code>index.php</code> et <code>api.php</code> par HTTP Basic si ce n'est pas déjà fait</strong>
-                ou par une liste d’IP. Si votre cron le permet, protégez aussi
-                <code>runjobs.php</code>. Les exemples Apache sont commentés dans
-                <code>public/.htaccess</code> ; le fichier <code>.htpasswd</code> doit rester hors de <code>public/</code>.
-              </li>
-              <li>
-                <strong>Vérifiez que seul le dossier <code>public/</code> est accessible depuis Internet</strong>
-                L’application expose <code>public/</code> et garde
-                <code>app/</code>, <code>config/</code>, <code>var/</code> et
-                <code>vendor/</code> privés. L’idéal est de faire pointer la
-                racine web sur <code>public/</code>. Sinon, sur un mutualisé
-                sans Alias, déployez dans <code>www/manager-xxxxxx/</code>, copiez
-                <code>.htaccess.sample.txt</code> en <code>.htaccess</code>
-                dans ce dossier (pas dans <code>public/</code>), mettez
-                <code>app.base_path</code> à <code>/manager-xxxxxx</code> et ouvrez
-                <code>https://votre-site/manager-xxxxxx/</code>.
-                <code>/manager-xxxxxx/public/...</code> et les dossiers privés sont
-                refusés. Si possible, préférez une racine web pointant sur
-                <code>public/</code> ou un lien symbolique : le rewrite est un
-                garde-fou, pas une garantie.
-              </li>
-            </ul>
+
+            <div class="dashboard-install__menu mt-3">
+              <div class="dashboard-install__item">
+                <button
+                  type="button"
+                  class="dashboard-install__toggle"
+                  :aria-expanded="cronOpen ? 'true' : 'false'"
+                  aria-controls="install-cron"
+                  @click="cronOpen = !cronOpen"
+                >
+                  <span><i class="bi bi-clock-history" aria-hidden="true" /> URL CRON des sauvegardes</span>
+                  <i class="bi" :class="cronOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true" />
+                </button>
+                <div v-show="cronOpen" id="install-cron" class="dashboard-install__content">
+                  <p class="mb-2">
+                    Aucun cron n’est nécessaire : une sauvegarde se lance à la demande depuis
+                    la page <RouterLink :to="{ name: 'backups' }">Sauvegardes</RouterLink>.
+                    Pour les planifier, déclarez d’abord un jeton dans
+                    <code>security.worker_tokens</code> en n’y enregistrant que
+                    <code>hash('sha256', $jeton)</code>, puis appelez périodiquement l’URL du
+                    worker depuis le cron de votre hébergement ou un service externe.
+                  </p>
+                  <p class="mb-1">Générer un jeton et son hash :</p>
+                  <div class="dashboard-install__code">
+                    <code>php -r "define('TOKEN', bin2hex(random_bytes(32))); echo 'Token: ' . TOKEN, PHP_EOL, 'Hash: ' . hash('sha256', TOKEN), PHP_EOL;"</code>
+                  </div>
+                  <p class="mb-1 text-muted small">Affiche le jeton sur la première ligne, son hash sur la seconde.</p>
+                  <p class="mb-1">URL à appeler par le cron :</p>
+                  <div class="dashboard-install__code">
+                    <code>{{ cronBaseUrl }}</code>
+                    <code>{{ cronBaseUrl }}&amp;groups=site-principal</code>
+                    <code>{{ cronBaseUrl }}&amp;pending=1</code>
+                  </div>
+                  <ul class="dashboard-install__notes mb-0">
+                    <li>Sans paramètre : tous les groupes activés. <code>&amp;groups=id1,id2</code> pour une sélection, <code>&amp;pending=1</code> pour reprendre les tâches en attente.</li>
+                    <li>Si <code>index.php</code> et <code>api.php</code> sont protégés par HTTP Basic, le cron doit envoyer l’en-tête <code>Authorization</code> (par exemple <code>curl -u …</code>).</li>
+                    <li>Un jeton peut être limité à certains groupes dans sa déclaration <code>worker_tokens</code>.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="dashboard-install__item">
+                <button
+                  type="button"
+                  class="dashboard-install__toggle"
+                  :aria-expanded="securityOpen ? 'true' : 'false'"
+                  aria-controls="install-security"
+                  @click="securityOpen = !securityOpen"
+                >
+                  <span><i class="bi bi-shield-lock" aria-hidden="true" /> Recommandations de sécurité</span>
+                  <i class="bi" :class="securityOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true" />
+                </button>
+                <div v-show="securityOpen" id="install-security" class="dashboard-install__content">
+                  <ul class="dashboard-install__list mb-0">
+                    <li>
+                      <strong>Protégez au minimum <code>index.php</code> et <code>api.php</code> par HTTP Basic si ce n'est pas déjà fait</strong>
+                      ou par une liste d’IP. Si votre cron le permet, protégez aussi
+                      <code>runjobs.php</code>. Les exemples Apache sont commentés dans
+                      <code>public/.htaccess</code> ; le fichier <code>.htpasswd</code> doit rester hors de <code>public/</code>.
+                    </li>
+                    <li>
+                      <strong>Vérifiez que seul le dossier <code>public/</code> est accessible depuis Internet</strong>
+                      L’application expose <code>public/</code> et garde
+                      <code>app/</code>, <code>config/</code>, <code>var/</code> et
+                      <code>vendor/</code> privés. L’idéal est de faire pointer la
+                      racine web sur <code>public/</code>. Sinon, sur un mutualisé
+                      sans Alias, déployez dans <code>www/manager-xxxxxx/</code>, copiez
+                      <code>.htaccess.sample.txt</code> en <code>.htaccess</code>
+                      dans ce dossier (pas dans <code>public/</code>), mettez
+                      <code>app.base_path</code> à <code>/manager-xxxxxx</code> et ouvrez
+                      <code>https://votre-site/manager-xxxxxx/</code>.
+                      <code>/manager-xxxxxx/public/...</code> et les dossiers privés sont
+                      refusés. Si possible, préférez une racine web pointant sur
+                      <code>public/</code> ou un lien symbolique : le rewrite est un
+                      garde-fou, pas une garantie.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -247,6 +310,9 @@ const users = useUsersStore();
 const ui = useUiStore();
 const info = ref(null);
 const loadingInfo = ref(false);
+const cronOpen = ref(false);
+const securityOpen = ref(false);
+const cronBaseUrl = `${window.location.origin}${boot.base_path || ''}/runjobs.php?token=<jeton worker>`;
 
 async function loadInfo() {
   loadingInfo.value = true;

@@ -79,11 +79,86 @@
   line-height: 1;
 }
 
-.dashboard-security {
-  border-left: 4px solid var(--bs-warning);
+.dashboard-install {
+  border-left: 4px solid var(--wm-lavender);
 }
 
-.dashboard-security__list {
+.dashboard-install__menu {
+  display: grid;
+  border-top: 1px solid var(--wm-border);
+}
+
+.dashboard-install__item {
+  border-bottom: 1px solid var(--wm-border);
+
+  &:last-child {
+    border-bottom: 0;
+  }
+}
+
+.dashboard-install__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.75rem 0.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--wm-primary-deep);
+  font-weight: 600;
+  text-align: left;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  i {
+    color: var(--wm-muted);
+  }
+
+  &:hover {
+    color: var(--wm-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--wm-link);
+    outline-offset: -2px;
+    border-radius: 0.35rem;
+  }
+}
+
+.dashboard-install__content {
+  padding: 0 0.25rem 1rem;
+  color: var(--wm-primary-deep);
+}
+
+.dashboard-install__code {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+
+  code {
+    display: block;
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.45rem;
+    background: var(--wm-lavender);
+    font-size: 0.78rem;
+    word-break: break-all;
+  }
+}
+
+.dashboard-install__notes {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.15rem;
+  color: var(--wm-muted);
+  font-size: 0.86rem;
+}
+
+.dashboard-install__list {
   display: grid;
   gap: 0.65rem;
   padding-left: 1.25rem;
