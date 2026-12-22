@@ -219,6 +219,21 @@
                     <li>Sans paramètre : tous les groupes activés. <code>&amp;group=id</code> exécute un groupe précis (obligatoire si le jeton est limité à certains groupes) ; <code>&amp;groups=id1,id2</code> sélectionne plusieurs groupes avec un jeton de portée <code>['*']</code> ; <code>&amp;pending=1</code> reprend les tâches en attente.</li>
                     <li>Si <code>index.php</code> et <code>api.php</code> sont protégés par HTTP Basic, le cron doit envoyer l’en-tête <code>Authorization</code> (par exemple <code>curl -u …</code>).</li>
                   </ul>
+                  <p class="mb-1 mt-3"><strong>Hébergement mutualisé — reprise des tâches en attente :</strong></p>
+                  <p class="mb-1">
+                    La sauvegarde est construite par étapes ; entre deux étapes, l’outil tente de
+                    se rappeler lui-même (loopback). Si cette reprise automatique est coupée
+                    (timeout, serveur mono-thread, URL interne inaccessible), la tâche reste en
+                    attente. Ajoutez un cron de reprise régulier pour garantir qu’elle aille au bout :
+                  </p>
+                  <div class="dashboard-install__code">
+                    <code>{{ cronBaseUrl }}&amp;pending=1</code>
+                  </div>
+                  <ul class="dashboard-install__notes mb-0">
+                    <li>Un appel toutes les 5 à 15 minutes poursuit les tâches en attente ; sans tâche en attente, il ne fait rien.</li>
+                    <li>N’appelez pas l’URL <code>groups=…</code> trop souvent : chaque appel crée de nouvelles tâches. Gardez-la pour la planification (par exemple une fois par jour) et utilisez <code>&amp;pending=1</code> pour la reprise.</li>
+                    <li>Avec un jeton limité à certains groupes, ajoutez <code>&amp;group=&lt;id&gt;</code> à l’URL <code>pending=1</code> (ou utilisez un jeton de portée <code>['*']</code>).</li>
+                  </ul>
                 </div>
               </div>
 

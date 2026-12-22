@@ -4,6 +4,15 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.15] — 2026-12-22
+
+### Documentation
+
+- Dashboard, rubrique « URL CRON des sauvegardes » : ajout d’un encart
+  « Hébergement mutualisé » expliquant la construction par étapes, la reprise
+  automatique par loopback et le conseil d’un cron `&pending=1` toutes les
+  5 à 15 minutes, sans appeler `groups=…` trop souvent.
+
 ## [0.9.14] — 2026-12-22
 
 ### Ajouté
