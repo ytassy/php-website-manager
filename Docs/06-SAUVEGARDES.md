@@ -203,12 +203,31 @@ attente ni horaire configuré dans l'application :
 - Une exécution directe prend le verrou global et les verrous de groupe. Si une
   sauvegarde est déjà en cours, la seconde échoue avec un message clair
   (`JOB_BUSY`, HTTP 409) plutôt que de s'empiler silencieusement.
+- URL avec plusieurs groupes (`&groups=a,b` ou tous les groupes activés) :
+  chaque groupe est mis en file (`pending`) puis déclenché. Une seule
+  sauvegarde s'exécute à la fois ; la suivante est lancée automatiquement à la
+  fin de la précédente. La réponse est `{"ok":true,"jobs":[…]}` avec le
+  premier déclenché et les autres en attente, sans `JOB_BUSY`.
 - Un appel URL peut rendre la main après une étape si la construction est
   longue : la tâche renvoyée est alors `pending`. La suite part par loopback,
   ou au prochain `&pending=1`/`--pending`.
 - Le worker ferme la session, désactive le buffer, applique
   `ignore_user_abort(true)` et `set_time_limit(0)` si possible.
 - Une seule sauvegarde à la fois par défaut (`max_concurrent_jobs=1`).
+
+### 4.4.1 Annulation
+
+Une tâche `pending`, `running` ou `interrupted` peut être annulée depuis
+l'historique du tableau de bord (bouton « Annuler », action API
+`backups.cancel`) :
+
+- tâche `pending` ou `interrupted` : passe immédiatement à `cancelled`, son
+  dossier temporaire est supprimé et la tâche en attente suivante est lancée ;
+- tâche `running` : un marqueur `var/jobs/<id>.json.cancel` est déposé ; le
+  worker le vérifie à chaque progression et à chaque heartbeat, s'arrête,
+  supprime le temporaire et passe lui-même la tâche à `cancelled`.
+
+Une tâche annulée n'envoie pas de notification et n'est pas relançable.
 
 ### 4.5 Construction découpée et reprise
 

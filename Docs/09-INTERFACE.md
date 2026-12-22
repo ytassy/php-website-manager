@@ -263,6 +263,9 @@ d’avertissement.
 
 - Tableau : date, groupe, statut, durée, taille, S3, actions (dont
   « Relancer » si un lien d'exécution est disponible).
+- Bouton « Annuler » sur les tâches `pending` ou `running` (confirmation
+  demandée) ; pendant l'annulation d'une tâche en cours, le bouton affiche
+  « Annulation… ».
 - Filtres : groupe, statut, période.
 - Pagination.
 - Statuts avec pastille et libellé, pas seulement une couleur.

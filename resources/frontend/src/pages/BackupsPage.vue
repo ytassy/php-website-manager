@@ -198,6 +198,16 @@
               <td><span class="badge" :class="statusClass(job.status)">{{ statusLabel(job.status) }}</span></td>
               <td>{{ job.archive?.archive || '—' }}</td>
               <td class="text-end">
+                <button
+                  v-if="canCancel(job)"
+                  type="button"
+                  class="btn btn-sm btn-outline-danger me-1"
+                  :disabled="cancelling === job.id || job.cancel_requested"
+                  @click="cancelJob(job)"
+                >
+                  <span v-if="cancelling === job.id" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                  {{ job.cancel_requested ? 'Annulation…' : 'Annuler' }}
+                </button>
                 <a v-if="canRelaunch(job)" class="btn btn-sm btn-outline-primary me-1" :href="job.run_url" target="_blank" rel="noopener">
                   Relancer
                 </a>
@@ -250,6 +260,7 @@ const ui = useUiStore();
 const starting = ref(null);
 const testingS3 = ref(null);
 const testingChannel = ref(null);
+const cancelling = ref(null);
 let pollTimer = null;
 
 onMounted(async () => {
@@ -334,6 +345,24 @@ async function showJob(job) {
   if (isRunning(store.currentJob)) schedulePolling();
 }
 
+async function cancelJob(job) {
+  const confirmed = await ui.confirm(
+    `Annuler la tâche ${shortId(job.id)} (${job.group}) ?`,
+    { title: 'Annuler la tâche', confirmLabel: 'Annuler la tâche', variant: 'danger' },
+  );
+  if (!confirmed) return;
+  cancelling.value = job.id;
+  try {
+    const updated = await store.cancel(job.id);
+    ui.toast(updated.status === 'cancelled' ? 'Tâche annulée.' : 'Annulation demandée.');
+    if (store.currentJob?.id === job.id) await showJob(updated);
+  } catch (error) {
+    ui.error(error?.message || 'L’annulation de la tâche a échoué.');
+  } finally {
+    cancelling.value = null;
+  }
+}
+
 function schedulePolling() {
   stopPolling();
   pollTimer = window.setInterval(async () => {
@@ -361,6 +390,10 @@ function isRunning(job) {
 
 function canRelaunch(job) {
   return Boolean(job?.run_url) && ['pending', 'interrupted', 'failed'].includes(job?.status);
+}
+
+function canCancel(job) {
+  return ['pending', 'running'].includes(job?.status);
 }
 
 function relaunchMessage(job) {

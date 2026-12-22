@@ -7,6 +7,7 @@ namespace WebsiteManager\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use WebsiteManager\Backup\BackupConfiguration;
 use WebsiteManager\Backup\BackupException;
+use WebsiteManager\Backup\BackupJobStore;
 use WebsiteManager\Backup\BackupRunner;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Tests\Support\TempDir;
@@ -81,5 +82,59 @@ final class BackupRunnerJobTest extends TestCase
 
         $this->expectException(BackupException::class);
         $runner->runJob((string) $job['id']);
+    }
+
+    public function testCancelPendingJobMarksItCancelledAndRemovesTemporaryFiles(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site);
+        $store = new BackupJobStore($this->temp->path('var'));
+        $created = $store->create('site-test', 'ui');
+        $id = (string) $created['id'];
+        $tmp = $this->temp->path('var/tmp/backup-' . $id . '/archive.zip');
+        self::assertTrue(mkdir(dirname($tmp), 0700, true));
+        file_put_contents($tmp, 'temporaire');
+
+        $job = $runner->cancel($id);
+
+        self::assertSame('cancelled', $job['status']);
+        self::assertFileDoesNotExist($tmp);
+        self::assertFalse($store->isCancelRequested($id));
+        self::assertSame('cancelled', $store->get($id)['status']);
+    }
+
+    public function testCancelPendingJobRespectsRequestedMarkerBeforeWork(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site);
+        $store = new BackupJobStore($this->temp->path('var'));
+        $created = $store->create('site-test', 'ui');
+        $id = (string) $created['id'];
+        $store->requestCancel($id);
+
+        $job = $runner->runJob($id, null, true);
+
+        self::assertSame('cancelled', $job['status']);
+        self::assertFalse($store->isCancelRequested($id));
+    }
+
+    public function testCancelTerminalJobLeavesItUnchanged(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site);
+        $job = $runner->runGroup('site-test', 'cli');
+        self::assertSame('succeeded', $job['status']);
+        $store = new BackupJobStore($this->temp->path('var'));
+
+        $cancelled = $runner->cancel((string) $job['id']);
+
+        self::assertSame('succeeded', $cancelled['status']);
+        self::assertFalse($store->isCancelRequested((string) $job['id']));
     }
 }

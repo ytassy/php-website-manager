@@ -152,7 +152,11 @@ try {
     }
     $groups = $group !== null ? [$group] : ($groupsParam !== '' ? array_values(array_filter(array_map('trim', explode(',', $groupsParam)))) : $runner->enabledGroups());
     $results = [];
-    foreach ($groups as $item) $results[] = $runner->runGroup($item, 'url');
+    // Chaque groupe sélectionné est mis en file puis déclenché. Une seule
+    // sauvegarde s'exécute à la fois : les suivantes restent en attente et
+    // sont lancées automatiquement à la fin de la précédente, au lieu de
+    // renvoyer JOB_BUSY et d'abandonner les groupes restants.
+    foreach ($groups as $item) $results[] = $runner->start($item, 'url');
     out(['ok' => true, 'jobs' => $results], true);
     exit(0);
 } catch (BackupException $error) {

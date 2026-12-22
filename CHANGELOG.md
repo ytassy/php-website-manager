@@ -4,6 +4,24 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.14] — 2026-12-22
+
+### Ajouté
+
+- Annulation des tâches de sauvegarde : bouton « Annuler » dans l’historique
+  (tâches `pending` ou `running`) et action API `backups.cancel`. Une tâche en
+  attente passe immédiatement à `cancelled` (temporaire supprimé) ; une tâche
+  en cours reçoit un marqueur coopératif vérifié à chaque progression et
+  heartbeat, puis s’arrête proprement et supprime son temporaire.
+
+### Corrigé
+
+- `runjobs.php` avec plusieurs groupes (`&groups=a,b`) : chaque groupe est
+  désormais mis en file puis exécuté l’un après l’autre. Auparavant, le
+  déclenchement en boucle renvoyait `JOB_BUSY` après le premier groupe et
+  abandonnait les suivants. À la fin d’une tâche, la tâche en attente suivante
+  est lancée automatiquement.
+
 ## [0.9.13] — 2026-12-22
 
 ### Corrigé

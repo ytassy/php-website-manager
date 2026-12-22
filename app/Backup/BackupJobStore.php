@@ -146,6 +146,28 @@ final class BackupJobStore
         return $result;
     }
 
+    public function requestCancel(string $id): void
+    {
+        $path = $this->cancelPath($id);
+        @file_put_contents($path, gmdate('c'));
+        @chmod($path, 0600);
+    }
+
+    public function isCancelRequested(string $id): bool
+    {
+        return is_file($this->cancelPath($id));
+    }
+
+    public function clearCancel(string $id): void
+    {
+        @unlink($this->cancelPath($id));
+    }
+
+    private function cancelPath(string $id): string
+    {
+        return $this->path($id) . '.cancel';
+    }
+
     /** @return list<resource> */
     public function acquireLocks(string $group): array
     {

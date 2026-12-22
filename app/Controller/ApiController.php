@@ -198,6 +198,7 @@ final class ApiController
                 $this->optionalString($body, 'event', 'success', 8),
             ),
             'backups.start' => $this->startBackup($body),
+            'backups.cancel' => $this->cancelBackup($body),
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
             'backups.archives' => ['archives' => $this->backupsRunner()->archives()],
@@ -335,6 +336,17 @@ final class ApiController
         $group = $this->requiredString($body, 'group', 40);
         $job = $this->backupsRunner()->start($group, 'ui');
         $this->context->audit->record('backups.start', 'success', $this->context->auth->requireAccount()->id, ['group' => $group, 'job' => $job['id'] ?? null]);
+        return $job;
+    }
+
+    /** @param array<string, mixed> $body
+     *  @return array<string, mixed>
+     */
+    private function cancelBackup(array $body): array
+    {
+        $id = $this->requiredString($body, 'id', 36);
+        $job = $this->backupsRunner()->cancel($id);
+        $this->context->audit->record('backups.cancel', 'success', $this->context->auth->requireAccount()->id, ['id' => $id, 'status' => $job['status'] ?? null]);
         return $job;
     }
 

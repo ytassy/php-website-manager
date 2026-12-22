@@ -55,6 +55,18 @@ export const useBackupsStore = defineStore('backups', {
       else this.jobs.unshift(job);
       return job;
     },
+    async cancel(id) {
+      const job = await api('backups.cancel', { id }, { silent: true });
+      const index = this.jobs.findIndex((item) => item.id === id);
+      if (index >= 0) this.jobs[index] = { ...this.jobs[index], ...job };
+      if (this.currentJob?.id === id) this.currentJob = { ...this.currentJob, ...job };
+      await this.load();
+      if (this.currentJob?.id === id) {
+        const fresh = this.jobs.find((item) => item.id === id);
+        if (fresh) this.currentJob = fresh;
+      }
+      return job;
+    },
     async testS3(disk) {
       return await api('backups.s3.test', { disk }, { silent: true });
     },

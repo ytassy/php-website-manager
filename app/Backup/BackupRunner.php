@@ -62,14 +62,34 @@ final class BackupRunner
         }
 
         $job = $this->jobs->get($id);
-        if (($job['status'] ?? '') === 'succeeded' || ($job['status'] ?? '') === 'partial') {
+        $initialStatus = (string) ($job['status'] ?? '');
+        if (in_array($initialStatus, ['succeeded', 'partial', 'cancelled'], true)) {
             return $this->publicJob($job);
         }
 
         $locks = $this->jobs->acquireLocks((string) $job['group']);
+        // Relire après prise du verrou : une annulation a pu être demandée
+        // pendant l'attente.
+        $job = $this->jobs->get($id);
+        if (($job['status'] ?? '') === 'cancelled' || $this->jobs->isCancelRequested($id)) {
+            $this->jobs->releaseLocks($locks);
+            $job['build'] = null;
+            $job['status'] = 'cancelled';
+            $job['phase'] = 'cancelled';
+            $job['error'] = null;
+            $job['finished_at'] = $job['finished_at'] ?? gmdate('c');
+            $job['heartbeat_at'] = gmdate('c');
+            $this->jobs->clearCancel($id);
+            $this->jobs->write($job);
+            $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
+            $this->discardJobTemporary($id);
+            $this->dispatchPending(1, true);
+            return $this->publicJob($job);
+        }
         $builder = null;
         $state = null;
         $group = [];
+        $finished = false;
         try {
             if (($job['status'] ?? '') === 'failed') {
                 // Relance : repartir d'un état propre, le temporaire a été
@@ -94,64 +114,106 @@ final class BackupRunner
             $group = $this->backups->group((string) $job['group']);
             $builder = new BackupArchiveBuilder($this->config, $this->backups, (string) $job['group'], $group, $id);
             $state = is_array($job['build'] ?? null) ? $job['build'] : null;
+            $checkCancel = function () use ($id): void {
+                if ($this->jobs->isCancelRequested($id)) {
+                    throw new BackupCancelledException('Tâche annulée.');
+                }
+            };
 
-            $progress = function (string $phase, string $message) use (&$job, $id): void {
+            $progress = function (string $phase, string $message) use (&$job, $id, $checkCancel): void {
+                $checkCancel();
                 $job['phase'] = $phase;
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
                 $this->jobs->appendLog($id, 'info', $message);
             };
             $lastBeat = 0.0;
-            $heartbeat = function () use (&$job, &$lastBeat): void {
+            $heartbeat = function () use (&$job, &$lastBeat, $checkCancel): void {
+                $checkCancel();
                 $now = microtime(true);
                 if ($now - $lastBeat < 3.0) return;
                 $lastBeat = $now;
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
             };
+            $checkCancel();
 
             if (PHP_SAPI === 'cli') {
                 // Le CLI n'a pas de limite HTTP : on construit tout d'un coup,
                 // en reprenant l'état éventuellement laissé par une étape web.
                 $result = $builder->build($progress, $heartbeat, $state);
                 $this->completeJob($job, $group, $result, $id);
-                return $this->publicJob($job);
-            }
+                $finished = true;
+            } else {
+                $step = $builder->step($state, $this->backupDeadline(), $progress, $heartbeat);
+                $job['build'] = $step['state'];
+                $job['phase'] = $step['phase'];
+                $job['progress'] = $step['progress'];
+                $job['heartbeat_at'] = gmdate('c');
+                $this->jobs->write($job);
 
-            $step = $builder->step($state, $this->backupDeadline(), $progress, $heartbeat);
-            $job['build'] = $step['state'];
-            $job['phase'] = $step['phase'];
-            $job['progress'] = $step['progress'];
-            $job['heartbeat_at'] = gmdate('c');
-            $this->jobs->write($job);
-
-            if ($step['done']) {
-                /** @var array<string, mixed> $result */
-                $result = $step['result'];
-                $this->completeJob($job, $group, $result, $id);
-                return $this->publicJob($job);
+                if ($step['done']) {
+                    /** @var array<string, mixed> $result */
+                    $result = $step['result'];
+                    $this->completeJob($job, $group, $result, $id);
+                    $finished = true;
+                } else {
+                    $this->jobs->appendLog($id, 'info', 'Étape de construction terminée ; reprise planifiée.');
+                }
             }
-            $this->jobs->appendLog($id, 'info', 'Étape de construction terminée ; reprise planifiée.');
         } catch (\Throwable $error) {
             if ($builder !== null) {
                 try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
             }
             $job['build'] = null;
-            $job['status'] = 'failed';
-            $job['phase'] = 'failed';
-            $job['error'] = $error->getMessage();
-            $job['finished_at'] = gmdate('c');
-            $job['heartbeat_at'] = gmdate('c');
-            try {
-                $job = $this->notify($this->backups->group((string) $job['group']), $job);
-            } catch (\Throwable) {
-                // Une notification ne doit jamais masquer l'échec initial.
+            if ($error instanceof BackupCancelledException || $this->jobs->isCancelRequested($id)) {
+                $job['status'] = 'cancelled';
+                $job['phase'] = 'cancelled';
+                $job['error'] = null;
+                $job['finished_at'] = gmdate('c');
+                $job['heartbeat_at'] = gmdate('c');
+                $this->jobs->clearCancel($id);
+                $this->jobs->write($job);
+                $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
+                $finished = true;
+            } else {
+                $job['status'] = 'failed';
+                $job['phase'] = 'failed';
+                $job['error'] = $error->getMessage();
+                $job['finished_at'] = gmdate('c');
+                $job['heartbeat_at'] = gmdate('c');
+                try {
+                    $job = $this->notify($this->backups->group((string) $job['group']), $job);
+                } catch (\Throwable) {
+                    // Une notification ne doit jamais masquer l'échec initial.
+                }
+                $this->jobs->write($job);
+                $this->jobs->appendLog($id, 'error', 'Sauvegarde échouée : ' . $error->getMessage());
+                $finished = true;
             }
-            $this->jobs->write($job);
-            $this->jobs->appendLog($id, 'error', 'Sauvegarde échouée : ' . $error->getMessage());
-            return $this->publicJob($job);
         } finally {
             $this->jobs->releaseLocks($locks);
+        }
+
+        if ($finished) {
+            // Le verrou est libéré : relancer la tâche en attente suivante.
+            $this->dispatchPending(1, true);
+            return $this->publicJob($job);
+        }
+
+        if ($this->jobs->isCancelRequested($id)) {
+            try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
+            $job['build'] = null;
+            $job['status'] = 'cancelled';
+            $job['phase'] = 'cancelled';
+            $job['error'] = null;
+            $job['finished_at'] = gmdate('c');
+            $job['heartbeat_at'] = gmdate('c');
+            $this->jobs->clearCancel($id);
+            $this->jobs->write($job);
+            $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
+            $this->dispatchPending(1, true);
+            return $this->publicJob($job);
         }
 
         // Seul le chemin « étape terminée, construction à poursuivre » arrive ici.
@@ -165,6 +227,52 @@ final class BackupRunner
         $current = $this->jobs->get($id);
         $current['dispatch'] = $dispatch;
         return $this->publicJob($current);
+    }
+
+    /** @return array<string, mixed> */
+    public function cancel(string $id): array
+    {
+        $job = $this->jobs->get($id);
+        $status = (string) ($job['status'] ?? '');
+        if (in_array($status, ['succeeded', 'partial', 'failed', 'cancelled'], true)) {
+            return $this->publicJob($job);
+        }
+        $this->jobs->requestCancel($id);
+        if ($status === 'running') {
+            $this->jobs->appendLog($id, 'info', 'Annulation demandée.');
+            return $this->publicJob($job);
+        }
+        // Tâche en attente ou interrompue : aucun worker ne la détient.
+        $job['build'] = null;
+        $job['status'] = 'cancelled';
+        $job['phase'] = 'cancelled';
+        $job['error'] = null;
+        $job['finished_at'] = gmdate('c');
+        $job['heartbeat_at'] = gmdate('c');
+        $this->jobs->clearCancel($id);
+        $this->jobs->write($job);
+        $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
+        $this->discardJobTemporary($id);
+        $this->dispatchPending(1, true);
+        return $this->publicJob($job);
+    }
+
+    private function discardJobTemporary(string $id): void
+    {
+        $dir = $this->config->dataDir() . DIRECTORY_SEPARATOR . 'tmp' . DIRECTORY_SEPARATOR . 'backup-' . $id;
+        if (!is_dir($dir)) return;
+        $this->removeTemporaryDirectory($dir);
+    }
+
+    private function removeTemporaryDirectory(string $dir): void
+    {
+        foreach (scandir($dir) ?: [] as $name) {
+            if ($name === '.' || $name === '..') continue;
+            $path = $dir . DIRECTORY_SEPARATOR . $name;
+            if (is_link($path) || is_file($path)) @unlink($path);
+            elseif (is_dir($path)) $this->removeTemporaryDirectory($path);
+        }
+        @rmdir($dir);
     }
 
     /**
@@ -199,6 +307,7 @@ final class BackupRunner
         $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($result['archive'] ?? ''), ['size' => $result['size'] ?? 0]);
         $this->applyRetention((string) $job['group']);
         $this->applyS3Retention((string) $job['group'], $id);
+        $this->jobs->clearCancel($id);
     }
 
     private function backupDeadline(): float
@@ -223,9 +332,9 @@ final class BackupRunner
      *
      * @return array<string, string> identifiants dispatchés et mode retenu
      */
-    public function dispatchPending(int $limit = 2): array
+    public function dispatchPending(int $limit = 2, bool $force = false): array
     {
-        if (!$this->shouldDispatchPending()) return [];
+        if (!$force && !$this->shouldDispatchPending()) return [];
         $jobs = $this->jobs->list(50);
         foreach ($jobs as $job) {
             if (($job['status'] ?? '') === 'running') return [];
@@ -330,6 +439,9 @@ final class BackupRunner
         if (isset($job['archive']['path'])) unset($job['archive']['path']);
         $id = (string) ($job['id'] ?? '');
         $status = (string) ($job['status'] ?? '');
+        if ($id !== '' && in_array($status, ['pending', 'running'], true)) {
+            $job['cancel_requested'] = $this->jobs->isCancelRequested($id);
+        }
         if ($id !== '' && in_array($status, ['pending', 'interrupted', 'failed'], true)) {
             $job['run_url'] = $this->signedRunUrl($id);
             $job['worker_url'] = $job['run_url'];
