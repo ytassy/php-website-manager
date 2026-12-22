@@ -439,7 +439,6 @@ final class BackupRunner
         $result = @curl_exec($handle);
         $errno = curl_errno($handle);
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        curl_close($handle);
         if ($errno === CURLE_OPERATION_TIMEDOUT) {
             // Le client a coupé, mais le worker continue (ignore_user_abort).
             // On vérifie qu'il a bien pris la tâche ; sinon, le lien manuel

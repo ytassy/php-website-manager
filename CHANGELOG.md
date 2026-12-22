@@ -4,6 +4,15 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.13] — 2026-12-22
+
+### Corrigé
+
+- Suppression de tous les appels `curl_close()` (déprécié depuis PHP 8.5, sans
+  effet depuis PHP 8.0). Sur PHP 8.5, l’avertissement émis par
+  `BackupRunner::launchLoopback()` polluait la réponse JSON de `runjobs.php`.
+  Les handles cURL sont libérés automatiquement.
+
 ## [0.9.12] — 2026-12-22
 
 ### Corrigé

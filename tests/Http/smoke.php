@@ -41,7 +41,6 @@ function request(string $url, string $method = 'GET', ?array $payload = null, ar
     $body = curl_exec($ch);
     $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     $error = curl_error($ch);
-    curl_close($ch);
     if ($body === false) {
         throw new RuntimeException('Requête HTTP impossible : ' . $error);
     }

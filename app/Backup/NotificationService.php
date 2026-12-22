@@ -127,26 +127,22 @@ final class NotificationService
     {
         $curl = curl_init($url);
         if ($curl === false) return [false, 'Initialisation HTTP impossible.'];
-        try {
-            curl_setopt_array($curl, [
-                CURLOPT_POST => true,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_FOLLOWLOCATION => false,
-                CURLOPT_CONNECTTIMEOUT => $timeout,
-                CURLOPT_TIMEOUT => $timeout,
-                CURLOPT_SSL_VERIFYPEER => true,
-                CURLOPT_SSL_VERIFYHOST => 2,
-                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'User-Agent: PHP-Website-Manager'],
-                CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            ]);
-            $body = curl_exec($curl);
-            $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-            if ($body === false) return [false, 'Échec réseau.'];
-            if ($status < 200 || $status >= 300) return [false, 'HTTP ' . $status . '.'];
-            return [true, null];
-        } finally {
-            curl_close($curl);
-        }
+        curl_setopt_array($curl, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => $timeout,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'User-Agent: PHP-Website-Manager'],
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ]);
+        $body = curl_exec($curl);
+        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        if ($body === false) return [false, 'Échec réseau.'];
+        if ($status < 200 || $status >= 300) return [false, 'HTTP ' . $status . '.'];
+        return [true, null];
     }
 
     /** @param array<string, mixed> $group
