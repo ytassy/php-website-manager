@@ -236,7 +236,7 @@ final class Updater
             'error' => is_string($this->state['error'] ?? null) ? $this->state['error'] : null,
             'backup' => $backup,
             'log' => is_array($this->state['log'] ?? null) ? array_slice($this->state['log'], -30) : [],
-            'dashboard_url' => $this->dashboardUrl(),
+            'dashboard_url' => self::dashboardUrl(),
         ];
     }
 
@@ -1268,11 +1268,16 @@ final class Updater
         }
     }
 
-    private function dashboardUrl(): string
+    public static function dashboardUrl(?string $script = null): string
     {
-        $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-        $base = dirname(dirname($script));
-        $base = rtrim($base, '/');
+        $script ??= (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+        $base = rtrim(dirname(dirname($script)), '/');
+        // En mutualisé sans Alias, la réécriture interne vers public/ expose
+        // /public dans SCRIPT_NAME : l'outil vit dans public/updater_<id>/ et
+        // le tableau de bord se trouve un niveau au-dessus de public/.
+        if (basename($base) === 'public') {
+            $base = rtrim(dirname($base), '/');
+        }
 
         return $base === '' ? '/' : $base . '/';
     }

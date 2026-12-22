@@ -8,9 +8,7 @@ use WebsiteManager\Updater\UpdaterException;
 require __DIR__ . '/Updater.php';
 
 $isPost = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST';
-$script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
-$base = rtrim(dirname(dirname($script)), '/');
-$dashboardUrl = $base === '' ? '/' : $base . '/';
+$dashboardUrl = Updater::dashboardUrl();
 
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');

@@ -79,4 +79,22 @@ final class UpdaterTest extends TestCase
         self::assertFalse($result['ok']);
         self::assertSame('', $result['path']);
     }
+
+    /** @return array<string, array{string, string}> */
+    public static function dashboardScripts(): array
+    {
+        return [
+            'racine' => ['/updater_0123456789abcdef/index.php', '/'],
+            'alias' => ['/manager/updater_0123456789abcdef/index.php', '/manager/'],
+            'alias imbriqué' => ['/a/b/updater_0123456789abcdef/index.php', '/a/b/'],
+            'réécriture mutuelle' => ['/public/updater_0123456789abcdef/index.php', '/'],
+            'réécriture mutualisée' => ['/manager-xxxxxx/public/updater_0123456789abcdef/index.php', '/manager-xxxxxx/'],
+        ];
+    }
+
+    #[DataProvider('dashboardScripts')]
+    public function testDashboardUrlDropsPublicSegment(string $script, string $expected): void
+    {
+        self::assertSame($expected, Updater::dashboardUrl($script));
+    }
 }
