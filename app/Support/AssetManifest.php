@@ -15,6 +15,7 @@ final class AssetManifest
     public function __construct(
         private readonly string $manifestPath,
         private readonly string $basePath,
+        private readonly string $version = '',
     ) {
         $this->manifest = JsonFile::read($this->manifestPath, 2097152);
     }
@@ -45,7 +46,9 @@ final class AssetManifest
 
     public function assetUrl(string $file): string
     {
-        return $this->basePath . '/assets/' . ltrim($file, '/');
+        $url = $this->basePath . '/assets/' . ltrim($file, '/');
+
+        return $this->version === '' ? $url : $url . '?v=' . rawurlencode($this->version);
     }
 
     public function publicUrl(string $file): string

@@ -67,7 +67,11 @@ if ($config->isDev()) {
     $scripts = [$vite . '/@vite/client', $vite . '/src/main.js'];
 } else {
     try {
-        $manifest = new AssetManifest($root . '/public/assets/.vite/manifest.json', $config->basePath());
+        $manifest = new AssetManifest(
+            $root . '/public/assets/.vite/manifest.json',
+            $config->basePath(),
+            $config->version(),
+        );
         $entry = $manifest->entry();
         $styles = $entry['css'];
         $scripts = $entry['js'];

@@ -4,6 +4,15 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.12] — 2026-12-22
+
+### Corrigé
+
+- Cache navigateur après mise à jour : les URL des feuilles de style et du
+  bundle JS référencées par la coquille HTML portent désormais un paramètre
+  `?v=<version>` (`assetUrl()` du manifeste Vite), si bien que le navigateur
+  recharge ces fichiers après chaque mise à jour de version.
+
 ## [0.9.11] — 2026-12-22
 
 ### Modifié

@@ -41,4 +41,23 @@ final class AssetManifestTest extends TestCase
         self::assertSame(['/manager/assets/js/main.js'], $entry['js']);
         self::assertSame('/manager/favicon.ico', $manifest->publicUrl('favicon.ico'));
     }
+
+    public function testVersionIsAppendedToAssetUrls(): void
+    {
+        $path = $this->temp->path('manifest.json');
+        file_put_contents($path, json_encode([
+            'src/main.js' => [
+                'file' => 'js/main.js',
+                'isEntry' => true,
+                'css' => ['css/main.css'],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $manifest = new AssetManifest($path, '/manager', '0.9.12');
+        $entry = $manifest->entry();
+
+        self::assertSame(['/manager/assets/css/main.css?v=0.9.12'], $entry['css']);
+        self::assertSame(['/manager/assets/js/main.js?v=0.9.12'], $entry['js']);
+        self::assertSame('/manager/favicon.ico', $manifest->publicUrl('favicon.ico'));
+    }
 }
