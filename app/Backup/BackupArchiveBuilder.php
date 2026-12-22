@@ -354,7 +354,17 @@ final class BackupArchiveBuilder
         $state['reports'][] = $report;
         $state['totals']['files'] = (int) ($state['totals']['files'] ?? 0) + (int) ($report['file_count'] ?? 0);
         $state['totals']['bytes'] = (int) ($state['totals']['bytes'] ?? 0) + (int) ($report['total_bytes'] ?? 0);
-        if (($report['complete'] ?? true) === false) $state['complete'] = false;
+        if (($report['complete'] ?? true) === false) {
+            $state['complete'] = false;
+            // Remonter l'erreur (par exemple un export de base interrompu)
+            // dans les avertissements de la tâche, pas seulement dans le
+            // manifeste de l'archive.
+            foreach (is_array($report['warnings'] ?? null) ? $report['warnings'] : [] as $warning) {
+                if (is_string($warning) && $warning !== '' && !in_array($warning, $state['warnings'], true)) {
+                    $state['warnings'][] = $warning;
+                }
+            }
+        }
         $state['source_index'] = (int) ($state['source_index'] ?? 0) + 1;
         $state['current'] = null;
     }

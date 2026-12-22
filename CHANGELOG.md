@@ -4,6 +4,16 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.16] — 2026-12-22
+
+### Corrigé
+
+- Sauvegarde « Partiel » sans explication visible : les avertissements d’une
+  source incomplète (notamment un export de base interrompu, `complete=false`)
+  sont désormais remontés dans les avertissements de la tâche et affichés
+  dans l’interface, au lieu de rester uniquement dans le manifeste de
+  l’archive.
+
 ## [0.9.15] — 2026-12-22
 
 ### Documentation
