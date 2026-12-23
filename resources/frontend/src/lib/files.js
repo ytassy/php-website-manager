@@ -54,6 +54,25 @@ export function formatDate(value) {
   }).format(date);
 }
 
+export function formatCount(value) {
+  return new Intl.NumberFormat('fr-FR').format(Number(value) || 0);
+}
+
+export function describePermissions(mode, isDir = false) {
+  const octal = typeof mode === 'number' ? mode.toString(8) : String(mode ?? '0');
+  const digits = octal.padStart(3, '0').slice(-3);
+  const labels = { owner: 'Propriétaire', group: 'Groupe', others: 'Tout le monde' };
+  const execute = isDir ? 'entrer' : 'exécuter';
+  return ['owner', 'group', 'others'].map((key, index) => {
+    const digit = Number.parseInt(digits[index] ?? '0', 10) || 0;
+    const actions = [];
+    if ((digit & 4) !== 0) actions.push('lire');
+    if ((digit & 2) !== 0) actions.push('écrire');
+    if ((digit & 1) !== 0) actions.push(execute);
+    return `${labels[key]} : ${actions.length > 0 ? actions.join(', ') : 'aucun accès'}`;
+  }).join(' · ');
+}
+
 export function fileUrl(root, path, inline = false) {
   const url = new URL(boot.api_url, window.location.href);
   url.searchParams.set('action', 'files.download');

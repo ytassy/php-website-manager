@@ -149,6 +149,9 @@ export const useFilesStore = defineStore('files', {
     async chmod(root, path, mode, recursive = false) {
       return await api('files.chmod', { root, path, mode, recursive }, { silent: true });
     },
+    async properties(root, path) {
+      return await api('files.properties', { root, path }, { silent: true });
+    },
     invalidateTree(rootId, path = '') {
       for (const key of Object.keys(this.tree)) {
         if (key === treeKey(rootId, path) || key.startsWith(`${rootId}:${path === '' ? '' : path + '/'}`)) {

@@ -117,6 +117,91 @@ final class FileManagerService
         return ['root' => $root->id, 'path' => $relative, 'entries' => $children];
     }
 
+    /**
+     * Propriétés d'un fichier ou d'un dossier. Pour un dossier, la taille et
+     * les compteurs sont calculés récursivement sur son contenu accessible
+     * (hors éléments exclus, masqués ou liens symboliques).
+     *
+     * @return array<string, mixed>
+     */
+    public function properties(string $rootId, string $path): array
+    {
+        $root = $this->root($rootId);
+        $absolute = $this->resolver->resolve($root, $path);
+        $stat = @lstat($absolute);
+        if ($stat === false) {
+            throw new HttpException(404, 'NOT_FOUND', 'Élément introuvable.');
+        }
+        $kind = $stat['mode'] & 0170000;
+        $relative = $this->resolver->relative($root, $absolute);
+        $mode = $stat['mode'] & 0777;
+        $isDir = $kind === 0040000;
+        $isFile = $kind === 0100000;
+        if (!$isDir && !$isFile) {
+            throw new HttpException(404, 'NOT_FOUND', 'Type d’élément non pris en charge.');
+        }
+        $properties = [
+            'name' => $relative === '' ? $root->label : basename($absolute),
+            'path' => $relative,
+            'type' => $isDir ? 'dir' : 'file',
+            'size' => $isDir ? null : (int) $stat['size'],
+            'mtime' => gmdate('c', $stat['mtime']),
+            'mode' => $mode,
+            'mode_text' => $this->modeText($mode),
+            'extension' => $isDir ? null : strtolower(pathinfo($absolute, PATHINFO_EXTENSION)),
+            'mime' => $isDir ? null : ($this->finfo->file($absolute) ?: null),
+            'read_only' => $root->readOnly,
+        ];
+        if ($isDir) {
+            $totals = $this->directoryTotals($root, $absolute);
+            $properties['files_count'] = $totals['files'];
+            $properties['directories_count'] = $totals['directories'];
+            $properties['total_bytes'] = $totals['bytes'];
+        }
+        return $properties;
+    }
+
+    /** @return array{files:int,directories:int,bytes:int} */
+    private function directoryTotals(Root $root, string $directory): array
+    {
+        $files = 0;
+        $directories = 0;
+        $bytes = 0;
+        $stack = [[$directory, 0]];
+        while ($stack !== []) {
+            [$current, $depth] = array_pop($stack);
+            if ($depth > 64) {
+                continue;
+            }
+            $names = @scandir($current);
+            if ($names === false) {
+                continue;
+            }
+            foreach ($names as $name) {
+                if ($name === '.' || $name === '..' || $this->excluded($name)) {
+                    continue;
+                }
+                $child = $current . DIRECTORY_SEPARATOR . $name;
+                if ($root->isHidden($child)) {
+                    continue;
+                }
+                $stat = @lstat($child);
+                if ($stat === false) {
+                    continue;
+                }
+                $kind = $stat['mode'] & 0170000;
+                if ($kind === 0040000) {
+                    ++$directories;
+                    $stack[] = [$child, $depth + 1];
+                } elseif ($kind === 0100000) {
+                    ++$files;
+                    $bytes += (int) $stat['size'];
+                }
+            }
+        }
+        return ['files' => $files, 'directories' => $directories, 'bytes' => $bytes];
+    }
+
     /** @return array<string, mixed> */
     public function read(string $rootId, string $path, bool $forEdit = false): array
     {

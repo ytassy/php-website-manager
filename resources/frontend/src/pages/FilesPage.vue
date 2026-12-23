@@ -155,6 +155,7 @@
         <button v-if="selectedEntries.some((entry) => entry.type === 'file')" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="openEditorSelected"><i class="bi bi-pencil-square" aria-hidden="true" /> Modifier</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="compressSelected"><i class="bi bi-file-zip" aria-hidden="true" /> Compresser</button>
         <button v-if="selected.size === 1" type="button" class="btn btn-sm btn-outline-secondary" :disabled="files.readOnly" @click="chmodSelected"><i class="bi bi-shield-lock" aria-hidden="true" /> Permissions</button>
+        <button v-if="selected.size === 1" type="button" class="btn btn-sm btn-outline-secondary" @click="propertiesSelected"><i class="bi bi-info-circle" aria-hidden="true" /> Propriétés</button>
         <button v-if="selected.size === 1" type="button" class="btn btn-sm btn-outline-secondary" @click="favoriteSelectedEntry"><i :class="favoriteSelected ? 'bi bi-star-fill text-warning' : 'bi bi-star'" aria-hidden="true" /> Favori</button>
         <button type="button" class="btn btn-sm btn-link ms-auto" @click="clearSelection">Désélectionner</button>
         </template>
@@ -269,6 +270,13 @@
       @submit="submitChmod"
     />
 
+    <FilePropertiesModal
+      v-if="propertiesTarget"
+      :root="rootId"
+      :entry="propertiesTarget"
+      @close="propertiesTarget = null"
+    />
+
     <UploadModal
       v-if="uploadItems.length > 0"
       :items="uploadItems"
@@ -317,6 +325,7 @@ import { useRoute, useRouter } from 'vue-router';
 import FileTreeNode from '../components/FileTreeNode.vue';
 import FileContextMenu from '../components/FileContextMenu.vue';
 import ChmodModal from '../components/ChmodModal.vue';
+import FilePropertiesModal from '../components/FilePropertiesModal.vue';
 import UploadModal from '../components/UploadModal.vue';
 import FilePreviewModal from '../components/FilePreviewModal.vue';
 import FileEditorWindow from '../components/FileEditorWindow.vue';
@@ -357,6 +366,7 @@ const contextMenu = ref(null);
 const chmodTarget = ref(null);
 const chmodSaving = ref(false);
 const chmodError = ref('');
+const propertiesTarget = ref(null);
 const uploadItems = ref([]);
 const uploadBasePath = ref('');
 const fileInput = ref(null);
@@ -621,6 +631,7 @@ async function handleContextAction(action) {
     case 'paste-overwrite': paste('overwrite'); break;
     case 'delete': deleteSelected(); break;
     case 'chmod': chmodSelected(); break;
+    case 'properties': if (entry) propertiesTarget.value = entry; break;
     case 'favorite': toggleFavorite(entry); break;
     case 'new-folder': newFolder(); break;
     case 'new-file': newFile(); break;
@@ -830,6 +841,11 @@ function chmodSelected() {
   if (files.readOnly || selectedEntries.value.length !== 1) return;
   chmodTarget.value = selectedEntries.value[0];
   chmodError.value = '';
+}
+
+function propertiesSelected() {
+  if (selectedEntries.value.length !== 1) return;
+  propertiesTarget.value = selectedEntries.value[0];
 }
 
 function closeChmod() {

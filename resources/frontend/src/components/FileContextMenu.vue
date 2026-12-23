@@ -56,6 +56,9 @@
         <button v-if="selectedCount === 1" type="button" class="file-context-menu__item" role="menuitem" :disabled="readOnly" @click="choose('chmod')">
           <i class="bi bi-shield-lock" aria-hidden="true" /> Permissions
         </button>
+        <button v-if="selectedCount === 1" type="button" class="file-context-menu__item" role="menuitem" @click="choose('properties')">
+          <i class="bi bi-info-circle" aria-hidden="true" /> Propriétés
+        </button>
         <div class="file-context-menu__separator" />
         <button v-if="selectedCount === 1" type="button" class="file-context-menu__item" role="menuitem" @click="choose('favorite')">
           <i :class="isFavorite ? 'bi bi-star-fill text-warning' : 'bi bi-star'" aria-hidden="true" />

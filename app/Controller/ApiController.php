@@ -224,6 +224,10 @@ final class ApiController
                 $this->optionalBool($body, 'show_hidden', false),
                 $this->optionalBool($body, 'all', false),
             ),
+            'files.properties' => $this->files()->properties(
+                $this->requiredString($body, 'root', 40),
+                $this->requiredString($body, 'path', 4096),
+            ),
             'files.read' => $this->files()->read(
                 $this->requiredString($body, 'root', 40),
                 $this->requiredString($body, 'path', 4096),

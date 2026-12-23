@@ -128,3 +128,275 @@
   color: var(--wm-muted);
   padding: 0.1rem;
 }
+
+// ---------------------------------------------------------------------------
+// Modale de permissions (chmod)
+// ---------------------------------------------------------------------------
+
+.chmod-target {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.85rem;
+  font-size: 0.82rem;
+}
+
+.chmod-target__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--wm-primary-deep);
+  overflow-wrap: anywhere;
+}
+
+.chmod-target__current {
+  color: var(--wm-muted);
+  line-height: 1.4;
+}
+
+.chmod-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+
+  thead th {
+    padding: 0.35rem 0.5rem;
+    color: var(--wm-muted);
+    font-weight: 600;
+    font-size: 0.75rem;
+    text-align: center;
+    border-bottom: 1px solid var(--wm-border);
+  }
+
+  thead th:first-child {
+    text-align: left;
+  }
+
+  tbody th {
+    padding: 0.4rem 0.5rem;
+    text-align: left;
+    font-weight: 600;
+    color: var(--wm-primary-deep);
+    white-space: nowrap;
+    border-bottom: 1px solid var(--wm-border);
+  }
+
+  tbody td {
+    padding: 0.25rem 0.5rem;
+    text-align: center;
+    border-bottom: 1px solid var(--wm-border);
+    width: 18%;
+  }
+
+  tbody tr:last-child th,
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+}
+
+.chmod-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0;
+  cursor: pointer;
+
+  .form-check-input {
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+    cursor: pointer;
+  }
+}
+
+.chmod-help {
+  margin: 0.45rem 0 0.9rem;
+  padding-left: 1rem;
+  color: var(--wm-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+
+  li {
+    margin-bottom: 0.15rem;
+  }
+
+  strong {
+    color: var(--wm-primary-deep);
+    font-weight: 600;
+  }
+}
+
+.chmod-presets__title {
+  margin-bottom: 0.4rem;
+  color: var(--wm-primary-deep);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.chmod-presets__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.chmod-preset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--wm-border);
+  border-radius: 0.45rem;
+  background: #fff;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+
+  &:hover {
+    border-color: var(--wm-primary);
+    background: #f7f8ff;
+  }
+
+  &.is-active {
+    border-color: var(--wm-primary);
+    background: var(--wm-lavender);
+    box-shadow: 0 0 0 0.12rem rgb(45 62 130 / 12%);
+  }
+}
+
+.chmod-preset__label {
+  color: var(--wm-primary-deep);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.chmod-preset__desc {
+  color: var(--wm-muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.chmod-recursive {
+  margin-top: 0.85rem;
+  font-size: 0.8rem;
+}
+
+.chmod-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-top: 0.85rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--wm-border);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.chmod-octal {
+  color: var(--wm-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .chmod-presets__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Modale des propriétés d'un fichier / dossier
+// ---------------------------------------------------------------------------
+
+.file-props__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 0;
+  color: var(--wm-muted);
+  font-size: 0.82rem;
+}
+
+.file-props__head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+
+  > i {
+    font-size: 1.7rem;
+    line-height: 1;
+  }
+
+  strong {
+    display: block;
+    color: var(--wm-primary-deep);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+}
+
+.file-props__type {
+  color: var(--wm-muted);
+  font-size: 0.75rem;
+}
+
+.file-props {
+  margin: 0;
+}
+
+.file-props__row {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.48rem 0;
+  border-bottom: 1px solid var(--wm-border);
+  font-size: 0.82rem;
+
+  dt {
+    color: var(--wm-muted);
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--wm-primary-deep);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  code {
+    font-size: 0.76rem;
+  }
+}
+
+.file-props__extra,
+.file-props__mode {
+  color: var(--wm-muted);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.file-props__mode {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.25rem;
+  background: #f4f5fb;
+}
+
+@media (max-width: 480px) {
+  .file-props__row {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}
