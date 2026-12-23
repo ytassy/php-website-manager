@@ -1047,6 +1047,7 @@ final class FileManagerService
             'scss', 'sass' => 'SCSS',
             'js', 'mjs', 'cjs' => 'JavaScript',
             'json' => 'JSON',
+            'jsonl', 'ndjson' => 'JSONL',
             'html', 'htm' => 'HTML',
             'md', 'markdown' => 'Markdown',
             'sql' => 'SQL',

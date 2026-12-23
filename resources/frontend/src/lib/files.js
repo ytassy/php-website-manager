@@ -3,7 +3,7 @@ import { boot } from './boot.js';
 const imageExtensions = new Set(['apng', 'avif', 'bmp', 'gif', 'ico', 'jfif', 'jpeg', 'jpg', 'png', 'svg', 'webp']);
 const textExtensions = new Set([
   'php', 'phtml', 'inc', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'ts',
-  'json', 'html', 'htm', 'xml', 'md', 'markdown', 'txt', 'yml', 'yaml', 'sql',
+  'json', 'jsonl', 'ndjson', 'html', 'htm', 'xml', 'md', 'markdown', 'txt', 'yml', 'yaml', 'sql',
   'ini', 'conf', 'env', 'sh', 'bash', 'twig', 'tpl', 'log',
 ]);
 
