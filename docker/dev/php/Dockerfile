@@ -6,6 +6,7 @@ RUN apt-get update \
         libxml2-dev libpng-dev libjpeg62-turbo-dev libfreetype6-dev util-linux \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" curl intl mbstring pdo_mysql zip dom xml xmlwriter gd \
+    && sed -i 's/^Listen 80$/Listen 80\nListen 8088/' /etc/apache2/ports.conf \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/*
 

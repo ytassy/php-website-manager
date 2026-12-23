@@ -14,6 +14,13 @@ if [ -n "${DEV_UID:-}" ] && [ -n "${DEV_GID:-}" ]; then
     export APACHE_RUN_GROUP="$(getent group "${DEV_GID}" | cut -d: -f1)"
 fi
 
+# Simule un hébergement mutualisé qui interdit proc_open.
+if [ "${WM_DEV_DISABLE_PROC_OPEN:-0}" = "1" ]; then
+    printf 'disable_functions=proc_open\n' > /usr/local/etc/php/conf.d/zz-dev-disable-proc-open.ini
+else
+    rm -f /usr/local/etc/php/conf.d/zz-dev-disable-proc-open.ini
+fi
+
 if [ "${1:-}" = "apache2-foreground" ]; then
     exec apache2-foreground
 fi

@@ -106,6 +106,13 @@ DirectoryIndex index.php
     Require all denied
 </FilesMatch>
 
+# Le manifeste PWA est public et sans secret. Certains navigateurs le
+# récupèrent sans identifiants : il doit rester accessible même si le
+# dossier est protégé par une authentification HTTP Basic (hébergeur).
+<Files "site.webmanifest">
+    Require all granted
+</Files>
+
 # Transmettre la clé Authorization à PHP sur Apache/CGI.
 <IfModule mod_setenvif.c>
     SetEnvIf Authorization "(.+)" HTTP_AUTHORIZATION=$1

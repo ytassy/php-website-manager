@@ -4,6 +4,20 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.18] — 2026-12-23
+
+### Ajouté
+
+- Environnement de développement : réglage `WM_DEV_DISABLE_PROC_OPEN` pour
+  désactiver `proc_open` dans le conteneur web et simuler un hébergement
+  mutualisé. Script `docker/dev/proc-open.sh on|off|status` pour basculer
+  l'état.
+- Apache dev écoute aussi sur `localhost:8088` dans le conteneur : l'URL
+  publique reste joignable par le loopback interne, comme en production.
+- Test HTTP de sauvegarde (`tests/Http/backup.php`) et script
+  `docker/dev/test-proc-open.sh` exécutant les scénarios avec et sans
+  `proc_open`, en mode `single_step=true` et `false`.
+
 ## [0.9.17] — 2026-12-23
 
 ### Ajouté
@@ -32,6 +46,10 @@ projet utilise un versionnement sémantique.
   mode par étapes. Les plafonds de `step_seconds`, `files_per_step` et
   `bytes_per_step` sont relevés pour respecter les valeurs configurées.
   Valeurs par défaut portées à 50 s, 20 000 fichiers et 1 Gio.
+- Corrigé : `single_step=false` est désormais respecté aussi lorsque la tâche
+  est exécutée par un processus CLI (par exemple quand `proc_open` est
+  disponible) : chaque invocation ne fait qu'une étape bornée puis déclenche
+  la suivante.
 - Suivi des tâches allégé : plus de `fsync` à chaque heartbeat, heartbeat
   toutes les 5 s, état de reprise sans listes de noms, avertissements
   plafonnés, lecture de la fin du journal.

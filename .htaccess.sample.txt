@@ -52,6 +52,13 @@ Options -Indexes -MultiViews
     Require all denied
 </FilesMatch>
 
+# Le manifeste PWA est public et sans secret. Certains navigateurs le
+# récupèrent sans identifiants : il doit rester accessible même si le
+# dossier est protégé par une authentification HTTP Basic (hébergeur).
+<Files "site.webmanifest">
+    Require all granted
+</Files>
+
 <IfModule mod_headers.c>
     Header always set X-Robots-Tag "noindex, nofollow, noarchive"
 </IfModule>

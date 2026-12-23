@@ -414,8 +414,9 @@ absentes, `null`, invalides ou négatives : défauts 7 jours, 200 tâches et
 
 `single_step` (true par défaut) construit toute l'archive dans la requête en
 cours, sans découpage : c'est le mode le plus rapide. Le mettre à `false`
-active le découpage par requêtes HTTP, utile sur un hébergement qui coupe les
-requêtes longues. Dans ce mode seulement, `step_seconds`,
+active la construction par étapes bornées (une étape par requête HTTP ou par
+invocation CLI), utile sur un hébergement qui coupe les requêtes longues.
+Dans ce mode seulement, `step_seconds`,
 `time_margin_seconds`, `files_per_step` et `bytes_per_step` bornent chaque
 étape : le worker s'arrête avant `max_execution_time`, referme le ZIP et
 déclenche l'étape suivante. La tâche reste `pending` entre deux étapes et

@@ -347,9 +347,10 @@ return [
 
         // true (défaut) : toute l'archive est construite dans la requête en
         // cours (ou le processus CLI), sans découpage ni phase d'analyse.
-        // false : découpage par requêtes HTTP pour les hébergements qui
-        // coupent les requêtes longues. Les trois réglages suivants ne
-        // s'appliquent alors qu'à ce mode.
+        // false : construction par étapes bornées (une étape par requête HTTP
+        // ou par invocation CLI), pour les hébergements qui coupent les
+        // requêtes longues. Les trois réglages suivants ne s'appliquent alors
+        // qu'à ce mode.
         'single_step' => true,
         // Durée visée par étape HTTP (bornée aussi par
         // max_execution_time - time_margin_seconds si disponible).

@@ -39,10 +39,17 @@ locale de PHP, Composer ou Node n'est nécessaire.
 ./docker/dev/php.sh bin/wm user:list
 ./docker/dev/npm.sh run build
 ./docker/dev/test.sh
+./docker/dev/proc-open.sh off      # désactive proc_open dans le conteneur web
+./docker/dev/proc-open.sh on       # le réactive
+./docker/dev/proc-open.sh status
+./docker/dev/test-proc-open.sh     # sauvegardes testées avec et sans proc_open
 ```
 
 `php.sh` et `npm.sh` transmettent leurs arguments et utilisent l'UID/GID de
 l'hôte. `test.sh` exécute PHPUnit puis le test HTTP de fumée.
+`test-proc-open.sh` teste les quatre combinaisons
+`proc_open` actif/désactivé × `single_step` true/false, puis restaure la
+configuration et l'état initial de `proc_open`.
 
 ## Comptes et mails
 

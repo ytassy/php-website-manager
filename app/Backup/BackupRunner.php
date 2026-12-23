@@ -140,14 +140,16 @@ final class BackupRunner
             };
             $checkCancel();
 
-            if (PHP_SAPI === 'cli' || $this->backups->singleStep()) {
-                // CLI ou mode single_step : toute l'archive est construite dans
-                // la requête en cours, en reprenant l'état éventuellement laissé
-                // par une exécution interrompue.
+            if ($this->backups->singleStep()) {
+                // Mode single_step : toute l'archive est construite dans
+                // l'exécution en cours, en reprenant l'état éventuellement
+                // laissé par une exécution interrompue.
                 $result = $builder->build($progress, $heartbeat, $state);
                 $this->completeJob($job, $group, $result, $id);
                 $finished = true;
             } else {
+                // Mode étapes : chaque exécution (HTTP ou CLI) ne fait qu'une
+                // étape bornée, puis rend la main et déclenche la suivante.
                 $step = $builder->step($state, $this->backupDeadline(), $progress, $heartbeat);
                 $job['build'] = $step['state'];
                 $job['phase'] = $step['phase'];

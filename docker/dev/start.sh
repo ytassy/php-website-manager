@@ -29,6 +29,7 @@ for name in DB_PASSWORD DB_ROOT_PASSWORD WM_DEV_APP_KEY WM_DEV_ADMIN_PASSWORD WM
 done
 if ! grep -q '^S3_BUCKET=.' .env; then echo 'S3_BUCKET=wm-backups' >> .env; fi
 if ! grep -q '^S3_PORT=.' .env; then echo 'S3_PORT=4566' >> .env; fi
+if ! grep -q '^WM_DEV_DISABLE_PROC_OPEN=' .env; then echo 'WM_DEV_DISABLE_PROC_OPEN=0' >> .env; fi
 chmod 600 .env
 
 set -a
