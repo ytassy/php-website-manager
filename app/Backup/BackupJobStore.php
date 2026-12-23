@@ -70,7 +70,9 @@ final class BackupJobStore
         if ($id === '') {
             throw new BackupException('Tâche sans identifiant.');
         }
-        JsonFile::write($this->path($id), $job, 0600);
+        // L'état d'une tâche n'a pas besoin d'être fsyncé : une écriture
+        // atomique (rename) suffit et évite un fsync coûteux à chaque heartbeat.
+        JsonFile::write($this->path($id), $job, 0600, false);
     }
 
     /** @return array<string, mixed> */
@@ -136,7 +138,21 @@ final class BackupJobStore
     {
         $path = $this->logsDir . DIRECTORY_SEPARATOR . $id . '.jsonl';
         if (!is_file($path) || is_link($path)) return [];
-        $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+        // Ne lire que la fin du journal : il grossit pendant la sauvegarde.
+        $size = @filesize($path);
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) return [];
+        try {
+            $start = is_int($size) && $size > 131072 ? $size - 131072 : 0;
+            if ($start > 0) fseek($handle, $start);
+            $contents = stream_get_contents($handle);
+        } finally {
+            fclose($handle);
+        }
+        if (!is_string($contents) || $contents === '') return [];
+        $lines = explode("\n", $contents);
+        if ($start > 0) array_shift($lines);
+        $lines = array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
         $lines = array_slice($lines, -$limit);
         $result = [];
         foreach ($lines as $line) {

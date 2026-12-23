@@ -39,16 +39,15 @@ Déclenchements supportés :
 1. Création de la tâche (UI/CLI/URL)
 2. Préflight : configuration, verrous, espace disque, capacités, connexions
 3. Dossier temporaire privé
-4. Analyse (web uniquement) : comptage des fichiers et octets des sources
-   `dir`, pour une progression proportionnelle pendant la collecte
-5. Collecte :
+4. Collecte :
    a. dossiers → entrées ZIP
    b. base → JSONL canonique + export SQL
    c. IMAP → miroir incrémental → entrées ZIP
    d. Drive → miroir incrémental → entrées ZIP
    e. GSC → fichiers CSV/JSONL → entrées ZIP
-6. Manifeste + fermeture ZIP + chiffrement
-7. Vérification : taille + SHA-256 + relecture de l'index
+6. Manifeste + fermeture ZIP
+7. Chiffrement global éventuel (enveloppe ZIP AES-256) puis vérification :
+   taille + SHA-256
 8. Publication locale atomique + sidecar
 9. Upload S3 (optionnel) + vérification
 10. Rétention locale et S3
@@ -65,7 +64,7 @@ Avant toute écriture :
 - espace disque libre suffisant (`tmp_min_free_bytes`) ;
 - dossier temporaire et dossier d'archives inscriptibles, permissions
   correctes ;
-- capacité ZIP AES-256 testée si le chiffrement est activé ;
+- capacité de chiffrement ZIP AES-256 testée si le chiffrement est activé ;
 - accès en lecture aux dossiers sources ;
 - connexion aux bases et vérification des privilèges ;
 - connexions IMAP/Google/S3 si activées (un échec réseau peut être traité
@@ -213,7 +212,7 @@ attente ni horaire configuré dans l'application :
   ou au prochain `&pending=1`/`--pending`.
 - Le worker ferme la session, désactive le buffer, applique
   `ignore_user_abort(true)` et `set_time_limit(0)` si possible.
-- Une seule sauvegarde à la fois par défaut (`max_concurrent_jobs=1`).
+- Une seule sauvegarde à la fois (verrou global).
 
 ### 4.4.1 Annulation
 
@@ -231,21 +230,25 @@ Une tâche annulée n'envoie pas de notification et n'est pas relançable.
 
 ### 4.5 Construction découpée et reprise
 
-Une archive est construite par **étapes bornées**. En HTTP, le worker s'arrête
-avant `max_execution_time` (marge de 20 s), referme le ZIP et enregistre son
-état dans la tâche. Il reste `pending` entre deux étapes, puis l'étape suivante
-est relancée par loopback, CLI, cron ou lien signé. En CLI, toutes les étapes
-sont enchaînées dans le même processus.
+Par défaut (`single_step=true`), toute l'archive est construite dans la requête
+en cours (ou le processus CLI), sans phase d'analyse ni réouverture du ZIP.
+Avec `single_step=false`, la construction est découpée en **étapes bornées**.
+En HTTP, le worker s'arrête avant `max_execution_time` (marge de 20 s),
+referme le ZIP et enregistre son état dans la tâche. Il reste `pending` entre
+deux étapes, puis l'étape suivante est relancée par loopback, CLI, cron ou
+lien signé.
 
-- Les fichiers déjà présents dans le ZIP sont ignorés : reprendre une étape ne
-  duplique aucune entrée.
+- Le parcours des fichiers utilise un curseur persistant : une étape reprend
+  exactement là où la précédente s'est arrêtée, sans relire les fichiers déjà
+  archivés (coût linéaire). Les entrées déjà présentes dans le ZIP après un
+  arrêt brutal sont retrouvées via un index construit une fois par étape.
 - Un groupe contient au plus une source `dir` et une source `database` : la
   restauration ne cible qu'un dossier et une base.
 - Les `archive_path` des sources d'un groupe sont validés avant la collecte :
   deux sources ne peuvent pas partager le même chemin, ni l'une préfixer
   l'autre (`files` / `files/site`), sinon des entrées ZIP seraient ignorées
   silencieusement.
-- `files_per_step` (3000) et `bytes_per_step` (64 Mio) bornent aussi l'étape,
+- `files_per_step` (20 000) et `bytes_per_step` (1 Gio) bornent aussi l'étape,
   même quand `max_execution_time` est absent ou désactivé.
 - `backups.jobs` et `backups.job` relancent automatiquement les tâches
   `pending` (au plus deux toutes les 30 s) quand l'administrateur ouvre la page
@@ -338,7 +341,7 @@ gsc/<source-id>/<période>/keywords.jsonl
 ```json
 {
   "format": "wm-backup",
-  "format_version": 1,
+  "format_version": 2,
   "app_version": "1.0.0",
   "archive_id": "uuid",
   "group": {"id": "site-principal", "label": "Site principal"},
@@ -453,20 +456,24 @@ par défaut de `addEmptyDir()` avec un vrai mode `0777`.
 
 ### 5.5 Chiffrement
 
-- `ZipArchive::setEncryptionName($entry, ZipArchive::EM_AES_256, $password)`
-  pour **chaque entrée**, manifeste compris.
-- Si `ZipArchive` ou `libzip` ne fournit pas AES-256 : échec explicite,
-  aucune sauvegarde non chiffrée si `encryption.enabled=true`.
+- Le ZIP est d'abord construit sans chiffrement (déflate), puis **enveloppé**
+  dans un second ZIP à **une seule entrée** (`archive.zip`, stockée sans
+  double compression) chiffrée en AES-256
+  (`ZipArchive::setEncryptionName(..., ZipArchive::EM_AES_256, $password)`).
+- Il n'y a donc qu'une dérivation de clé par sauvegarde, au lieu d'une par
+  fichier : le coût redevient linéaire et négligeable, y compris pour des
+  dizaines de milliers de fichiers.
+- Le résultat est un ZIP AES standard : il se déchiffre avec 7-Zip (ou tout
+  outil WinZip AES) en saisissant le mot de passe, puis en extrayant et
+  ouvrant `archive.zip`. Les noms de fichiers internes ne sont pas visibles
+  avant déchiffrement.
+- Si `ZipArchive`/`libzip` ne fournit pas AES-256 : échec explicite, aucune
+  sauvegarde non chiffrée si `encryption.enabled=true`.
 - La clé est celle du groupe : `backups.groups.<id>.encryption_key` pointe
   vers une entrée de `backups.encryption.keys`. Le `key_id` est inscrit dans
   le sidecar pour la restauration.
-- Les anciennes clés du groupe restent déclarées dans le registre pour lire
-  les anciennes archives ; une clé utilisée par une archive existante ne doit
-  pas être supprimée.
-- Limite documentée : les noms d'entrées ne sont pas chiffrés par ZIP.
-- Le chiffrement est appliqué après compression ; les données sont encodées
-  en base64 dans le JSONL, ce qui réduit le taux de compression mais protège
-  les octets binaires.
+- La restauration déchiffre l'enveloppe une fois par session dans son dossier
+  de travail, puis utilise l'archive ZIP interne.
 
 ### 5.6 Vérification
 
@@ -476,7 +483,7 @@ Après fermeture :
 2. SHA-256 du fichier complet ;
 3. relecture de l'index ZIP et du manifeste ;
 4. contrôle que le nombre d'entrées et les totaux déclarés sont cohérents ;
-5. test de lecture d'une entrée (déchiffrement) si le chiffrement est actif ;
+5. test de lecture du début de l'entrée chiffrée si le chiffrement est actif ;
 6. écriture du sidecar ;
 7. renommage atomique.
 

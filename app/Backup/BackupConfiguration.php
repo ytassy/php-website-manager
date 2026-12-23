@@ -294,17 +294,18 @@ final class BackupConfiguration
         return is_int($value) && $value >= 0 ? $value : 0;
     }
 
-    public function maxConcurrentJobs(): int
+    /** Construit toute l'archive dans la requête en cours (pas de découpage). */
+    public function singleStep(): bool
     {
-        $value = $this->backups['max_concurrent_jobs'] ?? 1;
-        return is_int($value) && $value >= 1 ? min(4, $value) : 1;
+        $value = $this->backups['single_step'] ?? true;
+        return is_bool($value) ? $value : true;
     }
 
     /** Durée de travail visée par requête HTTP pour construire une archive. */
     public function stepSeconds(): int
     {
-        $value = $this->backups['step_seconds'] ?? 20;
-        return is_int($value) ? max(1, min(30, $value)) : 20;
+        $value = $this->backups['step_seconds'] ?? 50;
+        return is_int($value) ? max(1, min(300, $value)) : 50;
     }
 
     /** Marge conservée sous max_execution_time. */
@@ -317,15 +318,15 @@ final class BackupConfiguration
     /** Nombre de fichiers ajoutés avant de rendre la main. */
     public function filesPerStep(): int
     {
-        $value = $this->backups['files_per_step'] ?? 3000;
-        return is_int($value) ? max(10, min(5000, $value)) : 3000;
+        $value = $this->backups['files_per_step'] ?? 20000;
+        return is_int($value) ? max(10, min(200000, $value)) : 20000;
     }
 
     /** Volume ajouté avant de rendre la main. */
     public function bytesPerStep(): int
     {
-        $value = $this->backups['bytes_per_step'] ?? 67108864;
-        return is_int($value) ? max(1048576, min(536870912, $value)) : 67108864;
+        $value = $this->backups['bytes_per_step'] ?? 1073741824;
+        return is_int($value) ? max(1048576, min(17179869184, $value)) : 1073741824;
     }
 
     /** @param mixed $path */

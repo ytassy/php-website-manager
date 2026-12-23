@@ -120,27 +120,29 @@ final class BackupRunner
                 }
             };
 
-            $progress = function (string $phase, string $message) use (&$job, $id, $checkCancel): void {
+            $lastBeat = 0.0;
+            $progress = function (string $phase, string $message) use (&$job, &$lastBeat, $id, $checkCancel): void {
                 $checkCancel();
                 $job['phase'] = $phase;
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
                 $this->jobs->appendLog($id, 'info', $message);
+                $lastBeat = microtime(true);
             };
-            $lastBeat = 0.0;
             $heartbeat = function () use (&$job, &$lastBeat, $checkCancel): void {
                 $checkCancel();
                 $now = microtime(true);
-                if ($now - $lastBeat < 3.0) return;
+                if ($now - $lastBeat < 5.0) return;
                 $lastBeat = $now;
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
             };
             $checkCancel();
 
-            if (PHP_SAPI === 'cli') {
-                // Le CLI n'a pas de limite HTTP : on construit tout d'un coup,
-                // en reprenant l'état éventuellement laissé par une étape web.
+            if (PHP_SAPI === 'cli' || $this->backups->singleStep()) {
+                // CLI ou mode single_step : toute l'archive est construite dans
+                // la requête en cours, en reprenant l'état éventuellement laissé
+                // par une exécution interrompue.
                 $result = $builder->build($progress, $heartbeat, $state);
                 $this->completeJob($job, $group, $result, $id);
                 $finished = true;

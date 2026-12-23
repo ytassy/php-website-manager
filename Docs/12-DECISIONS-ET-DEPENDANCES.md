@@ -116,16 +116,20 @@ intégrée.
 **Contexte** : exigence d'archives chiffrées, clé en configuration, et choix
 d'une isolation par groupe.
 
-**Décision** : `ZipArchive` avec `EM_AES_256` par entrée ; registre global des
-clés dans `backups.encryption.keys` ; chaque groupe désigne sa clé courante via
-`encryption_key`. Le `key_id` est inscrit dans le sidecar non chiffré de
-l'archive. Les anciennes clés restent dans le registre pour la restauration.
-Si la capacité AES-256 manque : échec de la sauvegarde, jamais de repli
-ZipCrypto.
+**Décision** : l'archive ZIP est construite sans chiffrement (déflate) puis
+enveloppée dans un ZIP externe à une seule entrée (`archive.zip`) chiffrée en
+`EM_AES_256` : une seule dérivation de clé par sauvegarde, coût linéaire et
+compatible 7-Zip. Registre global des clés dans `backups.encryption.keys` ;
+chaque groupe désigne sa clé courante via `encryption_key`. Le `key_id` est
+inscrit dans le sidecar non chiffré de l'archive. Les anciennes clés restent
+dans le registre pour la restauration. Si la capacité AES-256 manque : échec
+de la sauvegarde, jamais de repli ZipCrypto.
 
 **Conséquences** : compromission d'une clé limitée aux archives d'un groupe ;
 rotation par groupe ; le registre doit être sauvegardé et protégé ; les noms
-d'entrées ne sont pas chiffrés (limite ZIP documentée).
+d'entrées ne sont plus visibles avant déchiffrement (l'enveloppe ne contient
+qu'une entrée). Le téléchargement reste un ZIP à extraire puis ouvrir avec
+7-Zip ou l'outil de restauration.
 
 ### ADR-008 — Exécution par URL/CLI et tâches UI sans planificateur
 

@@ -331,14 +331,14 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
         'local_days' => 31,
         's3_days' => 90,
     ],
-    'max_concurrent_jobs' => 1,
+    'single_step' => true,
     'tmp_min_free_bytes' => 1073741824,
     'definer_policy' => 'strip', // strip | preserve | current_user
     // Découpage de la construction en appels HTTP bornés (mutualisé).
-    'step_seconds' => 20,
+    'step_seconds' => 50,
     'time_margin_seconds' => 20,
-    'files_per_step' => 3000,
-    'bytes_per_step' => 67108864,
+    'files_per_step' => 20000,
+    'bytes_per_step' => 1073741824,
     'groups' => [
         'site-principal' => [
             'label' => 'Site principal',
@@ -386,13 +386,17 @@ car les deux sources écriraient des entrées ZIP en collision (le builder ignor
 alors silencieusement l'entrée déjà présente). Le contrôle est fait au sens des
 segments : `files` et `files2` restent autorisés.
 
-`step_seconds`, `time_margin_seconds`, `files_per_step` et `bytes_per_step`
-bornent chaque étape de construction d'archive. Sur un hébergement mutualisé,
-le worker s'arrête avant `max_execution_time`, referme le ZIP et déclenche
-l'étape suivante. La tâche reste `pending` entre deux étapes et reprend au
-prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs par défaut :
-20 s par étape, 20 s de marge sous `max_execution_time`, 3000 fichiers et
-64 Mio. `bytes_per_step` accepte 1 Mio à 512 Mio.
+`single_step` (true par défaut) construit toute l'archive dans la requête en
+cours, sans découpage : c'est le mode le plus rapide. Le mettre à `false`
+active le découpage par requêtes HTTP, utile sur un hébergement qui coupe les
+requêtes longues. Dans ce mode seulement, `step_seconds`,
+`time_margin_seconds`, `files_per_step` et `bytes_per_step` bornent chaque
+étape : le worker s'arrête avant `max_execution_time`, referme le ZIP et
+déclenche l'étape suivante. La tâche reste `pending` entre deux étapes et
+reprend au prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs
+par défaut : 50 s par étape, 20 s de marge sous `max_execution_time`, 20 000
+fichiers et 1 Gio. Valeurs acceptées : `step_seconds` de 1 à 300,
+`files_per_step` de 10 à 200 000, `bytes_per_step` de 1 Mio à 16 Gio.
 
 #### Source `dir`
 
@@ -721,11 +725,11 @@ return [
         ],
         'integrity_key' => 'à-remplacer-32-caracteres-minimum',
         'retention' => ['local_days' => 31, 's3_days' => 90],
-        'max_concurrent_jobs' => 1,
-        'step_seconds' => 20,
+        'single_step' => true,
+        'step_seconds' => 50,
         'time_margin_seconds' => 20,
-        'files_per_step' => 3000,
-        'bytes_per_step' => 67108864,
+        'files_per_step' => 20000,
+        'bytes_per_step' => 1073741824,
         'groups' => [
             'site' => [
                 'label' => 'Site',

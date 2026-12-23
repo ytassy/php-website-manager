@@ -36,6 +36,7 @@ final class BackupArchiveProgressTest extends TestCase
         $values['backups']['encryption']['enabled'] = false;
         $values['backups']['tmp_min_free_bytes'] = 0;
         $values['backups']['files_per_step'] = 3;
+        $values['backups']['single_step'] = false;
         $values['backups']['groups'] = [
             'site-test' => [
                 'label' => 'Site test',
@@ -56,7 +57,7 @@ final class BackupArchiveProgressTest extends TestCase
         return new BackupArchiveBuilder($config, $backups, 'site-test', $backups->group('site-test'), 'job-progress');
     }
 
-    public function testPlanPhaseReportsAccurateTotalsDuringCollection(): void
+    public function testSteppedCollectionResumesWithTinyStateAndReportsProgress(): void
     {
         $site = $this->temp->path('site');
         self::assertTrue(mkdir($site, 0700, true));
@@ -67,25 +68,21 @@ final class BackupArchiveProgressTest extends TestCase
 
         $builder = $this->builder($site, ['*.log']);
 
-        // Échéance déjà dépassée : l'analyse s'arrête après au moins une entrée.
-        $step = $builder->step(null, microtime(true) - 1);
-        self::assertSame('plan', $step['phase']);
-        self::assertFalse($step['done']);
-        self::assertSame('plan', $step['state']['phase']);
-
-        // Échéance large : l'analyse se termine, la collecte enchaîne et
-        // s'arrête à files_per_step (3).
-        $step = $builder->step($step['state'], microtime(true) + 30);
-        $state = $step['state'];
-        self::assertSame('collect', $step['phase']);
-        self::assertSame(15, $step['progress']['items_total'], 'Le fichier exclu ne doit pas être compté.');
         // files_per_step vaut 3 dans la config de test, ramené au minimum de 10.
+        $step = $builder->step(null, microtime(true) + 30);
+        self::assertFalse($step['done']);
+        self::assertSame('collect', $step['phase']);
         self::assertSame(10, $step['progress']['items_done']);
-        self::assertGreaterThan(10, $step['progress']['percent']);
-        self::assertLessThan(90, $step['progress']['percent']);
-        self::assertGreaterThan(0, $step['progress']['bytes_total']);
+        self::assertSame(0, $step['progress']['items_total'], 'Plus de phase d’analyse : pas de total connu.');
+        self::assertSame(0, $step['progress']['bytes_total']);
+        self::assertGreaterThan(0, $step['progress']['bytes_done']);
+        $walk = $step['state']['current']['walk'] ?? null;
+        self::assertIsArray($walk);
+        self::assertIsArray($walk['stack'] ?? null);
+        self::assertArrayNotHasKey('names', $walk['stack'][0] ?? [], 'Le curseur ne persiste pas les noms de fichiers.');
 
         $percents = [$step['progress']['percent']];
+        $state = $step['state'];
         $guard = 0;
         while (!$step['done'] && ++$guard < 10) {
             $step = $builder->step($state, microtime(true) + 30);
@@ -101,7 +98,7 @@ final class BackupArchiveProgressTest extends TestCase
         }
     }
 
-    public function testCliBuildSkipsThePlanPhase(): void
+    public function testSingleCallBuildSkipsStepping(): void
     {
         $site = $this->temp->path('site-cli');
         self::assertTrue(mkdir($site, 0700, true));

@@ -123,7 +123,7 @@ return [
         ],
         'integrity_key' => '${WM_DEV_BACKUP_INTEGRITY}',
         'retention' => ['local_days' => 31],
-        'max_concurrent_jobs' => 1,
+        'single_step' => true,
         'tmp_min_free_bytes' => 0,
         'definer_policy' => 'strip',
         'groups' => [

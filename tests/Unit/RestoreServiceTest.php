@@ -53,6 +53,16 @@ final class RestoreServiceTest extends TestCase
         self::assertSame(0755, $this->mode($target . DIRECTORY_SEPARATOR . 'b'));
     }
 
+    public function testEncryptedArchiveRestoresFiles(): void
+    {
+        [$target, $session] = $this->restore(true, 'overwrite', true, null, true);
+
+        self::assertSame('done', $session['phase'], (string) ($session['error'] ?? ''));
+        self::assertNull($session['error']);
+        self::assertSame('hello', file_get_contents($target . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt'));
+        self::assertTrue((bool) ($session['archive']['encrypted'] ?? false));
+    }
+
     public function testMirrorRemovesEntriesAbsentFromArchive(): void
     {
         [$target, $session] = $this->restore(true, 'mirror', true, static function (string $target): void {
@@ -256,6 +266,7 @@ final class RestoreServiceTest extends TestCase
         string $mode = 'overwrite',
         bool $confirmMirror = true,
         ?\Closure $prepareTarget = null,
+        bool $encrypted = false,
     ): array {
         $source = $this->temp->path('src');
         mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
@@ -265,7 +276,7 @@ final class RestoreServiceTest extends TestCase
         file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
         chmod($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 0640);
 
-        $config = $this->configuration($source, $source, $directoryModes);
+        $config = $this->configuration($source, $source, $directoryModes, null, $encrypted);
         $backups = new BackupConfiguration($config);
         $builder = new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job');
         $archive = $builder->build()['archive'];
@@ -298,16 +309,18 @@ final class RestoreServiceTest extends TestCase
         return [$source, $session];
     }
 
-    private function configuration(string $source, string $target, bool $directoryModes, ?string $archiveDir = null): Configuration
+    private function configuration(string $source, string $target, bool $directoryModes, ?string $archiveDir = null, bool $encrypted = false): Configuration
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
         $values['security']['app_key'] = str_repeat('a', 64);
         $values['app']['data_dir'] = $this->temp->path('data');
         $values['app']['archive_dir'] = $archiveDir ?? $this->temp->path('data/backups');
-        $values['backups']['encryption'] = ['enabled' => false, 'keys' => []];
+        $values['backups']['encryption'] = $encrypted
+            ? ['enabled' => true, 'keys' => ['demo-2026' => ['password' => str_repeat('p', 32), 'created_at' => '2026-12-13']]]
+            : ['enabled' => false, 'keys' => []];
         $values['backups']['integrity_key'] = str_repeat('b', 64);
-        $values['backups']['groups'] = ['demo' => [
+        $group = [
             'label' => 'Démo',
             'enabled' => true,
             'sources' => [[
@@ -322,7 +335,11 @@ final class RestoreServiceTest extends TestCase
             ]],
             's3' => ['enabled' => false],
             'notifications' => ['telegram' => false, 'discord' => false, 'slack' => false],
-        ]];
+        ];
+        if ($encrypted) {
+            $group['encryption_key'] = 'demo-2026';
+        }
+        $values['backups']['groups'] = ['demo' => $group];
         $values['file_manager']['roots'] = [[
             'id' => 'target',
             'label' => 'Cible',

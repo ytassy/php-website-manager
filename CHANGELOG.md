@@ -4,6 +4,29 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.17] — 2026-12-23
+
+### Modifié
+
+- Sauvegardes beaucoup plus rapides : parcours des sources par curseur
+  persistant (plus de re-parcours complet ni de `locateName()` par fichier à
+  chaque étape), suppression de la phase d’analyse, `lstat()` unique par
+  entrée.
+- Chiffrement global : le ZIP est construit sans chiffrement puis enveloppé
+  dans un ZIP AES-256 à une seule entrée (`archive.zip`), une seule dérivation
+  de clé par sauvegarde, toujours lisible avec 7-Zip. La restauration
+  déchiffre l’enveloppe une fois par session. Les archives v1 (chiffrement
+  par entrée) ne sont plus prises en charge.
+- Nouveau réglage `backups.single_step` (activé par défaut) : construction
+  complète dans la requête, sans découpage. `single_step=false` conserve le
+  mode par étapes. Les plafonds de `step_seconds`, `files_per_step` et
+  `bytes_per_step` sont relevés pour respecter les valeurs configurées.
+  Valeurs par défaut portées à 50 s, 20 000 fichiers et 1 Gio.
+- Suivi des tâches allégé : plus de `fsync` à chaque heartbeat, heartbeat
+  toutes les 5 s, état de reprise sans listes de noms, avertissements
+  plafonnés, lecture de la fin du journal.
+- Suppression du réglage inutilisé `backups.max_concurrent_jobs`.
+
 ## [0.9.16] — 2026-12-22
 
 ### Corrigé

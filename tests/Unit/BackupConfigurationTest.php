@@ -62,10 +62,11 @@ final class BackupConfigurationTest extends TestCase
                 'archive_path' => 'files/site',
             ]],
         ]);
-        self::assertSame(20, $backups->stepSeconds());
+        self::assertSame(50, $backups->stepSeconds());
         self::assertSame(20, $backups->timeMarginSeconds());
-        self::assertSame(3000, $backups->filesPerStep());
-        self::assertSame(67108864, $backups->bytesPerStep());
+        self::assertSame(20000, $backups->filesPerStep());
+        self::assertSame(1073741824, $backups->bytesPerStep());
+        self::assertTrue($backups->singleStep());
 
         $values = $this->sample();
         $values['backups']['step_seconds'] = 999;
@@ -86,10 +87,35 @@ final class BackupConfigurationTest extends TestCase
             ],
         ];
         $clamped = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
-        self::assertSame(30, $clamped->stepSeconds());
+        self::assertSame(300, $clamped->stepSeconds());
         self::assertSame(0, $clamped->timeMarginSeconds());
         self::assertSame(10, $clamped->filesPerStep());
         self::assertSame(1048576, $clamped->bytesPerStep());
+
+        // Les valeurs raisonnables ne doivent plus être écrasées.
+        $values = $this->sample();
+        $values['backups']['single_step'] = false;
+        $values['backups']['step_seconds'] = 50;
+        $values['backups']['files_per_step'] = 20000;
+        $values['backups']['bytes_per_step'] = 1073741824;
+        $values['backups']['groups'] = [
+            'site_demo' => [
+                'label' => 'Site',
+                'enabled' => true,
+                'sources' => [[
+                    'type' => 'dir',
+                    'id' => 'fichiers',
+                    'label' => 'Fichiers',
+                    'path' => '/srv/site',
+                    'archive_path' => 'files/site',
+                ]],
+            ],
+        ];
+        $honored = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+        self::assertFalse($honored->singleStep());
+        self::assertSame(50, $honored->stepSeconds());
+        self::assertSame(20000, $honored->filesPerStep());
+        self::assertSame(1073741824, $honored->bytesPerStep());
     }
 
     /** @param list<array<string, mixed>> $sources */

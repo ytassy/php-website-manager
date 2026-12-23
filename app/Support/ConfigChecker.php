@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WebsiteManager\Support;
 
+use WebsiteManager\Backup\ArchivePackage;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\FileManager\FileManagerConfigurationException;
 use WebsiteManager\FileManager\FileManagerService;
@@ -29,7 +30,7 @@ final class ConfigChecker
         $this->checkMail();
         $this->checkTelegramMfa();
         $this->checkFileManager();
-        $this->checkZipEncryption();
+        $this->checkArchiveEncryption();
         return $this->results;
     }
 
@@ -135,38 +136,37 @@ final class ConfigChecker
         $this->add('ok', 'Gestionnaire de fichiers', count($roots) . ' racine(s) accessible(s)');
     }
 
-    private function checkZipEncryption(): void
+    private function checkArchiveEncryption(): void
     {
-        if (!class_exists(\ZipArchive::class)) {
-            $this->add('warning', 'ZIP AES-256', 'extension zip absente (sauvegardes chiffrées indisponibles)');
+        if (!ArchivePackage::available()) {
+            $this->add('warning', 'Chiffrement ZIP AES-256', 'extension zip ou AES-256 absente (sauvegardes chiffrées indisponibles)');
             return;
         }
-        if (!defined('ZipArchive::EM_AES_256')) {
-            $this->add('warning', 'ZIP AES-256', 'chiffrement non exposé par cette installation');
+        $inner = tempnam(sys_get_temp_dir(), 'wm-zip-inner-');
+        $outer = tempnam(sys_get_temp_dir(), 'wm-zip-outer-');
+        if ($inner === false || $outer === false) {
+            if (is_string($inner)) @unlink($inner);
+            if (is_string($outer)) @unlink($outer);
+            $this->add('warning', 'Chiffrement ZIP AES-256', 'test impossible');
             return;
         }
-        $path = tempnam(sys_get_temp_dir(), 'wm-zip-');
-        if ($path === false) {
-            $this->add('warning', 'ZIP AES-256', 'test impossible');
-            return;
-        }
-        @unlink($path);
+        @unlink($inner);
+        @unlink($outer);
         try {
             $zip = new \ZipArchive();
-            if ($zip->open($path, \ZipArchive::CREATE) !== true) {
+            if ($zip->open($inner, \ZipArchive::CREATE) !== true) {
                 throw new \RuntimeException('open');
             }
             $zip->addFromString('probe.txt', 'ok');
-            $ok = $zip->setEncryptionName('probe.txt', \ZipArchive::EM_AES_256, 'mot-de-passe-de-test');
             $zip->close();
-            if (!$ok) {
-                throw new \RuntimeException('encrypt');
-            }
-            $this->add('ok', 'ZIP AES-256', 'chiffrement disponible');
+            ArchivePackage::wrap($inner, $outer, 'mot-de-passe-de-test');
+            ArchivePackage::verify($outer, 'mot-de-passe-de-test');
+            $this->add('ok', 'Chiffrement ZIP AES-256', 'chiffrement global disponible');
         } catch (\Throwable) {
-            $this->add('warning', 'ZIP AES-256', 'test de chiffrement en échec');
+            $this->add('warning', 'Chiffrement ZIP AES-256', 'test de chiffrement en échec');
         } finally {
-            @unlink($path);
+            @unlink($inner);
+            @unlink($outer);
         }
     }
 

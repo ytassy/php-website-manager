@@ -329,19 +329,20 @@ return [
             's3_days' => 90,
         ],
 
-        // Une seule sauvegarde à la fois par défaut (verrou global).
-        'max_concurrent_jobs' => 1,
-        // Construction découpée par requête HTTP (indispensable en mutualisé).
-        // Chaque étape referme l'archive et rend la main ; la suivante reprend
-        // l'état enregistré dans la tâche. En CLI, tout est fait d'un coup.
-        // La durée réellement appliquée est aussi bornée par
-        // max_execution_time - time_margin_seconds.
-        'step_seconds' => 20,
-        // Marge conservée sous max_execution_time (ex. 30 s - 20 s = 10 s).
+        // true (défaut) : toute l'archive est construite dans la requête en
+        // cours (ou le processus CLI), sans découpage ni phase d'analyse.
+        // false : découpage par requêtes HTTP pour les hébergements qui
+        // coupent les requêtes longues. Les trois réglages suivants ne
+        // s'appliquent alors qu'à ce mode.
+        'single_step' => true,
+        // Durée visée par étape HTTP (bornée aussi par
+        // max_execution_time - time_margin_seconds si disponible).
+        'step_seconds' => 50,
+        // Marge conservée sous max_execution_time.
         'time_margin_seconds' => 20,
         // Limites d'une étape : fichiers et octets ajoutés avant de rendre la main.
-        'files_per_step' => 3000,
-        'bytes_per_step' => 67108864,
+        'files_per_step' => 20000,
+        'bytes_per_step' => 1073741824,
         // Refuse de démarrer si l'espace libre sous data_dir est inférieur.
         'tmp_min_free_bytes' => 1073741824,
         // Politique des DEFINER SQL : strip | current_user | preserve.

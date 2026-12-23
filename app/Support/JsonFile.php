@@ -26,9 +26,9 @@ final class JsonFile
     }
 
     /** @param array<string, mixed> $data */
-    public static function write(string $path, array $data, int $mode = 0600): void
+    public static function write(string $path, array $data, int $mode = 0600, bool $sync = true): void
     {
         $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-        AtomicFile::write($path, $json, $mode);
+        AtomicFile::write($path, $json, $mode, $sync);
     }
 }

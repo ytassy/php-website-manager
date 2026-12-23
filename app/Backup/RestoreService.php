@@ -264,7 +264,7 @@ final class RestoreService
         if ($sourcesScope === []) throw new BackupException('Aucune source fichiers sélectionnée.');
         $manifest = $session['archive']['manifest'];
 
-        $archive = $this->openZip($session['archive'], $this->archivePassword($session['archive']));
+        $archive = $this->openZip($session, $this->archivePassword($session['archive']));
         try {
             // Plages d'entrées par source, calculées une seule fois : plusieurs
             // dossiers peuvent ainsi être restaurés dans la même session avec
@@ -588,7 +588,7 @@ final class RestoreService
     /** @param array<string, mixed> $session */
     private function prepareDatabase(array &$session): void
     {
-        $archive = $this->openZip($session['archive'], $this->archivePassword($session['archive']));
+        $archive = $this->openZip($session, $this->archivePassword($session['archive']));
         try {
             $sources = [];
             $tablesTotal = 0;
@@ -828,11 +828,27 @@ final class RestoreService
             throw new BackupException('SHA-256 ou taille de l’archive invalide.');
         }
         $keyId = (string) ($meta['key_id'] ?? '');
-        $password = (string) ($meta['encrypted'] ?? false) ? $this->backups->encryptionKeyById($keyId) : '';
+        $encrypted = (bool) ($meta['encrypted'] ?? false);
+        $password = $encrypted ? $this->backups->encryptionKeyById($keyId) : '';
+        $tempZip = null;
+        $openPath = $path;
+        if ($encrypted) {
+            $tempZip = $this->restoresDir . DIRECTORY_SEPARATOR . 'verify-' . bin2hex(random_bytes(8)) . '.zip';
+            try {
+                ArchivePackage::extractPayload($path, $tempZip, $password);
+            } catch (\Throwable $error) {
+                @unlink($tempZip);
+                if ($error instanceof BackupException) throw $error;
+                throw new BackupException('Archive chiffrée illisible ou clé incorrecte.');
+            }
+            $openPath = $tempZip;
+        }
         $zip = new \ZipArchive();
-        if ($zip->open($path) !== true) throw new BackupException('Archive ZIP illisible.');
+        if ($zip->open($openPath) !== true) {
+            if ($tempZip !== null) @unlink($tempZip);
+            throw new BackupException('Archive ZIP illisible.');
+        }
         try {
-            if ($password !== '') $zip->setPassword($password);
             $manifestJson = $zip->getFromName('manifest.json');
             if (!is_string($manifestJson)) throw new BackupException('Manifeste absent ou illisible.');
             $manifest = json_decode($manifestJson, true);
@@ -842,8 +858,9 @@ final class RestoreService
             if (!(bool) ($manifest['complete'] ?? false) && !$allowPartial) throw new BackupException('Archive partielle : confirmation explicite requise.');
         } finally {
             $zip->close();
+            if ($tempZip !== null) @unlink($tempZip);
         }
-        return ['path' => $path, 'sha256' => $sha, 'size' => (int) filesize($path), 'key_id' => $keyId, 'encrypted' => $password !== '', 'manifest' => $manifest];
+        return ['path' => $path, 'sha256' => $sha, 'size' => (int) filesize($path), 'key_id' => $keyId, 'encrypted' => $encrypted, 'manifest' => $manifest];
     }
 
     private function assertSafeParents(string $base, string $relative): void
@@ -878,9 +895,31 @@ final class RestoreService
     private function openZip(array $session, string $password): \ZipArchive
     {
         $zip = new \ZipArchive();
-        $path = $this->config->archiveDir() . DIRECTORY_SEPARATOR . (string) $session['name'];
+        $archive = is_array($session['archive'] ?? null) ? $session['archive'] : [];
+        $path = $this->config->archiveDir() . DIRECTORY_SEPARATOR . (string) ($archive['name'] ?? '');
+        if ((bool) ($archive['encrypted'] ?? false)) {
+            // L'archive chiffrée est déchiffrée une seule fois par session dans
+            // son dossier de travail, puis réutilisée à chaque étape.
+            $workdir = (string) ($session['workdir'] ?? '');
+            if ($workdir === '') throw new BackupException('Dossier de restauration absent.');
+            $local = $workdir . DIRECTORY_SEPARATOR . 'archive.zip';
+            if (!is_file($local)) {
+                Paths::directory($workdir);
+                $temporary = $local . '.tmp.' . bin2hex(random_bytes(8));
+                try {
+                    ArchivePackage::extractPayload($path, $temporary, $password);
+                    if (!@rename($temporary, $local)) {
+                        @unlink($temporary);
+                        throw new BackupException('Déchiffrement de l’archive impossible.');
+                    }
+                } catch (\Throwable $error) {
+                    @unlink($temporary);
+                    throw $error;
+                }
+            }
+            $path = $local;
+        }
         if ($zip->open($path) !== true) throw new BackupException('Archive illisible.');
-        if ($password !== '') $zip->setPassword($password);
         return $zip;
     }
 

@@ -9,7 +9,7 @@ use RuntimeException;
 /** Écriture atomique de fichiers privés sur le même système de fichiers. */
 final class AtomicFile
 {
-    public static function write(string $path, string $contents, int $mode = 0600): void
+    public static function write(string $path, string $contents, int $mode = 0600, bool $sync = true): void
     {
         if ($path === '' || str_contains($path, "\0")) {
             throw new RuntimeException('Chemin de fichier invalide.');
@@ -41,7 +41,7 @@ final class AtomicFile
                 }
                 $position += $written;
             }
-            if (!fflush($handle) || (function_exists('fsync') && !fsync($handle))) {
+            if (!fflush($handle) || ($sync && function_exists('fsync') && !fsync($handle))) {
                 throw new RuntimeException('Écriture de fichier incomplète.');
             }
         } finally {

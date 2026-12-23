@@ -27,7 +27,7 @@ Le modèle suppose :
 | Protéger les actions | CSRF sur toute mutation, vérification d'origine, SameSite, en-têtes CSP. |
 | Confiner les fichiers | Racines explicites, résolution canonique, refus des liens symboliques et des traversées. |
 | Protéger les secrets | Configuration `0600` hors docroot, jamais renvoyée par l'API, jamais journalisée. |
-| Protéger les archives | ZIP AES-256, clé hors archive, vérification d'intégrité avant restauration. |
+| Protéger les archives | Enveloppe ZIP AES-256 globale (une seule entrée), clé hors archive, vérification d'intégrité avant restauration. |
 | Limiter les abus | Verrous, quotas, taille maximale, rate limiting, jetons à portée limitée. |
 | Tracer | Audit JSONL, journaux de tâche, identifiants de requête, sans contenu sensible. |
 

@@ -12,21 +12,25 @@ use WebsiteManager\Support\Version;
 /**
  * Construit une archive ZIP de sauvegarde, la vérifie et la publie.
  *
- * La construction peut être découpée en étapes reprenables : chaque appel à
- * step() ajoute au plus quelques fichiers puis referme l'archive. L'état est
- * conservé par l'appelant (BackupRunner) dans le fichier de la tâche. Les
- * fichiers déjà présents dans le ZIP sont ignorés, ce qui rend la reprise
- * idempotente.
+ * Le parcours des sources est un curseur reprenable : chaque appel à step()
+ * reprend exactement là où l'appel précédent s'est arrêté, sans relire les
+ * fichiers déjà archivés. Les fichiers déjà présents dans le ZIP (reprise
+ * après arrêt brutal) sont retrouvés via un index construit une fois par
+ * étape.
  */
 final class BackupArchiveBuilder
 {
+    private const SCHEMA = 2;
+    private const MAX_WARNINGS = 20;
+
     private readonly string $tmpDir;
 
     private ?float $deadline = null;
     private int $chunkFiles = 0;
     private int $chunkBytes = 0;
-    private int $maxFiles = 200;
+    private int $maxFiles = 3000;
     private int $maxBytes = 67108864;
+    private int $entriesProcessed = 0;
     private bool $stop = false;
 
     /** @var callable|null */
@@ -46,7 +50,7 @@ final class BackupArchiveBuilder
     }
 
     /**
-     * Construction complète en un seul appel (CLI, tests).
+     * Construction complète en un seul appel (CLI, mode single_step, tests).
      *
      * @param callable(string,string):void|null $progress
      * @param array<string, mixed>|null $state
@@ -75,8 +79,8 @@ final class BackupArchiveBuilder
     public function step(?array $state, ?float $deadline, ?callable $progress = null, ?callable $heartbeat = null): array
     {
         $encryption = $this->backups->encryptionForGroup($this->groupId);
-        if ($encryption['enabled'] && (!class_exists(\ZipArchive::class) || !defined('ZipArchive::EM_AES_256'))) {
-            throw new BackupException('ZIP AES-256 indisponible.');
+        if ($encryption['enabled'] && !ArchivePackage::available()) {
+            throw new BackupException('Chiffrement ZIP AES-256 indisponible.');
         }
         $sources = $this->backups->sources($this->group);
         $state = $this->normalizeState($state);
@@ -90,30 +94,13 @@ final class BackupArchiveBuilder
         $this->heartbeat = $heartbeat;
         $this->chunkFiles = 0;
         $this->chunkBytes = 0;
+        $this->entriesProcessed = 0;
         $this->stop = false;
         $this->maxFiles = $this->backups->filesPerStep();
         $this->maxBytes = $this->backups->bytesPerStep();
         $this->lastHeartbeat = 0.0;
 
         $total = count($sources);
-
-        // Phase d'analyse : compte les fichiers et les octets avant la collecte
-        // pour que la progression soit proportionnelle, pas seulement par
-        // source. En CLI (sans échéance), l'analyse est inutile : la
-        // progression n'est pas affichée et on passe directement à la collecte.
-        if (($state['phase'] ?? 'collect') === 'plan') {
-            if ($deadline === null) {
-                $state['plans'] = array_fill(0, $total, null);
-                $state['plan_index'] = $total;
-                $state['scan'] = null;
-                $state['phase'] = 'collect';
-            } else {
-                $planned = $this->planStep($state, $sources, $progress);
-                if ($planned !== null) {
-                    return $planned;
-                }
-            }
-        }
 
         $resume = (int) ($state['source_index'] ?? 0) > 0 || is_array($state['current'] ?? null);
         if (!$resume) {
@@ -124,32 +111,60 @@ final class BackupArchiveBuilder
             $resume = false;
         }
 
-        $zip = $this->openArchive($archiveTmp, $resume, $state);
+        [$zip, $resumed] = $this->openArchive($archiveTmp, $resume, $state);
+
+        // En reprise normale, le curseur pointe sur la première entrée non
+        // traitée : l'archive contient exactement le nombre d'entrées annoncé
+        // par l'état. L'index des entrées existantes n'est construit que si
+        // l'archive en contient davantage (arrêt brutal avant enregistrement
+        // de l'état) ou si l'état vient d'une version antérieure.
+        $existing = [];
+        if ($resumed && $zip->numFiles !== (int) ($state['archive_entries'] ?? 0)) {
+            for ($index = 0; $index < $zip->numFiles; ++$index) {
+                $stat = $zip->statIndex($index);
+                if (!is_array($stat)) {
+                    continue;
+                }
+                $name = (string) $stat['name'];
+                if ($name !== '') {
+                    $existing[$name] = (int) $stat['size'];
+                }
+            }
+            $state['archive_entries'] = $zip->numFiles;
+        }
 
         try {
             while ((int) $state['source_index'] < $total) {
-                if ($this->shouldStop()) break;
+                if ($this->entriesProcessed > 0 && $this->shouldStop()) {
+                    break;
+                }
                 $index = (int) $state['source_index'];
                 $source = $sources[$index];
                 $type = (string) ($source['type'] ?? '');
                 $id = (string) ($source['id'] ?? '');
                 $label = (string) ($source['label'] ?? $id);
-                if ($progress) $progress('collect', 'Source ' . $label);
-                $this->beat(true);
+                if ($progress) {
+                    $progress('collect', 'Source ' . $label);
+                }
                 if (!is_array($state['current'] ?? null)) {
                     $state['current'] = [
                         'type' => $type,
                         'id' => $id,
                         'label' => $label,
                         'archive_path' => (string) ($source['archive_path'] ?? ''),
-                        'stats' => ['warnings' => [], 'collected_files' => 0, 'collected_bytes' => 0],
+                        'stats' => [
+                            'warnings' => [], 'collected_files' => 0, 'collected_bytes' => 0,
+                            'skipped_symlinks' => 0, 'skipped_unreadable' => 0,
+                        ],
                     ];
                 }
                 $completed = false;
                 try {
-                    $completed = $this->processSource($zip, $source, $state, $encryption);
+                    $completed = $this->processSource($zip, $source, $state, $existing);
                 } catch (\Throwable $error) {
-                    if (!(bool) ($source['optional'] ?? false)) throw $error;
+                    if (!(bool) ($source['optional'] ?? false)) {
+                        throw $error;
+                    }
                     $state['warnings'][] = 'Source optionnelle ignorée : ' . $label . '.';
                     $state['reports'][] = [
                         'type' => $type, 'id' => $id, 'label' => $label,
@@ -161,7 +176,9 @@ final class BackupArchiveBuilder
                     $state['current'] = null;
                     continue;
                 }
-                if (!$completed) break;
+                if (!$completed) {
+                    break;
+                }
             }
 
             if ((int) $state['source_index'] >= $total) {
@@ -196,13 +213,11 @@ final class BackupArchiveBuilder
     private function initialState(): array
     {
         return [
-            'schema' => 1,
-            'phase' => 'plan',
+            'schema' => self::SCHEMA,
+            'phase' => 'collect',
             'created_at' => gmdate('c'),
             'source_index' => 0,
-            'plan_index' => 0,
-            'plans' => [],
-            'scan' => null,
+            'archive_entries' => 0,
             'reports' => [],
             'warnings' => [],
             'totals' => ['files' => 0, 'bytes' => 0],
@@ -217,18 +232,27 @@ final class BackupArchiveBuilder
      */
     private function normalizeState(?array $state): array
     {
-        if (!is_array($state) || ($state['schema'] ?? 0) !== 1) return $this->initialState();
+        if (!is_array($state) || ($state['schema'] ?? 0) !== self::SCHEMA) {
+            return $this->initialState();
+        }
         $initial = $this->initialState();
         foreach ($initial as $key => $value) {
-            if (!array_key_exists($key, $state)) $state[$key] = $value;
+            if (!array_key_exists($key, $state)) {
+                $state[$key] = $value;
+            }
         }
-        if (!is_array($state['reports'])) $state['reports'] = [];
-        if (!is_array($state['warnings'])) $state['warnings'] = [];
-        if (!is_array($state['totals'])) $state['totals'] = ['files' => 0, 'bytes' => 0];
-        if (!is_array($state['current'])) $state['current'] = null;
-        if (!is_array($state['plans'])) $state['plans'] = [];
-        if (!is_int($state['plan_index'])) $state['plan_index'] = 0;
-        if (!is_array($state['scan'])) $state['scan'] = null;
+        if (!is_array($state['reports'])) {
+            $state['reports'] = [];
+        }
+        if (!is_array($state['warnings'])) {
+            $state['warnings'] = [];
+        }
+        if (!is_array($state['totals'])) {
+            $state['totals'] = ['files' => 0, 'bytes' => 0];
+        }
+        if (!is_array($state['current'])) {
+            $state['current'] = null;
+        }
         return $state;
     }
 
@@ -236,21 +260,23 @@ final class BackupArchiveBuilder
      * Ouvre le ZIP existant pour une reprise, ou en crée un neuf.
      *
      * @param array<string, mixed> $state
+     * @return array{0:\ZipArchive,1:bool}
      */
-    private function openArchive(string $archiveTmp, bool $resume, array &$state): \ZipArchive
+    private function openArchive(string $archiveTmp, bool $resume, array &$state): array
     {
         $zip = new \ZipArchive();
         if ($resume && is_file($archiveTmp)) {
-            if ($zip->open($archiveTmp) === true) return $zip;
+            if ($zip->open($archiveTmp) === true) {
+                return [$zip, true];
+            }
             @$zip->close();
             @unlink($archiveTmp);
             $state = $this->initialState();
-            $state['phase'] = 'collect';
         }
         if ($zip->open($archiveTmp, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
             throw new BackupException('Création de l’archive impossible.');
         }
-        return $zip;
+        return [$zip, false];
     }
 
     private function closeArchive(\ZipArchive $zip): void
@@ -265,25 +291,29 @@ final class BackupArchiveBuilder
      *
      * @param array<string, mixed> $source
      * @param array<string, mixed> $state
-     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
+     * @param array<string, int> $existing
      */
-    private function processSource(\ZipArchive $zip, array $source, array &$state, array $encryption): bool
+    private function processSource(\ZipArchive $zip, array $source, array &$state, array &$existing): bool
     {
         $type = (string) ($source['type'] ?? '');
         $current = &$state['current'];
-        $password = $encryption['password'];
         $stats = &$current['stats'];
-        if (!is_array($stats)) $stats = ['warnings' => []];
-        if (!is_array($stats['warnings'] ?? null)) $stats['warnings'] = [];
-        if (!is_int($stats['skipped_symlinks'] ?? null)) $stats['skipped_symlinks'] = 0;
-        if (!is_int($stats['skipped_unreadable'] ?? null)) $stats['skipped_unreadable'] = 0;
-        if (!is_int($stats['collected_files'] ?? null)) $stats['collected_files'] = 0;
-        if (!is_int($stats['collected_bytes'] ?? null)) $stats['collected_bytes'] = 0;
+        if (!is_array($stats)) {
+            $stats = [];
+        }
+        if (!is_array($stats['warnings'] ?? null)) {
+            $stats['warnings'] = [];
+        }
+        foreach (['skipped_symlinks', 'skipped_unreadable', 'collected_files', 'collected_bytes'] as $key) {
+            if (!is_int($stats[$key] ?? null)) {
+                $stats[$key] = 0;
+            }
+        }
 
         if ($type === 'dir') {
-            $done = $this->addDirectoryStep($zip, $source, $password, $stats);
+            $done = $this->addDirectoryStep($zip, $source, $state, $existing);
         } elseif ($type === 'database') {
-            $report = $this->addDatabase($zip, $source, $password);
+            $report = $this->addDatabase($zip, $source, $state, $existing);
             $this->appendReport($state, $report);
             return true;
         } elseif ($type === 'imap' || $type === 'google_drive' || $type === 'google_search_console') {
@@ -298,32 +328,31 @@ final class BackupArchiveBuilder
                     $current['extras'] = ['rows' => (int) ($sync['rows'] ?? 0)];
                 }
                 $current['source_path'] = (string) $sync['path'];
-                $current['stats']['warnings'] = array_merge(
+                $current['stats']['warnings'] = array_values(array_unique(array_merge(
                     is_array($current['stats']['warnings'] ?? null) ? $current['stats']['warnings'] : [],
                     is_array($sync['warnings'] ?? null) ? $sync['warnings'] : [],
-                );
+                )));
             }
             $this->beat(true);
-            $done = $this->addDirectoryStep(
-                $zip,
-                $source,
-                $password,
-                $stats,
-                (string) $current['source_path'],
-            );
+            $done = $this->addDirectoryStep($zip, $source, $state, $existing, (string) $current['source_path']);
         } else {
             throw new BackupException('Type de source inconnu : ' . $type . '.');
         }
 
-        if (!$done) return false;
+        if (!$done) {
+            return false;
+        }
 
+        $stats = &$current['stats'];
         $archivePath = (string) ($source['archive_path'] ?? '');
         $report = [
             'type' => $type,
             'id' => (string) ($source['id'] ?? ''),
             'label' => (string) ($source['label'] ?? ''),
             'archive_path' => $archivePath,
-        ] + $this->archiveStats($zip, $archivePath);
+            'file_count' => (int) ($stats['collected_files'] ?? 0),
+            'total_bytes' => (int) ($stats['collected_bytes'] ?? 0),
+        ];
         if ($type === 'dir') {
             // Chemin absolu au moment de la sauvegarde : l'écran de restauration
             // le compare au chemin configuré actuel et refuse en cas d'écart.
@@ -332,7 +361,9 @@ final class BackupArchiveBuilder
         $report['warnings'] = is_array($stats['warnings'] ?? null) ? $stats['warnings'] : [];
         $report['skipped_symlinks'] = (int) ($stats['skipped_symlinks'] ?? 0);
         $report['skipped_unreadable'] = (int) ($stats['skipped_unreadable'] ?? 0);
-        if (is_array($current['extras'] ?? null)) $report += $current['extras'];
+        if (is_array($current['extras'] ?? null)) {
+            $report += $current['extras'];
+        }
         $this->appendReport($state, $report);
         return true;
     }
@@ -370,202 +401,16 @@ final class BackupArchiveBuilder
     }
 
     /**
-     * Analyse une source de type dossier pour estimer le volume total.
-     * Le curseur (pile de dossiers, offset par dossier) est conservé dans
-     * l'état : l'analyse peut donc être reprise sur l'étape suivante.
+     * Ajoute des fichiers d'un dossier avec un curseur reprenable.
      *
+     * @param array<string, mixed> $source
      * @param array<string, mixed> $state
-     * @param list<array<string, mixed>> $sources
-     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}|null
+     * @param array<string, int> $existing
      */
-    private function planStep(array &$state, array $sources, ?callable $progress): ?array
+    private function addDirectoryStep(\ZipArchive $zip, array $source, array &$state, array &$existing, ?string $pathOverride = null): bool
     {
-        $total = count($sources);
-        while ((int) ($state['plan_index'] ?? 0) < $total) {
-            $index = (int) $state['plan_index'];
-            $source = $sources[$index];
-            $type = (string) ($source['type'] ?? '');
-            $label = (string) ($source['label'] ?? $source['id'] ?? $index);
-
-            if ($type !== 'dir') {
-                // Volume inconnu avant collecte : progression par source.
-                $state['plans'][$index] = null;
-                $state['plan_index'] = $index + 1;
-                $state['scan'] = null;
-                if ($this->deadlineReached()) {
-                    return [
-                        'done' => false, 'state' => $state, 'result' => null,
-                        'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
-                    ];
-                }
-                continue;
-            }
-
-            $scan = is_array($state['scan'] ?? null) && (int) ($state['scan']['source_index'] ?? -1) === $index
-                ? $state['scan']
-                : $this->beginScan($source, $index);
-            if ($scan === null) {
-                // Chemin invalide : la collecte produira le message explicite.
-                $state['plans'][$index] = null;
-                $state['plan_index'] = $index + 1;
-                $state['scan'] = null;
-                continue;
-            }
-
-            if ($progress) $progress('plan', 'Analyse : ' . $label);
-            $this->beat(true);
-            if (!$this->scanDirectoryStep($source, $scan)) {
-                $state['scan'] = $scan;
-                return [
-                    'done' => false, 'state' => $state, 'result' => null,
-                    'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
-                ];
-            }
-            $state['plans'][$index] = [
-                'files' => (int) ($scan['files'] ?? 0),
-                'bytes' => (int) ($scan['bytes'] ?? 0),
-            ];
-            $state['plan_index'] = $index + 1;
-            $state['scan'] = null;
-            if ($this->deadlineReached()) {
-                return [
-                    'done' => false, 'state' => $state, 'result' => null,
-                    'phase' => 'plan', 'progress' => $this->progressFor($state, $total),
-                ];
-            }
-        }
-
-        $state['phase'] = 'collect';
-        $state['scan'] = null;
-        if ($progress) $progress('collect', 'Analyse terminée.');
-        return null;
-    }
-
-    /**
-     * @param array<string, mixed> $source
-     * @return array<string, mixed>|null
-     */
-    private function beginScan(array $source, int $index): ?array
-    {
-        $path = (string) ($source['path'] ?? '');
-        if ($path === '' || $path[0] !== DIRECTORY_SEPARATOR || str_contains($path, "\0") || is_link($path)) {
-            return null;
-        }
-        $real = realpath($path);
-        if ($real === false || !is_dir($real) || !is_readable($real)) {
-            return null;
-        }
-        $names = @scandir($real);
-        if ($names === false) {
-            return null;
-        }
-        return [
-            'source_index' => $index,
-            'stack' => [[
-                'abs' => $real,
-                'rel' => '',
-                'depth' => 0,
-                'names' => $names,
-                'offset' => 0,
-            ]],
-            'files' => 0,
-            'bytes' => 0,
-        ];
-    }
-
-    /**
-     * Parcourt un dossier avec un curseur reprenable. Renvoie false quand
-     * l'échéance de l'étape est atteinte ; l'appelant conserve alors le curseur.
-     *
-     * @param array<string, mixed> $source
-     * @param array<string, mixed> $scan
-     */
-    private function scanDirectoryStep(array $source, array &$scan): bool
-    {
-        $exclude = is_array($source['exclude'] ?? null) ? $source['exclude'] : [];
-        $include = is_array($source['include'] ?? null) ? $source['include'] : [];
-        $maxFile = $source['max_file_bytes'] ?? null;
-        $maxFile = is_int($maxFile) ? $maxFile : null;
-        $processed = 0;
-
-        while (is_array($scan['stack'] ?? null) && $scan['stack'] !== []) {
-            if ($processed > 0 && $this->deadlineReached()) {
-                return false;
-            }
-            $index = count($scan['stack']) - 1;
-            $entry = $scan['stack'][$index];
-            $offset = (int) ($entry['offset'] ?? 0);
-            $names = is_array($entry['names'] ?? null) ? $entry['names'] : [];
-            $name = $names[$offset] ?? null;
-            if (!is_string($name)) {
-                array_pop($scan['stack']);
-                continue;
-            }
-            $entry['offset'] = $offset + 1;
-            $scan['stack'][$index] = $entry;
-            ++$processed;
-
-            if ($name === '.' || $name === '..') {
-                continue;
-            }
-            $abs = (string) $entry['abs'];
-            $rel = (string) $entry['rel'];
-            $depth = (int) $entry['depth'];
-            $childRel = $rel === '' ? $name : $rel . '/' . $name;
-            if ($this->matches($childRel, $exclude)) {
-                continue;
-            }
-            $child = $abs . DIRECTORY_SEPARATOR . $name;
-            if (is_link($child)) {
-                continue;
-            }
-            if (is_dir($child)) {
-                if ($depth >= 64) {
-                    throw new BackupException('Arborescence trop profonde.');
-                }
-                $children = @scandir($child);
-                if ($children === false) {
-                    continue;
-                }
-                $scan['stack'][] = [
-                    'abs' => $child,
-                    'rel' => $childRel,
-                    'depth' => $depth + 1,
-                    'names' => $children,
-                    'offset' => 0,
-                ];
-                continue;
-            }
-            if (!is_file($child) || !is_readable($child)) {
-                continue;
-            }
-            if ($include !== [] && !$this->matches($childRel, $include)) {
-                continue;
-            }
-            $size = (int) (filesize($child) ?: 0);
-            if ($maxFile !== null && $size > $maxFile) {
-                continue;
-            }
-            $scan['files'] = (int) ($scan['files'] ?? 0) + 1;
-            $scan['bytes'] = (int) ($scan['bytes'] ?? 0) + $size;
-            $this->beat();
-        }
-        return true;
-    }
-
-    private function deadlineReached(): bool
-    {
-        return $this->deadline !== null && microtime(true) >= $this->deadline;
-    }
-
-    /**
-     * Ajoute des fichiers d'un dossier jusqu'à la limite d'étape.
-     *
-     * @param array<string, mixed> $source
-     * @param array<string, mixed> $stats
-     */
-    private function addDirectoryStep(\ZipArchive $zip, array $source, ?string $password, array &$stats, ?string $pathOverride = null): bool
-    {
+        $current = &$state['current'];
+        $stats = &$current['stats'];
         $path = $pathOverride ?? (string) ($source['path'] ?? '');
         if ($path === '' || $path[0] !== DIRECTORY_SEPARATOR || str_contains($path, "\0") || is_link($path)) {
             throw new BackupException('Chemin source invalide.');
@@ -578,122 +423,190 @@ final class BackupArchiveBuilder
         $exclude = is_array($source['exclude'] ?? null) ? $source['exclude'] : [];
         $include = is_array($source['include'] ?? null) ? $source['include'] : [];
         $maxFile = $source['max_file_bytes'] ?? null;
-        $this->walkDirectory($zip, $real, '', $archivePath, $password, $exclude, $include, is_int($maxFile) ? $maxFile : null, $stats, 0);
-        return !$this->stop;
-    }
+        $maxFile = is_int($maxFile) ? $maxFile : null;
 
-    /**
-     * @param list<string> $exclude
-     * @param list<string> $include
-     * @param array<string, mixed> $stats
-     */
-    private function walkDirectory(\ZipArchive $zip, string $absolute, string $relative, string $archiveBase, ?string $password, array $exclude, array $include, ?int $maxFile, array &$stats, int $depth): void
-    {
-        if ($this->stop) return;
-        if ($depth > 64) throw new BackupException('Arborescence trop profonde.');
-        $names = @scandir($absolute);
-        if ($names === false) {
-            ++$stats['skipped_unreadable'];
-            return;
+        $hadCursor = is_array($current['walk'] ?? null) && is_array($current['walk']['stack'] ?? null);
+        if (!$hadCursor) {
+            $current['walk'] = [
+                'stack' => [[
+                    'abs' => $real,
+                    'rel' => '',
+                    'depth' => 0,
+                    'offset' => 0,
+                ]],
+            ];
         }
-        foreach ($names as $name) {
-            if ($this->isStopped()) return;
-            if ($name === '.' || $name === '..') continue;
-            $rel = $relative === '' ? $name : $relative . '/' . $name;
-            if ($this->matches($rel, $exclude)) continue;
-            if ($include !== [] && !is_dir($absolute . DIRECTORY_SEPARATOR . $name) && !$this->matches($rel, $include)) continue;
-            $child = $absolute . DIRECTORY_SEPARATOR . $name;
-            $entry = $archiveBase === '' ? $rel : $archiveBase . '/' . $rel;
-            if (is_link($child)) {
+        $stack = &$current['walk']['stack'];
+        // Cache mémoire seulement : les noms ne sont pas persistés dans l'état
+        // de la tâche (état minuscule, pas de limite de taille).
+        $namesByDirectory = [];
+
+        while ($stack !== []) {
+            if ($this->stop) {
+                return false;
+            }
+            if ($this->entriesProcessed > 0 && $this->shouldStop()) {
+                $this->stop = true;
+                return false;
+            }
+            $index = count($stack) - 1;
+            $entry = &$stack[$index];
+            $abs = (string) ($entry['abs'] ?? '');
+            if (!array_key_exists($abs, $namesByDirectory)) {
+                $names = @scandir($abs);
+                if ($names === false) {
+                    ++$stats['skipped_unreadable'];
+                    unset($entry);
+                    array_pop($stack);
+                    continue;
+                }
+                $namesByDirectory[$abs] = $names;
+            }
+            $names = $namesByDirectory[$abs];
+            $offset = (int) ($entry['offset'] ?? 0);
+            if ($offset >= count($names)) {
+                unset($entry);
+                array_pop($stack);
+                continue;
+            }
+            $name = (string) $names[$offset];
+            $entry['offset'] = $offset + 1;
+            $relBase = (string) ($entry['rel'] ?? '');
+            $depth = (int) ($entry['depth'] ?? 0);
+            unset($entry);
+            ++$this->entriesProcessed;
+
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $rel = $relBase === '' ? $name : $relBase . '/' . $name;
+            if ($this->matches($rel, $exclude)) {
+                continue;
+            }
+            $child = $abs . DIRECTORY_SEPARATOR . $name;
+            $stat = @lstat($child);
+            if ($stat === false) {
+                ++$stats['skipped_unreadable'];
+                continue;
+            }
+            $mode = (int) $stat['mode'];
+            $fileType = $mode & 0170000;
+            if ($fileType === 0120000) {
                 ++$stats['skipped_symlinks'];
                 continue;
             }
-            if (is_dir($child)) {
-                $dirEntry = $entry . '/';
-                if ($zip->locateName($dirEntry) === false) {
-                    if ($zip->locateName($entry) !== false) {
-                        $dirEntry = $entry;
-                    } elseif (!$zip->addEmptyDir($entry)) {
+            if ($fileType === 0040000) {
+                if ($depth + 1 > 64) {
+                    throw new BackupException('Arborescence trop profonde.');
+                }
+                $entryName = $archivePath === '' ? $rel : $archivePath . '/' . $rel;
+                $dirEntry = $entryName . '/';
+                if (!isset($existing[$dirEntry]) && !isset($existing[$entryName])) {
+                    if (!$zip->addEmptyDir($entryName)) {
                         throw new BackupException('Ajout du dossier impossible : ' . $rel . '.');
-                    } else {
-                        $dirEntry = $zip->locateName($entry . '/') !== false ? $entry . '/' : $entry;
                     }
+                    $existing[$dirEntry] = 0;
+                    $state['archive_entries'] = (int) ($state['archive_entries'] ?? 0) + 1;
+                } elseif (isset($existing[$entryName]) && !isset($existing[$dirEntry])) {
+                    $dirEntry = $entryName;
                 }
-                $permissions = @fileperms($child);
-                if ($permissions === false) {
-                    throw new BackupException('Permissions du dossier illisibles : ' . $rel . '.');
-                }
-                DirectoryModes::store($zip, $dirEntry, $permissions);
-                $this->walkDirectory($zip, $child, $rel, $archiveBase, $password, $exclude, $include, $maxFile, $stats, $depth + 1);
-                if ($this->stop) return;
+                DirectoryModes::store($zip, $dirEntry, $mode & 0777);
+                $stack[] = [
+                    'abs' => $child,
+                    'rel' => $rel,
+                    'depth' => $depth + 1,
+                    'offset' => 0,
+                ];
                 continue;
             }
-            if (!is_file($child) || !is_readable($child)) {
+            if ($include !== [] && !$this->matches($rel, $include)) {
+                continue;
+            }
+            if ($fileType !== 0100000) {
                 ++$stats['skipped_unreadable'];
                 continue;
             }
-            if ($zip->locateName($entry) !== false) continue;
-            $size = (int) (filesize($child) ?: 0);
+            if (!is_readable($child)) {
+                ++$stats['skipped_unreadable'];
+                continue;
+            }
+            $size = (int) $stat['size'];
             if ($maxFile !== null && $size > $maxFile) {
                 ++$stats['skipped_unreadable'];
-                $warning = 'Fichier ignoré (taille) : ' . $rel;
-                if (!in_array($warning, $stats['warnings'], true)) $stats['warnings'][] = $warning;
+                $this->addWarning($stats, 'Fichier ignoré (taille) : ' . $rel);
                 continue;
             }
-            if (!$zip->addFile($child, $entry)) throw new BackupException('Ajout du fichier impossible.');
-            $this->secureEntry($zip, $entry, $password);
-            $this->chunkFiles++;
+            $entryName = $archivePath === '' ? $rel : $archivePath . '/' . $rel;
+            if (isset($existing[$entryName])) {
+                // Reprise après arrêt brutal : l'entrée existe déjà dans le ZIP
+                // mais n'a pas été comptée dans le dernier point de contrôle.
+                if ($hadCursor) {
+                    $stats['collected_files'] = (int) $stats['collected_files'] + 1;
+                    $stats['collected_bytes'] = (int) $stats['collected_bytes'] + (int) $existing[$entryName];
+                }
+                continue;
+            }
+            if (!$zip->addFile($child, $entryName)) {
+                throw new BackupException('Ajout du fichier impossible.');
+            }
+            $this->compressEntry($zip, $entryName);
+            $existing[$entryName] = $size;
+            $state['archive_entries'] = (int) ($state['archive_entries'] ?? 0) + 1;
+            ++$this->chunkFiles;
             $this->chunkBytes += $size;
-            $stats['collected_files'] = (int) ($stats['collected_files'] ?? 0) + 1;
-            $stats['collected_bytes'] = (int) ($stats['collected_bytes'] ?? 0) + $size;
+            $stats['collected_files'] = (int) $stats['collected_files'] + 1;
+            $stats['collected_bytes'] = (int) $stats['collected_bytes'] + $size;
             $this->beat();
             if ($this->shouldStop()) {
                 $this->stop = true;
-                return;
+                return false;
             }
         }
+        return !$this->stop;
     }
 
-    /** @return array{file_count:int,total_bytes:int} */
-    private function archiveStats(\ZipArchive $zip, string $prefix): array
+    /** @param array<string, mixed> $stats */
+    private function addWarning(array &$stats, string $warning): void
     {
-        $prefix = trim($prefix, '/');
-        $files = 0;
-        $bytes = 0;
-        for ($index = 0; $index < $zip->numFiles; ++$index) {
-            $stat = $zip->statIndex($index);
-            if (!is_array($stat)) continue;
-            $name = $stat['name'];
-            if ($name === '' || str_ends_with($name, '/')) continue;
-            if ($prefix !== '' && $name !== $prefix && !str_starts_with($name, $prefix . '/')) continue;
-            ++$files;
-            $bytes += $stat['size'];
+        if (!is_array($stats['warnings'] ?? null)) {
+            $stats['warnings'] = [];
         }
-        return ['file_count' => $files, 'total_bytes' => $bytes];
-    }
-
-    private function isStopped(): bool
-    {
-        return $this->stop;
+        if (in_array($warning, $stats['warnings'], true)) {
+            return;
+        }
+        if (count($stats['warnings']) >= self::MAX_WARNINGS) {
+            return;
+        }
+        $stats['warnings'][] = $warning;
     }
 
     private function shouldStop(): bool
     {
-        if ($this->stop) return true;
-        // En CLI, aucune limite HTTP : on garde le comportement d'origine,
-        // une seule collecte puis une fermeture du ZIP.
-        if ($this->deadline === null) return false;
-        if ($this->chunkFiles === 0 && $this->chunkBytes === 0) return false;
-        if ($this->chunkFiles >= $this->maxFiles) return true;
-        if ($this->chunkBytes >= $this->maxBytes) return true;
+        if ($this->stop) {
+            return true;
+        }
+        // En CLI / mode single_step, aucune limite : on construit tout d'un coup.
+        if ($this->deadline === null) {
+            return false;
+        }
+        if ($this->chunkFiles >= $this->maxFiles) {
+            return true;
+        }
+        if ($this->chunkBytes >= $this->maxBytes) {
+            return true;
+        }
         return microtime(true) >= $this->deadline;
     }
 
     private function beat(bool $force = false): void
     {
-        if ($this->heartbeat === null) return;
+        if ($this->heartbeat === null) {
+            return;
+        }
         $now = microtime(true);
-        if (!$force && $now - $this->lastHeartbeat < 3.0) return;
+        if (!$force && $now - $this->lastHeartbeat < 5.0) {
+            return;
+        }
         $this->lastHeartbeat = $now;
         ($this->heartbeat)();
     }
@@ -705,23 +618,28 @@ final class BackupArchiveBuilder
      */
     private function finalize(array $state, string $archiveTmp, array $encryption, ?callable $progress): array
     {
-        if (!is_file($archiveTmp)) throw new BackupException('Archive temporaire absente.');
-        if ($progress) $progress('finalize', 'Finalisation de l’archive.');
+        if (!is_file($archiveTmp)) {
+            throw new BackupException('Archive temporaire absente.');
+        }
+        if ($progress) {
+            $progress('finalize', 'Finalisation de l’archive.');
+        }
         $zip = new \ZipArchive();
-        if ($zip->open($archiveTmp) !== true) throw new BackupException('Archive temporaire illisible.');
+        if ($zip->open($archiveTmp) !== true) {
+            throw new BackupException('Archive temporaire illisible.');
+        }
         try {
-            if ($encryption['password'] !== null) $zip->setPassword($encryption['password']);
             $manifestJson = $zip->getFromName('manifest.json');
             if (!is_string($manifestJson)) {
                 $manifest = [
-                    'format' => 'wm-backup', 'format_version' => 1, 'app_version' => Version::CURRENT,
+                    'format' => 'wm-backup', 'format_version' => 2, 'app_version' => Version::CURRENT,
                     'archive_id' => $this->jobId,
                     'group' => ['id' => $this->groupId, 'label' => (string) ($this->group['label'] ?? $this->groupId)],
                     'created_at' => (string) ($state['created_at'] ?? gmdate('c')),
                     'timezone' => $this->config->timezone(),
                     'encryption' => [
                         'enabled' => $encryption['enabled'],
-                        'cipher' => $encryption['enabled'] ? 'zip-aes-256' : 'none',
+                        'cipher' => $encryption['enabled'] ? ArchivePackage::CIPHER : 'none',
                         'key_id' => $encryption['key_id'],
                     ],
                     'sources' => is_array($state['reports'] ?? null) ? $state['reports'] : [],
@@ -737,28 +655,40 @@ final class BackupArchiveBuilder
                 if (!$zip->addFromString('manifest.json', $manifestJson)) {
                     throw new BackupException('Ajout du manifeste impossible.');
                 }
-                $this->secureEntry($zip, 'manifest.json', $encryption['password']);
+                $this->compressEntry($zip, 'manifest.json');
             }
-            if (!$zip->close()) throw new BackupException('Fermeture de l’archive impossible.');
+            if (!$zip->close()) {
+                throw new BackupException('Fermeture de l’archive impossible.');
+            }
         } catch (\Throwable $error) {
             @$zip->close();
             throw $error;
         }
 
-        $sha256 = hash_file('sha256', $archiveTmp);
-        $size = filesize($archiveTmp);
-        if ($sha256 === false || $size === false || $size <= 0) {
-            throw new BackupException('Vérification de l’archive impossible.');
-        }
-        $this->verify($archiveTmp, $manifestJson, $encryption['password']);
+        $this->verify($archiveTmp, $manifestJson);
 
         $name = $this->archiveName($this->groupId);
         $final = $this->config->archiveDir() . DIRECTORY_SEPARATOR . $name;
         Paths::directory($this->config->archiveDir());
-        $this->publishArchive($archiveTmp, $final);
+
+        $payload = $archiveTmp;
+        if ($encryption['enabled']) {
+            $wrapped = $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.wrapped.zip';
+            ArchivePackage::wrap($archiveTmp, $wrapped, (string) $encryption['password']);
+            ArchivePackage::verify($wrapped, (string) $encryption['password']);
+            $payload = $wrapped;
+        }
+
+        $sha256 = hash_file('sha256', $payload);
+        $size = filesize($payload);
+        if ($sha256 === false || $size === false || $size <= 0) {
+            throw new BackupException('Vérification de l’archive impossible.');
+        }
+
+        $this->publishArchive($payload, $final);
         @chmod($final, 0600);
         $sidecar = [
-            'format' => 'wm-backup-meta', 'format_version' => 1, 'archive' => $name,
+            'format' => 'wm-backup-meta', 'format_version' => 2, 'archive' => $name,
             'sha256' => $sha256, 'size' => $size, 'key_id' => $encryption['key_id'],
             'encrypted' => $encryption['enabled'], 'created_at' => (string) ($state['created_at'] ?? gmdate('c')),
             'group' => $this->groupId,
@@ -767,7 +697,6 @@ final class BackupArchiveBuilder
         JsonFile::write($final . '.meta.json', $sidecar, 0600);
         $this->cleanup();
 
-        $reports = is_array($state['reports'] ?? null) ? $state['reports'] : [];
         $warnings = is_array($state['warnings'] ?? null) ? $state['warnings'] : [];
         $result = [
             'archive' => $name, 'path' => $final, 'sha256' => $sha256, 'size' => $size,
@@ -794,60 +723,30 @@ final class BackupArchiveBuilder
         $collectedFiles = (int) ($stats['collected_files'] ?? 0);
         $collectedBytes = (int) ($stats['collected_bytes'] ?? 0);
 
-        if ($phase === 'plan') {
-            $planned = (int) ($state['plan_index'] ?? 0);
-            $percent = $total > 0 ? (int) round(10 * min(1, $planned / $total)) : 0;
-        } elseif ($phase === 'finalize') {
+        if ($phase === 'finalize') {
             $percent = 95;
+        } elseif ($phase === 'done') {
+            $percent = 100;
         } else {
-            // Fraction de la source en cours : octets si l'analyse les connaît,
-            // sinon fichiers. Les sources non analysables (base de données,
-            // IMAP, Drive) avancent par source entière.
-            $fraction = 0.0;
-            $plans = is_array($state['plans'] ?? null) ? $state['plans'] : [];
-            $plan = is_array($plans[$index] ?? null) ? $plans[$index] : null;
-            if ($plan !== null) {
-                $plannedBytes = (int) ($plan['bytes'] ?? 0);
-                $plannedFiles = (int) ($plan['files'] ?? 0);
-                if ($plannedBytes > 0) {
-                    $fraction = min(1, $collectedBytes / $plannedBytes);
-                } elseif ($plannedFiles > 0) {
-                    $fraction = min(1, $collectedFiles / $plannedFiles);
-                }
-            }
-            $percent = 10 + (int) round(80 * min(1, ($index + $fraction) / max(1, $total)));
-        }
-
-        $filesTotal = 0;
-        $bytesTotal = 0;
-        $known = false;
-        if ($total > 0 && count((array) ($state['plans'] ?? [])) >= $total) {
-            $known = true;
-            $plans = (array) ($state['plans'] ?? []);
-            for ($cursor = 0; $cursor < $total; ++$cursor) {
-                $plan = $plans[$cursor] ?? null;
-                if (!is_array($plan)) {
-                    $known = false;
-                    break;
-                }
-                $filesTotal += (int) ($plan['files'] ?? 0);
-                $bytesTotal += (int) ($plan['bytes'] ?? 0);
-            }
+            $percent = 10 + (int) round(80 * min(1, $index / max(1, $total)));
         }
 
         return [
             'percent' => $percent,
             'bytes_done' => (int) ($state['totals']['bytes'] ?? 0) + $collectedBytes,
-            'bytes_total' => $known ? $bytesTotal : 0,
+            'bytes_total' => 0,
             'items_done' => (int) ($state['totals']['files'] ?? 0) + $collectedFiles,
-            'items_total' => $known ? $filesTotal : 0,
+            'items_total' => 0,
         ];
     }
 
-    /** @param array<string, mixed> $source
-     *  @return array<string, mixed>
+    /**
+     * @param array<string, mixed> $source
+     * @param array<string, mixed> $state
+     * @param array<string, int> $existing
+     * @return array<string, mixed>
      */
-    private function addDatabase(\ZipArchive $zip, array $source, ?string $password): array
+    private function addDatabase(\ZipArchive $zip, array $source, array &$state, array &$existing): array
     {
         $dir = $this->tmpDir . DIRECTORY_SEPARATOR . 'db-' . (string) ($source['id'] ?? 'db');
         $policy = $source['definer_policy'] ?? null;
@@ -858,12 +757,20 @@ final class BackupArchiveBuilder
         foreach ($files as $file) {
             $name = basename($file);
             $entry = $archiveBase . '/' . $name;
-            if ($zip->locateName($entry) !== false) continue;
-            if (!$zip->addFile($file, $entry)) throw new BackupException('Ajout de l’export de base impossible.');
-            $this->secureEntry($zip, $entry, $password);
+            if (isset($existing[$entry])) {
+                continue;
+            }
+            if (!$zip->addFile($file, $entry)) {
+                throw new BackupException('Ajout de l’export de base impossible.');
+            }
+            $this->compressEntry($zip, $entry);
+            $existing[$entry] = (int) (filesize($file) ?: 0);
+            $state['archive_entries'] = (int) ($state['archive_entries'] ?? 0) + 1;
         }
         $bytes = 0;
-        foreach ($files as $file) $bytes += (int) (filesize($file) ?: 0);
+        foreach ($files as $file) {
+            $bytes += (int) (filesize($file) ?: 0);
+        }
         return [
             'type' => 'database',
             'id' => (string) ($source['id'] ?? ''),
@@ -876,13 +783,10 @@ final class BackupArchiveBuilder
         ];
     }
 
-    private function secureEntry(\ZipArchive $zip, string $entry, ?string $password): void
+    private function compressEntry(\ZipArchive $zip, string $entry): void
     {
         if (!$zip->setCompressionName($entry, \ZipArchive::CM_DEFLATE)) {
             throw new BackupException('Compression ZIP impossible.');
-        }
-        if ($password !== null && !$zip->setEncryptionName($entry, \ZipArchive::EM_AES_256, $password)) {
-            throw new BackupException('Chiffrement ZIP AES-256 impossible.');
         }
     }
 
@@ -908,15 +812,20 @@ final class BackupArchiveBuilder
         @unlink($temporary);
     }
 
-    private function verify(string $path, string $manifestJson, ?string $password): void
+    private function verify(string $path, string $manifestJson): void
     {
         $zip = new \ZipArchive();
-        if ($zip->open($path) !== true) throw new BackupException('Archive produite illisible.');
+        if ($zip->open($path) !== true) {
+            throw new BackupException('Archive produite illisible.');
+        }
         try {
-            if ($password !== null && !$zip->setPassword($password)) throw new BackupException('Déchiffrement de vérification impossible.');
             $manifest = $zip->getFromName('manifest.json');
-            if (!is_string($manifest) || $manifest !== $manifestJson) throw new BackupException('Manifeste de vérification incohérent.');
-            if ($zip->numFiles < 1) throw new BackupException('Archive vide.');
+            if (!is_string($manifest) || $manifest !== $manifestJson) {
+                throw new BackupException('Manifeste de vérification incohérent.');
+            }
+            if ($zip->numFiles < 1) {
+                throw new BackupException('Archive vide.');
+            }
         } finally {
             $zip->close();
         }
@@ -931,7 +840,9 @@ final class BackupArchiveBuilder
         $index = 0;
         while (file_exists($this->config->archiveDir() . DIRECTORY_SEPARATOR . $name)) {
             $name = $base . '-' . substr(bin2hex(random_bytes(2)), 0, 4) . '.zip';
-            if (++$index > 5) break;
+            if (++$index > 5) {
+                break;
+            }
         }
         return $name;
     }
@@ -940,19 +851,28 @@ final class BackupArchiveBuilder
     private function matches(string $path, array $patterns): bool
     {
         foreach ($patterns as $pattern) {
-            if ($pattern === '') continue;
+            if ($pattern === '') {
+                continue;
+            }
             $pattern = str_replace('**', '*', $pattern);
-            if (fnmatch($pattern, $path, FNM_PATHNAME) || fnmatch($pattern, basename($path), FNM_PATHNAME)) return true;
+            if (fnmatch($pattern, $path, FNM_PATHNAME) || fnmatch($pattern, basename($path), FNM_PATHNAME)) {
+                return true;
+            }
         }
         return false;
     }
 
     private function cleanup(): void
     {
-        if (!is_dir($this->tmpDir)) return;
+        if (!is_dir($this->tmpDir)) {
+            return;
+        }
         foreach (glob($this->tmpDir . DIRECTORY_SEPARATOR . '*') ?: [] as $path) {
-            if (is_file($path)) @unlink($path);
-            elseif (is_dir($path)) $this->removeDirectory($path);
+            if (is_file($path)) {
+                @unlink($path);
+            } elseif (is_dir($path)) {
+                $this->removeDirectory($path);
+            }
         }
         @rmdir($this->tmpDir);
     }
@@ -960,10 +880,15 @@ final class BackupArchiveBuilder
     private function removeDirectory(string $dir): void
     {
         foreach (scandir($dir) ?: [] as $name) {
-            if ($name === '.' || $name === '..') continue;
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
             $path = $dir . DIRECTORY_SEPARATOR . $name;
-            if (is_link($path) || is_file($path)) @unlink($path);
-            elseif (is_dir($path)) $this->removeDirectory($path);
+            if (is_link($path) || is_file($path)) {
+                @unlink($path);
+            } elseif (is_dir($path)) {
+                $this->removeDirectory($path);
+            }
         }
         @rmdir($dir);
     }
