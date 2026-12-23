@@ -38,6 +38,9 @@ final class BackupRunnerJobTest extends TestCase
         $values['backups']['encryption']['enabled'] = false;
         $values['backups']['tmp_min_free_bytes'] = 0;
         $values['backups']['files_per_step'] = 3;
+        // La majorité des tests CLI attendent une construction complète ;
+        // le mode par étapes par défaut est couvert séparément.
+        $values['backups']['single_step'] = true;
         if ($backupOverrides !== []) {
             $values['backups'] = array_replace($values['backups'], $backupOverrides);
         }

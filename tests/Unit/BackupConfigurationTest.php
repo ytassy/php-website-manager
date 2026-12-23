@@ -90,7 +90,7 @@ final class BackupConfigurationTest extends TestCase
         self::assertSame(20, $backups->timeMarginSeconds());
         self::assertSame(20000, $backups->filesPerStep());
         self::assertSame(1073741824, $backups->bytesPerStep());
-        self::assertTrue($backups->singleStep());
+        self::assertFalse($backups->singleStep());
         self::assertSame([
             'strict' => true,
             'recent_files' => 'ignore',

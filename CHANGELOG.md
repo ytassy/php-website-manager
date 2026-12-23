@@ -4,6 +4,23 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.21] — 2026-12-23
+
+### Modifié
+
+- `backups.single_step` passe à `false` par défaut dans la configuration
+  d'exemple, le générateur de config dev et les tests. Le mode par étapes est
+  donc le mode par défaut ; `single_step=true` reste disponible pour
+  construire toute l'archive dans une seule requête.
+
+## [0.9.20] — 2026-12-23
+
+### Corrigé
+
+- Valeur par défaut de `backups.single_step` remise à `true` dans
+  `Configuration.sample.php` (elle était restée à `false`, ce qui faisait
+  échouer les tests de sauvegarde en CLI et contredisait la documentation).
+
 ## [0.9.19] — 2026-12-23
 
 ### Ajouté

@@ -336,7 +336,7 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
         'max_jobs' => 200,
         'max_log_bytes' => 1048576,
     ],
-    'single_step' => true,
+    'single_step' => false,
     'tmp_min_free_bytes' => 1073741824,
     'definer_policy' => 'strip', // strip | preserve | current_user
     // Découpage de la construction en appels HTTP bornés (mutualisé).
@@ -417,11 +417,11 @@ annulation, interruption). Valeurs
 absentes, `null`, invalides ou négatives : défauts 7 jours, 200 tâches et
 1 Mio.
 
-`single_step` (true par défaut) construit toute l'archive dans la requête en
-cours, sans découpage : c'est le mode le plus rapide. Le mettre à `false`
-active la construction par étapes bornées (une étape par requête HTTP ou par
-invocation CLI), utile sur un hébergement qui coupe les requêtes longues.
-Dans ce mode seulement, `step_seconds`,
+`single_step` (`false` par défaut) active la construction par étapes bornées
+(une étape par requête HTTP ou par invocation CLI). Le mettre à `true`
+construit toute l'archive dans la requête en cours, sans découpage : c'est le
+mode le plus rapide, à réserver aux hébergements qui autorisent les requêtes
+longues. Dans le mode étapes par défaut, `step_seconds`,
 `time_margin_seconds`, `files_per_step` et `bytes_per_step` bornent chaque
 étape : le worker s'arrête avant `max_execution_time`, referme le ZIP et
 déclenche l'étape suivante. La tâche reste `pending` entre deux étapes et
@@ -798,7 +798,7 @@ return [
         'integrity_key' => 'à-remplacer-32-caracteres-minimum',
         'retention' => ['local_days' => 31, 's3_days' => 90],
         'job_retention' => ['days' => 7, 'max_jobs' => 200, 'max_log_bytes' => 1048576],
-        'single_step' => true,
+        'single_step' => false,
         'step_seconds' => 50,
         'time_margin_seconds' => 20,
         'files_per_step' => 20000,

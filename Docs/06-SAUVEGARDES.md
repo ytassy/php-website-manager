@@ -233,14 +233,15 @@ Une tâche annulée n'envoie pas de notification et n'est pas relançable.
 
 ### 4.5 Construction découpée et reprise
 
-Par défaut (`single_step=true`), toute l'archive est construite dans la requête
-en cours (ou le processus CLI), sans réouverture du ZIP. La phase d'analyse
-précède la collecte dans tous les modes.
-Avec `single_step=false`, la construction est découpée en **étapes bornées**.
-Chaque requête HTTP ou invocation CLI n'effectue qu'une étape : le worker
+Par défaut (`single_step=false`), la construction est découpée en **étapes
+bornées**. Chaque requête HTTP ou invocation CLI n'effectue qu'une étape : le worker
 s'arrête avant `max_execution_time` (marge de 20 s), referme le ZIP et
 enregistre son état dans la tâche. Il reste `pending` entre deux étapes, puis
 l'étape suivante est relancée par loopback, CLI, cron ou lien signé.
+Avec `single_step=true`, toute l'archive est construite dans la requête en
+cours (ou le processus CLI), sans réouverture du ZIP : c'est le mode le plus
+rapide mais il ne convient pas aux hébergements qui coupent les requêtes
+longues. La phase d'analyse précède la collecte dans tous les modes.
 
 - Le parcours des fichiers utilise un curseur persistant : une étape reprend
   exactement là où la précédente s'est arrêtée, sans relire les fichiers déjà

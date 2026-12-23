@@ -345,12 +345,12 @@ return [
             'max_log_bytes' => 1048576,
         ],
 
-        // true (défaut) : toute l'archive est construite dans la requête en
-        // cours (ou le processus CLI), sans découpage.
-        // false : construction par étapes bornées (une étape par requête HTTP
-        // ou par invocation CLI), pour les hébergements qui coupent les
-        // requêtes longues. Les trois réglages suivants ne s'appliquent alors
-        // qu'à ce mode.
+        // false (défaut) : construction par étapes bornées (une étape par
+        // requête HTTP ou par invocation CLI), pour les hébergements qui
+        // coupent les requêtes longues. Les trois réglages suivants ne
+        // s'appliquent qu'à ce mode.
+        // true : toute l'archive est construite dans la requête en cours (ou
+        // le processus CLI), sans découpage.
         'single_step' => false,
         // Durée visée par étape HTTP (bornée aussi par
         // max_execution_time - time_margin_seconds si disponible).

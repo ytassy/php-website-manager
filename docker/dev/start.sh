@@ -124,7 +124,7 @@ return [
         ],
         'integrity_key' => '${WM_DEV_BACKUP_INTEGRITY}',
         'retention' => ['local_days' => 31],
-        'single_step' => true,
+        'single_step' => false,
         'verification' => [
             'strict' => true,
             'recent_files' => 'ignore',

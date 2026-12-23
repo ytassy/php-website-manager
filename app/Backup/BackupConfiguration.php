@@ -317,8 +317,8 @@ final class BackupConfiguration
     /** Construit toute l'archive dans la requête en cours (pas de découpage). */
     public function singleStep(): bool
     {
-        $value = $this->backups['single_step'] ?? true;
-        return is_bool($value) ? $value : true;
+        $value = $this->backups['single_step'] ?? false;
+        return is_bool($value) ? $value : false;
     }
 
     /** Durée de travail visée par requête HTTP pour construire une archive. */
