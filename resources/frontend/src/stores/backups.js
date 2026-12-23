@@ -67,6 +67,15 @@ export const useBackupsStore = defineStore('backups', {
       }
       return job;
     },
+    async purgeJobs() {
+      const result = await api('backups.jobs.purge', {}, { silent: true });
+      const currentId = this.currentJob?.id;
+      await this.load();
+      if (currentId && !this.jobs.some((item) => item.id === currentId)) {
+        this.currentJob = null;
+      }
+      return result;
+    },
     async testS3(disk) {
       return await api('backups.s3.test', { disk }, { silent: true });
     },

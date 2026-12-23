@@ -182,7 +182,19 @@
     <section class="card backup-history">
       <div class="card-header d-flex justify-content-between align-items-center">
         <h2 class="h5 mb-0">Historique des tâches</h2>
-        <span class="text-muted small">{{ store.jobs.length }} tâche(s)</span>
+        <div class="d-flex align-items-center gap-2">
+          <span class="text-muted small">{{ store.jobs.length }} tâche(s)</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            :disabled="purging"
+            title="Supprime toutes les tâches terminées (succès, échec, annulation, interruption) ; les tâches en cours et en attente sont conservées."
+            @click="purgeJobs"
+          >
+            <span v-if="purging" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+            Purger
+          </button>
+        </div>
       </div>
       <div v-if="store.jobs.length === 0" class="card-body text-muted">Aucune tâche exécutée.</div>
       <div v-else class="table-responsive">
@@ -261,6 +273,7 @@ const starting = ref(null);
 const testingS3 = ref(null);
 const testingChannel = ref(null);
 const cancelling = ref(null);
+const purging = ref(false);
 let pollTimer = null;
 
 onMounted(async () => {
@@ -360,6 +373,25 @@ async function cancelJob(job) {
     ui.error(error?.message || 'L’annulation de la tâche a échoué.');
   } finally {
     cancelling.value = null;
+  }
+}
+
+async function purgeJobs() {
+  const confirmed = await ui.confirm(
+    'Purger toutes les tâches terminées (succès, échec, annulation, interruption) ? Les tâches en cours et en attente ne sont pas supprimées.',
+    { title: 'Purger l’historique des tâches', confirmLabel: 'Purger', variant: 'danger' },
+  );
+  if (!confirmed) return;
+  purging.value = true;
+  try {
+    const result = await store.purgeJobs();
+    const count = Number(result?.purged ?? 0);
+    ui.toast(count > 0 ? `${count} tâche(s) purgée(s).` : 'Aucune tâche terminée à purger.');
+    if (!store.currentJob) stopPolling();
+  } catch (error) {
+    ui.error(error?.message || 'La purge des tâches a échoué.');
+  } finally {
+    purging.value = false;
   }
 }
 

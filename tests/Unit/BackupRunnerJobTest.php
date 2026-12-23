@@ -26,7 +26,8 @@ final class BackupRunnerJobTest extends TestCase
         $this->temp->remove();
     }
 
-    private function runner(string $site): BackupRunner
+    /** @param array<string, mixed> $backupOverrides */
+    private function runner(string $site, array $backupOverrides = []): BackupRunner
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
@@ -37,6 +38,9 @@ final class BackupRunnerJobTest extends TestCase
         $values['backups']['encryption']['enabled'] = false;
         $values['backups']['tmp_min_free_bytes'] = 0;
         $values['backups']['files_per_step'] = 3;
+        if ($backupOverrides !== []) {
+            $values['backups'] = array_replace($values['backups'], $backupOverrides);
+        }
         $values['backups']['groups'] = [
             'site-test' => [
                 'label' => 'Site test',
@@ -136,5 +140,63 @@ final class BackupRunnerJobTest extends TestCase
 
         self::assertSame('succeeded', $cancelled['status']);
         self::assertFalse($store->isCancelRequested((string) $job['id']));
+    }
+
+    public function testPurgeJobsRemovesTerminalJobsAndTemporaryFilesButKeepsActiveOnes(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site);
+        $store = new BackupJobStore($this->temp->path('var'));
+        $done = $runner->runGroup('site-test', 'cli');
+        self::assertSame('succeeded', $done['status']);
+        $doneTemp = $this->temp->path('var/tmp/backup-' . $done['id'] . '/archive.zip');
+        self::assertTrue(mkdir(dirname($doneTemp), 0700, true));
+        file_put_contents($doneTemp, 'temporaire');
+
+        $running = $store->create('site-test', 'ui');
+        $running['status'] = 'running';
+        $running['heartbeat_at'] = gmdate('c');
+        $store->write($running);
+        $pending = $store->create('site-test', 'ui');
+
+        $result = $runner->purgeJobs();
+
+        self::assertSame(1, $result['purged']);
+        self::assertFileDoesNotExist($this->temp->path('var/jobs/' . $done['id'] . '.json'));
+        self::assertFileDoesNotExist($this->temp->path('var/jobs/logs/' . $done['id'] . '.jsonl'));
+        self::assertFileDoesNotExist($doneTemp);
+        self::assertFileExists($this->temp->path('var/jobs/' . $running['id'] . '.json'));
+        self::assertFileExists($this->temp->path('var/jobs/' . $pending['id'] . '.json'));
+        self::assertSame('running', $store->get((string) $running['id'])['status']);
+        self::assertSame('pending', $store->get((string) $pending['id'])['status']);
+    }
+
+    public function testJobListingAppliesRetentionLimits(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        file_put_contents($site . '/f.txt', 'contenu');
+        $runner = $this->runner($site, [
+            'job_retention' => ['days' => 7, 'max_jobs' => 2, 'max_log_bytes' => 1048576],
+        ]);
+        $store = new BackupJobStore($this->temp->path('var'));
+        $ids = [];
+        foreach ([30, 20, 10] as $ageSeconds) {
+            $job = $store->create('site-test', 'ui');
+            $job['status'] = 'succeeded';
+            $job['created_at'] = gmdate('c', time() - $ageSeconds);
+            $job['finished_at'] = gmdate('c', time() - $ageSeconds);
+            $store->write($job);
+            $ids[] = (string) $job['id'];
+        }
+
+        $jobs = $runner->jobs();
+
+        self::assertCount(2, $jobs);
+        self::assertFileDoesNotExist($this->temp->path('var/jobs/' . $ids[0] . '.json'));
+        self::assertFileExists($this->temp->path('var/jobs/' . $ids[1] . '.json'));
+        self::assertFileExists($this->temp->path('var/jobs/' . $ids[2] . '.json'));
     }
 }

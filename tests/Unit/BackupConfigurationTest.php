@@ -49,6 +49,30 @@ final class BackupConfigurationTest extends TestCase
         self::assertSame('fichiers_site', $backups->sources($backups->group('site_demo'))[0]['id']);
     }
 
+    public function testJobRetentionDefaultsAndInvalidValues(): void
+    {
+        $values = $this->sample();
+        unset($values['backups']['job_retention']);
+        $backups = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+        self::assertSame(7, $backups->jobRetentionDays());
+        self::assertSame(200, $backups->jobRetentionMaxJobs());
+        self::assertSame(1048576, $backups->jobLogMaxBytes());
+
+        $values = $this->sample();
+        $values['backups']['job_retention'] = ['days' => 0, 'max_jobs' => 5, 'max_log_bytes' => 0];
+        $backups = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+        self::assertSame(0, $backups->jobRetentionDays());
+        self::assertSame(5, $backups->jobRetentionMaxJobs());
+        self::assertSame(0, $backups->jobLogMaxBytes());
+
+        $values = $this->sample();
+        $values['backups']['job_retention'] = ['days' => '7', 'max_jobs' => -1, 'max_log_bytes' => null];
+        $backups = new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2)));
+        self::assertSame(7, $backups->jobRetentionDays());
+        self::assertSame(200, $backups->jobRetentionMaxJobs());
+        self::assertSame(1048576, $backups->jobLogMaxBytes());
+    }
+
     public function testStepBudgetDefaultsAndClamps(): void
     {
         $backups = $this->configuration([

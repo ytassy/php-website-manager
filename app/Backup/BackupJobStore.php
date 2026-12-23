@@ -18,16 +18,21 @@ final class BackupJobStore
      */
     private const HEARTBEAT_TIMEOUT_SECONDS = 300;
 
+    /** Statuts d'une tâche terminée pouvant être purgée. */
+    private const TERMINAL_STATUSES = ['succeeded', 'partial', 'failed', 'cancelled', 'interrupted'];
+
     private readonly string $jobsDir;
     private readonly string $logsDir;
     private readonly string $locksDir;
     private readonly JsonLineWriter $writer;
+    private readonly int $maxLogBytes;
 
-    public function __construct(private readonly string $dataDir)
+    public function __construct(private readonly string $dataDir, int $maxLogBytes = 0)
     {
         $this->jobsDir = $dataDir . DIRECTORY_SEPARATOR . 'jobs';
         $this->logsDir = $this->jobsDir . DIRECTORY_SEPARATOR . 'logs';
         $this->locksDir = $dataDir . DIRECTORY_SEPARATOR . 'locks';
+        $this->maxLogBytes = max(0, $maxLogBytes);
         Paths::directory($this->jobsDir);
         Paths::directory($this->logsDir);
         Paths::directory($this->locksDir);
@@ -110,6 +115,51 @@ final class BackupJobStore
         return array_slice($jobs, 0, $limit);
     }
 
+    /**
+     * Applique la rétention aux tâches terminées (âge et nombre), sans jamais
+     * toucher aux tâches pending/running. Supprime aussi leur journal, leur
+     * marqueur d'annulation et les journaux orphelins.
+     *
+     * @param int $maxAgeDays 0 désactive le critère d'âge.
+     * @param int $maxJobs 0 désactive le critère de nombre.
+     * @return array{ids: list<string>, logs: int}
+     */
+    public function prune(int $maxAgeDays, int $maxJobs): array
+    {
+        $entries = $this->terminalEntries();
+        $selected = [];
+        if ($maxAgeDays > 0) {
+            $cutoff = time() - ($maxAgeDays * 86400);
+            foreach ($entries as $entry) {
+                if ($entry['time'] !== null && $entry['time'] < $cutoff) {
+                    $selected[$entry['id']] = $entry;
+                }
+            }
+        }
+        if ($maxJobs > 0) {
+            $remaining = [];
+            foreach ($entries as $entry) {
+                if (!isset($selected[$entry['id']])) $remaining[] = $entry;
+            }
+            usort($remaining, static fn (array $a, array $b): int => ($b['time'] ?? 0) <=> ($a['time'] ?? 0));
+            foreach (array_slice($remaining, $maxJobs) as $entry) {
+                $selected[$entry['id']] = $entry;
+            }
+        }
+        return $this->deleteEntries(array_values($selected));
+    }
+
+    /**
+     * Purge manuelle de toutes les tâches terminées, en conservant les tâches
+     * pending/running.
+     *
+     * @return array{ids: list<string>, logs: int}
+     */
+    public function purgeTerminal(): array
+    {
+        return $this->deleteEntries($this->terminalEntries());
+    }
+
     /** @return array<string, mixed>|null */
     public function findPending(?string $group = null): ?array
     {
@@ -131,6 +181,7 @@ final class BackupJobStore
         $record = ['ts' => gmdate('c'), 'level' => $level, 'message' => $message];
         if ($context !== []) $record['context'] = $context;
         $this->writer->append($id . '.jsonl', $record);
+        if ($this->maxLogBytes > 0) $this->trimLog($id . '.jsonl');
     }
 
     /** @return list<array<string, mixed>> */
@@ -177,6 +228,126 @@ final class BackupJobStore
     public function clearCancel(string $id): void
     {
         @unlink($this->cancelPath($id));
+    }
+
+    /**
+     * @return list<array{id: string, path: string, time: ?int}>
+     */
+    private function terminalEntries(): array
+    {
+        $entries = [];
+        foreach (glob($this->jobsDir . DIRECTORY_SEPARATOR . '*.json') ?: [] as $path) {
+            if (is_link($path) || !is_file($path)) continue;
+            try {
+                $job = $this->refreshRunning(JsonFile::read($path, 1048576));
+            } catch (\Throwable) {
+                continue;
+            }
+            $status = (string) ($job['status'] ?? '');
+            if (!in_array($status, self::TERMINAL_STATUSES, true)) continue;
+            $id = (string) ($job['id'] ?? '');
+            if ($id === '' || basename($path) !== $id . '.json') continue;
+            $entries[] = ['id' => $id, 'path' => $path, 'time' => $this->timestampOf($job)];
+        }
+        return $entries;
+    }
+
+    /** @param array<string, mixed> $job */
+    private function timestampOf(array $job): ?int
+    {
+        foreach (['finished_at', 'heartbeat_at', 'created_at'] as $field) {
+            $raw = $job[$field] ?? null;
+            if (!is_string($raw) || $raw === '') continue;
+            $timestamp = strtotime($raw);
+            if ($timestamp !== false) return $timestamp;
+        }
+        return null;
+    }
+
+    /**
+     * @param list<array{id: string, path: string, time: ?int}> $entries
+     * @return array{ids: list<string>, logs: int}
+     */
+    private function deleteEntries(array $entries): array
+    {
+        $ids = [];
+        $logs = 0;
+        foreach ($entries as $entry) {
+            $path = $entry['path'];
+            if (is_link($path) || !is_file($path) || !@unlink($path)) continue;
+            $id = $entry['id'];
+            $ids[] = $id;
+            $this->clearCancel($id);
+            $logPath = $this->logsDir . DIRECTORY_SEPARATOR . $id . '.jsonl';
+            if (!is_link($logPath) && is_file($logPath) && @unlink($logPath)) ++$logs;
+        }
+        $this->pruneOrphanCancelMarkers();
+        $logs += $this->pruneOrphanLogs();
+        $this->trimExistingLogs();
+        return ['ids' => $ids, 'logs' => $logs];
+    }
+
+    private function pruneOrphanLogs(): int
+    {
+        $deleted = 0;
+        foreach (glob($this->logsDir . DIRECTORY_SEPARATOR . '*.jsonl') ?: [] as $path) {
+            if (is_link($path) || !is_file($path)) continue;
+            $id = basename($path, '.jsonl');
+            if (preg_match('/\A[0-9a-f-]{36}\z/', $id) !== 1) continue;
+            if (is_file($this->jobsDir . DIRECTORY_SEPARATOR . $id . '.json')) continue;
+            if (@unlink($path)) ++$deleted;
+        }
+        return $deleted;
+    }
+
+    private function trimExistingLogs(): void
+    {
+        if ($this->maxLogBytes <= 0) return;
+        foreach (glob($this->logsDir . DIRECTORY_SEPARATOR . '*.jsonl') ?: [] as $path) {
+            if (is_link($path) || !is_file($path)) continue;
+            $size = @filesize($path);
+            if (is_int($size) && $size > $this->maxLogBytes) $this->trimLog(basename($path));
+        }
+    }
+
+    private function pruneOrphanCancelMarkers(): void
+    {
+        foreach (glob($this->jobsDir . DIRECTORY_SEPARATOR . '*.json.cancel') ?: [] as $path) {
+            if (is_link($path) || !is_file($path)) continue;
+            $id = substr(basename($path), 0, -strlen('.json.cancel'));
+            if (preg_match('/\A[0-9a-f-]{36}\z/', $id) !== 1) continue;
+            if (is_file($this->jobsDir . DIRECTORY_SEPARATOR . $id . '.json')) continue;
+            @unlink($path);
+        }
+    }
+
+    /** Conserve les dernières lignes du journal d'une tâche au-delà du plafond configuré. */
+    private function trimLog(string $filename): void
+    {
+        $path = $this->logsDir . DIRECTORY_SEPARATOR . $filename;
+        if (is_link($path) || !is_file($path)) return;
+        $size = @filesize($path);
+        if (!is_int($size) || $size <= $this->maxLogBytes) return;
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) return;
+        try {
+            fseek($handle, $size - $this->maxLogBytes);
+            $tail = stream_get_contents($handle);
+        } finally {
+            fclose($handle);
+        }
+        if (!is_string($tail) || $tail === '') return;
+        $newline = strpos($tail, "\n");
+        if ($newline === false) return;
+        $tail = substr($tail, $newline + 1);
+        if ($tail === '') return;
+        $temporary = $path . '.trim.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($temporary, $tail) !== strlen($tail)) {
+            @unlink($temporary);
+            return;
+        }
+        @chmod($temporary, 0600);
+        if (!@rename($temporary, $path)) @unlink($temporary);
     }
 
     private function cancelPath(string $id): string

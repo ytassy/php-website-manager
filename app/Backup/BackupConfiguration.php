@@ -288,6 +288,27 @@ final class BackupConfiguration
         return is_int($days) && $days >= 0 ? $days : 31;
     }
 
+    public function jobRetentionDays(): int
+    {
+        $retention = $this->backups['job_retention'] ?? [];
+        $days = is_array($retention) ? ($retention['days'] ?? 7) : 7;
+        return is_int($days) && $days >= 0 ? $days : 7;
+    }
+
+    public function jobRetentionMaxJobs(): int
+    {
+        $retention = $this->backups['job_retention'] ?? [];
+        $jobs = is_array($retention) ? ($retention['max_jobs'] ?? 200) : 200;
+        return is_int($jobs) && $jobs >= 0 ? $jobs : 200;
+    }
+
+    public function jobLogMaxBytes(): int
+    {
+        $retention = $this->backups['job_retention'] ?? [];
+        $bytes = is_array($retention) ? ($retention['max_log_bytes'] ?? 1048576) : 1048576;
+        return is_int($bytes) && $bytes >= 0 ? $bytes : 1048576;
+    }
+
     public function tmpMinFreeBytes(): int
     {
         $value = $this->backups['tmp_min_free_bytes'] ?? 0;

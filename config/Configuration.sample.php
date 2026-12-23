@@ -329,6 +329,22 @@ return [
             's3_days' => 90,
         ],
 
+        // Rétention de l'historique des tâches de sauvegarde.
+        //  - days : supprime les tâches terminées (ni pending ni running)
+        //    plus anciennes que N jours ; 0 désactive ce critère ;
+        //  - max_jobs : conserve au plus N tâches terminées (les plus
+        //    récentes) ; 0 désactive ce critère ;
+        //  - max_log_bytes : taille maximale du journal d'une tâche ; au-delà,
+        //    seules les dernières lignes sont conservées ; 0 désactive.
+        // Les tâches pending et running ne sont jamais supprimées
+        // automatiquement. Valeur absente, null, invalide ou négative :
+        // défaut (7 jours, 200 tâches, 1 Mio).
+        'job_retention' => [
+            'days' => 7,
+            'max_jobs' => 200,
+            'max_log_bytes' => 1048576,
+        ],
+
         // true (défaut) : toute l'archive est construite dans la requête en
         // cours (ou le processus CLI), sans découpage ni phase d'analyse.
         // false : découpage par requêtes HTTP pour les hébergements qui

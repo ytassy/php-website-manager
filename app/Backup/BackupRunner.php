@@ -18,7 +18,7 @@ final class BackupRunner
         private readonly Configuration $config,
         private readonly BackupConfiguration $backups,
     ) {
-        $this->jobs = new BackupJobStore($config->dataDir());
+        $this->jobs = new BackupJobStore($config->dataDir(), $backups->jobLogMaxBytes());
     }
 
     /** @return array<string, mixed> */
@@ -83,6 +83,7 @@ final class BackupRunner
             $this->jobs->write($job);
             $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
             $this->discardJobTemporary($id);
+            $this->pruneJobHistory();
             $this->dispatchPending(1, true);
             return $this->publicJob($job);
         }
@@ -199,6 +200,7 @@ final class BackupRunner
 
         if ($finished) {
             // Le verrou est libéré : relancer la tâche en attente suivante.
+            $this->pruneJobHistory();
             $this->dispatchPending(1, true);
             return $this->publicJob($job);
         }
@@ -214,6 +216,7 @@ final class BackupRunner
             $this->jobs->clearCancel($id);
             $this->jobs->write($job);
             $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
+            $this->pruneJobHistory();
             $this->dispatchPending(1, true);
             return $this->publicJob($job);
         }
@@ -255,15 +258,70 @@ final class BackupRunner
         $this->jobs->write($job);
         $this->jobs->appendLog($id, 'info', 'Tâche annulée.');
         $this->discardJobTemporary($id);
+        $this->pruneJobHistory();
         $this->dispatchPending(1, true);
         return $this->publicJob($job);
     }
 
-    private function discardJobTemporary(string $id): void
+    /**
+     * Applique la rétention des tâches terminées (âge et nombre) et nettoie
+     * leurs journaux et dossiers temporaires.
+     *
+     * @return array{purged: int, logs: int, temps: int}
+     */
+    public function pruneJobHistory(): array
+    {
+        $result = $this->jobs->prune($this->backups->jobRetentionDays(), $this->backups->jobRetentionMaxJobs());
+        $temps = $this->deleteJobTemporaries($result['ids']);
+        $temps += $this->purgeOrphanJobTemporaries();
+        return ['purged' => count($result['ids']), 'logs' => $result['logs'], 'temps' => $temps];
+    }
+
+    /**
+     * Purge manuelle de toutes les tâches terminées ; les tâches pending et
+     * running sont conservées.
+     *
+     * @return array{purged: int, logs: int, temps: int}
+     */
+    public function purgeJobs(): array
+    {
+        $result = $this->jobs->purgeTerminal();
+        $temps = $this->deleteJobTemporaries($result['ids']);
+        $temps += $this->purgeOrphanJobTemporaries();
+        return ['purged' => count($result['ids']), 'logs' => $result['logs'], 'temps' => $temps];
+    }
+
+    /** @param list<string> $ids */
+    private function deleteJobTemporaries(array $ids): int
+    {
+        $deleted = 0;
+        foreach ($ids as $id) {
+            if ($this->discardJobTemporary($id)) ++$deleted;
+        }
+        return $deleted;
+    }
+
+    private function purgeOrphanJobTemporaries(): int
+    {
+        $dataDir = $this->config->dataDir();
+        $deleted = 0;
+        foreach (glob($dataDir . DIRECTORY_SEPARATOR . 'tmp' . DIRECTORY_SEPARATOR . 'backup-*', GLOB_ONLYDIR) ?: [] as $dir) {
+            if (is_link($dir) || !is_dir($dir)) continue;
+            $id = substr(basename($dir), strlen('backup-'));
+            if (preg_match('/\A[0-9a-f-]{36}\z/', $id) !== 1) continue;
+            if (is_file($dataDir . DIRECTORY_SEPARATOR . 'jobs' . DIRECTORY_SEPARATOR . $id . '.json')) continue;
+            $this->removeTemporaryDirectory($dir);
+            if (!is_dir($dir)) ++$deleted;
+        }
+        return $deleted;
+    }
+
+    private function discardJobTemporary(string $id): bool
     {
         $dir = $this->config->dataDir() . DIRECTORY_SEPARATOR . 'tmp' . DIRECTORY_SEPARATOR . 'backup-' . $id;
-        if (!is_dir($dir)) return;
+        if (!is_dir($dir)) return false;
         $this->removeTemporaryDirectory($dir);
+        return !is_dir($dir);
     }
 
     private function removeTemporaryDirectory(string $dir): void
@@ -324,6 +382,7 @@ final class BackupRunner
     /** @return list<array<string, mixed>> */
     public function jobs(int $limit = 30): array
     {
+        $this->pruneJobHistory();
         $this->dispatchPending();
         return array_map(fn (array $job): array => $this->publicJob($job), $this->jobs->list($limit));
     }

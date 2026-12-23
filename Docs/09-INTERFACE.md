@@ -269,6 +269,9 @@ d’avertissement.
 - Bouton « Annuler » sur les tâches `pending` ou `running` (confirmation
   demandée) ; pendant l'annulation d'une tâche en cours, le bouton affiche
   « Annulation… ».
+- Bouton « Purger » dans l'en-tête de l'historique : supprime toutes les tâches
+  terminées (succès, échec, annulation, interruption) avec confirmation ; les
+  tâches `pending` et `running` sont conservées.
 - Filtres : groupe, statut, période.
 - Pagination.
 - Statuts avec pastille et libellé, pas seulement une couleur.

@@ -6,6 +6,16 @@ projet utilise un versionnement sémantique.
 
 ## [0.9.17] — 2026-12-23
 
+### Ajouté
+
+- Rétention configurable de l’historique des tâches de sauvegarde
+  (`backups.job_retention`) : suppression automatique des tâches terminées par
+  âge (`days`, 7 jours par défaut) et par nombre (`max_jobs`, 200 par défaut),
+  plafond de journal par tâche (`max_log_bytes`, 1 Mio par défaut), purge des
+  journaux, marqueurs et dossiers temporaires orphelins, et bouton « Purger »
+  dans l’historique (action API `backups.jobs.purge`). Les tâches `pending` et
+  `running` sont conservées.
+
 ### Modifié
 
 - Sauvegardes beaucoup plus rapides : parcours des sources par curseur

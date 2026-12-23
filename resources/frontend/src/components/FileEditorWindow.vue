@@ -80,7 +80,16 @@
           <span v-if="activeTab && !activeTab.editable" class="text-warning">lecture seule</span>
         </footer>
 
-        <div class="editor-resize-handle" title="Redimensionner" @pointerdown.stop.prevent="startResize" />
+        <template v-if="!maximized">
+          <div class="editor-resize-handle editor-resize-handle--n" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'n')" />
+          <div class="editor-resize-handle editor-resize-handle--s" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 's')" />
+          <div class="editor-resize-handle editor-resize-handle--e" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'e')" />
+          <div class="editor-resize-handle editor-resize-handle--w" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'w')" />
+          <div class="editor-resize-handle editor-resize-handle--ne" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'ne')" />
+          <div class="editor-resize-handle editor-resize-handle--nw" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'nw')" />
+          <div class="editor-resize-handle editor-resize-handle--se" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'se')" />
+          <div class="editor-resize-handle editor-resize-handle--sw" title="Redimensionner" @pointerdown.stop.prevent="startResize($event, 'sw')" />
+        </template>
       </section>
     </div>
   </Teleport>
@@ -136,6 +145,9 @@ let resizeStartX = 0;
 let resizeStartY = 0;
 let resizeStartWidth = 0;
 let resizeStartHeight = 0;
+let resizeStartLeft = 0;
+let resizeStartTop = 0;
+let resizeDirection = 'se';
 let previousGeometry = null;
 let dirtyPromptOpen = false;
 
@@ -469,25 +481,59 @@ function stopDrag() {
   window.removeEventListener('pointerup', stopDrag);
 }
 
-function startResize(event) {
-  if (event.button !== 0) return;
+function startResize(event, direction = 'se') {
+  if (event.button !== 0 || maximized.value) return;
   resizing.value = true;
+  resizeDirection = direction;
   resizeStartX = event.clientX;
   resizeStartY = event.clientY;
   resizeStartWidth = geometry.width;
   resizeStartHeight = geometry.height;
+  resizeStartLeft = geometry.left;
+  resizeStartTop = geometry.top;
+  const cursors = {
+    n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+    ne: 'nesw-resize', sw: 'nesw-resize', nw: 'nwse-resize', se: 'nwse-resize',
+  };
+  document.body.style.cursor = cursors[direction] ?? '';
+  document.body.style.userSelect = 'none';
   window.addEventListener('pointermove', onResizeMove);
   window.addEventListener('pointerup', stopResize, { once: true });
 }
 
 function onResizeMove(event) {
   if (!resizing.value) return;
-  geometry.width = Math.max(520, Math.min(window.innerWidth - geometry.left, resizeStartWidth + event.clientX - resizeStartX));
-  geometry.height = Math.max(360, Math.min(window.innerHeight - geometry.top, resizeStartHeight + event.clientY - resizeStartY));
+  const minWidth = 520;
+  const minHeight = 360;
+  const deltaX = event.clientX - resizeStartX;
+  const deltaY = event.clientY - resizeStartY;
+
+  if (resizeDirection.includes('e')) {
+    const maxWidth = Math.max(minWidth, window.innerWidth - geometry.left);
+    geometry.width = Math.max(minWidth, Math.min(maxWidth, resizeStartWidth + deltaX));
+  }
+  if (resizeDirection.includes('w')) {
+    const right = Math.min(resizeStartLeft + resizeStartWidth, window.innerWidth);
+    const left = Math.max(0, Math.min(resizeStartLeft + deltaX, right - minWidth));
+    geometry.left = left;
+    geometry.width = right - left;
+  }
+  if (resizeDirection.includes('s')) {
+    const maxHeight = Math.max(minHeight, window.innerHeight - geometry.top);
+    geometry.height = Math.max(minHeight, Math.min(maxHeight, resizeStartHeight + deltaY));
+  }
+  if (resizeDirection.includes('n')) {
+    const bottom = Math.min(resizeStartTop + resizeStartHeight, window.innerHeight);
+    const top = Math.max(0, Math.min(resizeStartTop + deltaY, bottom - minHeight));
+    geometry.top = top;
+    geometry.height = bottom - top;
+  }
 }
 
 function stopResize() {
   resizing.value = false;
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
   window.removeEventListener('pointermove', onResizeMove);
   window.removeEventListener('pointerup', stopResize);
 }
@@ -514,8 +560,8 @@ function onWindowResize() {
   } else {
     geometry.left = Math.max(0, Math.min(geometry.left, window.innerWidth - 160));
     geometry.top = Math.max(0, Math.min(geometry.top, window.innerHeight - 80));
-    geometry.width = Math.min(geometry.width, window.innerWidth);
-    geometry.height = Math.min(geometry.height, window.innerHeight);
+    geometry.width = Math.min(geometry.width, Math.max(0, window.innerWidth - geometry.left));
+    geometry.height = Math.min(geometry.height, Math.max(0, window.innerHeight - geometry.top));
   }
 }
 

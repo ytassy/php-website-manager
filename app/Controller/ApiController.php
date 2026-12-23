@@ -201,6 +201,7 @@ final class ApiController
             'backups.cancel' => $this->cancelBackup($body),
             'backups.job' => $this->backupsRunner()->job($this->requiredString($body, 'id', 36)),
             'backups.jobs' => ['jobs' => $this->backupsRunner()->jobs(30)],
+            'backups.jobs.purge' => $this->purgeBackupJobs(),
             'backups.archives' => ['archives' => $this->backupsRunner()->archives()],
             'restore.inspect' => $this->restore()->inspect($this->requiredString($body, 'archive', 255)),
             'restore.start' => $this->startRestore($body),
@@ -352,6 +353,14 @@ final class ApiController
         $job = $this->backupsRunner()->cancel($id);
         $this->context->audit->record('backups.cancel', 'success', $this->context->auth->requireAccount()->id, ['id' => $id, 'status' => $job['status'] ?? null]);
         return $job;
+    }
+
+    /** @return array{purged: int, logs: int, temps: int} */
+    private function purgeBackupJobs(): array
+    {
+        $result = $this->backupsRunner()->purgeJobs();
+        $this->context->audit->record('backups.jobs.purge', 'success', $this->context->auth->requireAccount()->id, $result);
+        return $result;
     }
 
     /** @param array<string, mixed> $body

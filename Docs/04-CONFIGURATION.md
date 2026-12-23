@@ -331,6 +331,11 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
         'local_days' => 31,
         's3_days' => 90,
     ],
+    'job_retention' => [
+        'days' => 7,
+        'max_jobs' => 200,
+        'max_log_bytes' => 1048576,
+    ],
     'single_step' => true,
     'tmp_min_free_bytes' => 1073741824,
     'definer_policy' => 'strip', // strip | preserve | current_user
@@ -385,6 +390,27 @@ préfixes l'un de l'autre : `files/site` et `files/site/uploads` sont refusés,
 car les deux sources écriraient des entrées ZIP en collision (le builder ignore
 alors silencieusement l'entrée déjà présente). Le contrôle est fait au sens des
 segments : `files` et `files2` restent autorisés.
+
+`backups.job_retention` contrôle l'historique des tâches de sauvegarde
+(`var/jobs/*.json` et leurs journaux `var/jobs/logs/*.jsonl`) :
+
+- `days` : supprime toute tâche qui n'est ni `pending` ni `running` lorsque sa
+  date de fin (ou, à défaut, son dernier heartbeat ou sa création) dépasse N
+  jours ; `0` désactive ce critère ;
+- `max_jobs` : ne conserve que les N tâches terminées les plus récentes ; `0`
+  désactive ce critère ;
+- `max_log_bytes` : plafonne chaque journal de tâche en conservant ses
+  dernières lignes ; `0` désactive ce plafond.
+
+Les tâches `pending` et `running` ne sont jamais supprimées automatiquement.
+La purge est appliquée à la fin d'une tâche et lors du chargement de
+l'historique ; supprimer une tâche retire aussi son journal, son marqueur
+d'annulation et son dossier temporaire `var/tmp/backup-<id>`. Le bouton
+**Purger** du panneau des sauvegardes et l'action API `backups.jobs.purge`
+suppriment immédiatement toutes les tâches terminées (succès, échec,
+annulation, interruption). Valeurs
+absentes, `null`, invalides ou négatives : défauts 7 jours, 200 tâches et
+1 Mio.
 
 `single_step` (true par défaut) construit toute l'archive dans la requête en
 cours, sans découpage : c'est le mode le plus rapide. Le mettre à `false`
@@ -725,6 +751,7 @@ return [
         ],
         'integrity_key' => 'à-remplacer-32-caracteres-minimum',
         'retention' => ['local_days' => 31, 's3_days' => 90],
+        'job_retention' => ['days' => 7, 'max_jobs' => 200, 'max_log_bytes' => 1048576],
         'single_step' => true,
         'step_seconds' => 50,
         'time_margin_seconds' => 20,

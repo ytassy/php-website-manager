@@ -338,6 +338,7 @@ files: fichiers[]
 | `backups.start` | `{group}` | Tâche, `dispatch` (`cli`, `loopback`, `manual`), `run_url`, `cli`. |
 | `backups.jobs` | `{}` | Dernières tâches ; relance au passage les tâches `pending`. |
 | `backups.job` | `{id}` | État complet et journal ; `run_url` si `pending`, `interrupted` ou `failed`. |
+| `backups.jobs.purge` | `{}` | Purge toutes les tâches terminées (succès, échec, annulation, interruption) ; renvoie `{purged, logs, temps}`. Les tâches `pending` et `running` sont conservées. |
 
 | `backups.archives` | `{}` | Archives locales (nom, taille, date, groupe, chiffrement). |
 | `backups.services` | `{}` | Disques S3 et canaux de notification, sans secret. |
