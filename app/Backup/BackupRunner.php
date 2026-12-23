@@ -122,19 +122,25 @@ final class BackupRunner
             };
 
             $lastBeat = 0.0;
-            $progress = function (string $phase, string $message) use (&$job, &$lastBeat, $id, $checkCancel): void {
+            $progress = function (string $phase, string $message, ?array $progress = null) use (&$job, &$lastBeat, $id, $checkCancel): void {
                 $checkCancel();
                 $job['phase'] = $phase;
+                if (is_array($progress)) {
+                    $job['progress'] = $progress;
+                }
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
                 $this->jobs->appendLog($id, 'info', $message);
                 $lastBeat = microtime(true);
             };
-            $heartbeat = function () use (&$job, &$lastBeat, $checkCancel): void {
+            $heartbeat = function (?array $progress = null) use (&$job, &$lastBeat, $checkCancel): void {
                 $checkCancel();
                 $now = microtime(true);
-                if ($now - $lastBeat < 5.0) return;
+                if ($now - $lastBeat < 2.0) return;
                 $lastBeat = $now;
+                if (is_array($progress)) {
+                    $job['progress'] = $progress;
+                }
                 $job['heartbeat_at'] = gmdate('c');
                 $this->jobs->write($job);
             };
@@ -357,7 +363,13 @@ final class BackupRunner
         if ($s3 !== null && !($s3['ok'] ?? false)) {
             $job['status'] = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
         }
-        $job['progress'] = ['percent' => 100, 'bytes_done' => (int) ($result['bytes'] ?? 0), 'items_done' => (int) ($result['files'] ?? 0), 'items_total' => (int) ($result['files'] ?? 0)];
+        $job['progress'] = [
+            'percent' => 100,
+            'bytes_done' => (int) ($result['bytes'] ?? 0),
+            'bytes_total' => (int) ($result['bytes'] ?? 0),
+            'items_done' => (int) ($result['files'] ?? 0),
+            'items_total' => (int) ($result['files'] ?? 0),
+        ];
         $job['finished_at'] = gmdate('c');
         $job['heartbeat_at'] = gmdate('c');
         $job['warnings'] = array_values(array_unique(array_merge(

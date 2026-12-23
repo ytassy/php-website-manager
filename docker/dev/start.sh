@@ -125,6 +125,11 @@ return [
         'integrity_key' => '${WM_DEV_BACKUP_INTEGRITY}',
         'retention' => ['local_days' => 31],
         'single_step' => true,
+        'verification' => [
+            'strict' => true,
+            'recent_files' => 'ignore',
+            'on_missing' => 'fail',
+        ],
         'tmp_min_free_bytes' => 0,
         'definer_policy' => 'strip',
         'groups' => [

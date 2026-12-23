@@ -344,6 +344,11 @@ absente est ouverte en texte brut. `.htaccess` et les fichiers sans extension
     'time_margin_seconds' => 20,
     'files_per_step' => 20000,
     'bytes_per_step' => 1073741824,
+    'verification' => [
+        'strict' => true,
+        'recent_files' => 'ignore', // ignore | require
+        'on_missing' => 'fail',     // fail | warn
+    ],
     'groups' => [
         'site-principal' => [
             'label' => 'Site principal',
@@ -424,6 +429,46 @@ reprend au prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs
 par défaut : 50 s par étape, 20 s de marge sous `max_execution_time`, 20 000
 fichiers et 1 Gio. Valeurs acceptées : `step_seconds` de 1 à 300,
 `files_per_step` de 10 à 200 000, `bytes_per_step` de 1 Mio à 16 Gio.
+
+#### Vérification de fin de sauvegarde
+
+Avant toute publication, un **contrôle rapide** est toujours effectué : le
+ZIP est relu et comparé au manifeste. Il vérifie le nombre de fichiers et les
+octets décompressés de chaque source, les totaux généraux, les entrées en
+doublon et les entrées qui ne dépendent d'aucune source déclarée. Une
+incohérence fait échouer la sauvegarde : aucune archive n'est publiée.
+
+Le réglage `backups.verification` contrôle la **vérification stricte**, qui
+relit en plus les sources locales après la collecte :
+
+- `strict` (booléen, `true` par défaut) : active la relecture des sources
+  locales et compare chaque fichier présent sur le disque aux entrées du ZIP.
+  `false` conserve uniquement le contrôle rapide.
+- `recent_files` : traitement des fichiers modifiés ou créés après le début
+  de la sauvegarde :
+  - `ignore` (défaut) : ils ne sont pas exigés dans l'archive, pour éviter
+    qu'un fichier créé pendant la sauvegarde (cache, upload) ne la fasse
+    échouer ;
+  - `require` : ils sont exigés comme les autres, ce qui garantit une
+    photographie complète mais peut échouer sur un site actif.
+- `on_missing` : comportement lorsqu'un fichier attendu est absent de
+  l'archive :
+  - `fail` (défaut) : la sauvegarde échoue, rien n'est publié ;
+  - `warn` : l'archive est publiée avec le statut `partial`, un avertissement
+    dans la tâche et dans le manifeste.
+
+Les sources incomplètes (`complete=false`), optionnelles ou disparues du
+disque au moment de la vérification ne sont pas contrôlées par la
+vérification stricte : le contrôle rapide garantit déjà que ce qui est dans
+l'archive correspond au manifeste. La vérification stricte ajoute un parcours
+de métadonnées des sources (comme la phase d'analyse) ; elle peut être
+désactivée si la vitesse prime sur cette garantie.
+
+La construction comprend aussi une **phase d'analyse** préalable qui compte
+les fichiers et octets des sources `dir` (curseur reprenable). Elle sert à
+afficher une progression précise (analyse, collecte, finalisation) et des
+totaux fichiers/octets ; le coût est un parcours de métadonnées `lstat`, sans
+lecture des fichiers.
 
 #### Source `dir`
 
@@ -758,6 +803,11 @@ return [
         'time_margin_seconds' => 20,
         'files_per_step' => 20000,
         'bytes_per_step' => 1073741824,
+        'verification' => [
+            'strict' => true,
+            'recent_files' => 'ignore',
+            'on_missing' => 'fail',
+        ],
         'groups' => [
             'site' => [
                 'label' => 'Site',

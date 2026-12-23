@@ -91,6 +91,11 @@ final class BackupConfigurationTest extends TestCase
         self::assertSame(20000, $backups->filesPerStep());
         self::assertSame(1073741824, $backups->bytesPerStep());
         self::assertTrue($backups->singleStep());
+        self::assertSame([
+            'strict' => true,
+            'recent_files' => 'ignore',
+            'on_missing' => 'fail',
+        ], $backups->verification());
 
         $values = $this->sample();
         $values['backups']['step_seconds'] = 999;
@@ -140,6 +145,39 @@ final class BackupConfigurationTest extends TestCase
         self::assertSame(50, $honored->stepSeconds());
         self::assertSame(20000, $honored->filesPerStep());
         self::assertSame(1073741824, $honored->bytesPerStep());
+    }
+
+    public function testVerificationOptionsAreReadAndFallBackSafely(): void
+    {
+        $values = $this->sample();
+        $values['backups']['verification'] = [
+            'strict' => false,
+            'recent_files' => 'require',
+            'on_missing' => 'warn',
+        ];
+        $values['backups']['groups'] = [
+            'site_demo' => [
+                'label' => 'Site',
+                'enabled' => true,
+                'sources' => [[
+                    'type' => 'dir',
+                    'id' => 'fichiers',
+                    'label' => 'Fichiers',
+                    'path' => '/srv/site',
+                    'archive_path' => 'files/site',
+                ]],
+            ],
+        ];
+        $configured = (new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2))))->verification();
+        self::assertSame(['strict' => false, 'recent_files' => 'require', 'on_missing' => 'warn'], $configured);
+
+        $values['backups']['verification'] = [
+            'strict' => 'oui',
+            'recent_files' => 'inconnu',
+            'on_missing' => 'inconnu',
+        ];
+        $fallback = (new BackupConfiguration(Configuration::fromArray($values, dirname(__DIR__, 2))))->verification();
+        self::assertSame(['strict' => true, 'recent_files' => 'ignore', 'on_missing' => 'fail'], $fallback);
     }
 
     /** @param list<array<string, mixed>> $sources */

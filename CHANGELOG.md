@@ -4,6 +4,29 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.19] — 2026-12-23
+
+### Ajouté
+
+- Contrôle rapide systématique de fin de sauvegarde : relecture du
+  répertoire central du ZIP et comparaison au manifeste (nombre de fichiers
+  et octets par source, totaux, doublons, entrées hors source).
+- Vérification stricte optionnelle (`backups.verification.strict`, activée
+  par défaut) : relecture des sources locales à la fin pour détecter un
+  fichier absent de l'archive. Politiques configurables `recent_files`
+  (`ignore` / `require`) et `on_missing` (`fail` / `warn`).
+- Phase d'analyse réintroduite avant la collecte pour connaître les volumes
+  et alimenter une barre de progression précise par source, y compris
+  pendant une collecte en un seul appel (heartbeat avec progression vivante).
+- Progression de la source base de données par table (export en cours,
+  tables terminées / total), sans attendre la fin complète du dump.
+
+### Modifié
+
+- Refactoring de la construction d'archive : parcours des dossiers extrait
+  dans `BackupDirectoryWalker`, contrôles extraits dans
+  `BackupArchiveVerifier`, accès de configuration factorisés.
+
 ## [0.9.18] — 2026-12-23
 
 ### Ajouté

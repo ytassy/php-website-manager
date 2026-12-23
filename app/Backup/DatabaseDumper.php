@@ -20,8 +20,12 @@ final class DatabaseDumper
         $this->source = $source;
     }
 
-    /** @param callable|null $heartbeat
-     *  @return array<string, mixed> */
+    /**
+     * @param callable(int,int,int,?string):void|null $heartbeat
+     *        reçoit les tables terminées, le total, les lignes exportées et la
+     *        table en cours.
+     * @return array<string, mixed>
+     */
     public function dump(?callable $heartbeat = null): array
     {
         $host = (string) ($this->source['host'] ?? '127.0.0.1');
@@ -81,6 +85,10 @@ final class DatabaseDumper
             $includes = $this->source['include_tables'] ?? null;
             $excludes = $this->source['exclude_tables'] ?? [];
             $excludes = is_array($excludes) ? $excludes : [];
+
+            // Filtre les tables avant l'export pour connaître le total et
+            // annoncer une progression par table.
+            $pendingTables = [];
             foreach ($all as $row) {
                 $name = (string) $row[0];
                 $kind = strtoupper((string) ($row[1] ?? 'BASE TABLE'));
@@ -89,6 +97,20 @@ final class DatabaseDumper
                 if ($kind === 'VIEW') {
                     $views[] = $name;
                     continue;
+                }
+                $pendingTables[] = $row;
+            }
+
+            $tablesTotal = count($pendingTables);
+            $tablesDone = 0;
+            if ($heartbeat !== null) {
+                $heartbeat(0, $tablesTotal, $totalRows, isset($pendingTables[0][0]) ? (string) $pendingTables[0][0] : null);
+            }
+
+            foreach ($pendingTables as $row) {
+                $name = (string) $row[0];
+                if ($heartbeat !== null) {
+                    $heartbeat($tablesDone, $tablesTotal, $totalRows, $name);
                 }
                 $quoted = $this->quoteIdentifier($pdo, $name);
                 $status = $pdo->query('SHOW TABLE STATUS LIKE ' . $pdo->quote($name))->fetch();
@@ -107,7 +129,6 @@ final class DatabaseDumper
                     $columns[] = (string) $col['Field'];
                 }
                 $startOffset = ftell($jsonl);
-                if ($heartbeat !== null) $heartbeat();
                 $tableRecord = [
                     'type' => 'table', 'name' => $name, 'columns' => $columns,
                     'sql' => base64_encode($createSql), 'engine' => $engine,
@@ -142,7 +163,9 @@ final class DatabaseDumper
                     $batch[] = '(' . implode(',', $sqlValues) . ')';
                     ++$rowCount;
                     ++$totalRows;
-                    if ($heartbeat !== null && $totalRows % 100 === 0) $heartbeat();
+                    if ($heartbeat !== null && $totalRows % 100 === 0) {
+                        $heartbeat($tablesDone, $tablesTotal, $totalRows, $name);
+                    }
                     if (count($batch) >= 100) {
                         fwrite($sql, 'INSERT INTO ' . $quoted . ' (' . implode(',', array_map(static fn (string $c): string => '`' . str_replace('`', '``', $c) . '`', $columns)) . ') VALUES ' . implode(',', $batch) . ";\n");
                         $batch = [];
@@ -153,6 +176,10 @@ final class DatabaseDumper
                 }
                 $endOffset = ftell($jsonl);
                 $tables[] = ['name' => $name, 'columns' => $columns, 'row_count' => $rowCount, 'header_offset' => $startOffset, 'rows_offset' => $rowsOffset, 'end_offset' => $endOffset];
+                ++$tablesDone;
+                if ($heartbeat !== null) {
+                    $heartbeat($tablesDone, $tablesTotal, $totalRows, null);
+                }
             }
             foreach ($views as $view) {
                 $quoted = $this->quoteIdentifier($pdo, $view);

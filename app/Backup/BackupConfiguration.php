@@ -311,8 +311,7 @@ final class BackupConfiguration
 
     public function tmpMinFreeBytes(): int
     {
-        $value = $this->backups['tmp_min_free_bytes'] ?? 0;
-        return is_int($value) && $value >= 0 ? $value : 0;
+        return $this->intOption('tmp_min_free_bytes', 0, 0, PHP_INT_MAX);
     }
 
     /** Construit toute l'archive dans la requête en cours (pas de découpage). */
@@ -325,29 +324,68 @@ final class BackupConfiguration
     /** Durée de travail visée par requête HTTP pour construire une archive. */
     public function stepSeconds(): int
     {
-        $value = $this->backups['step_seconds'] ?? 50;
-        return is_int($value) ? max(1, min(300, $value)) : 50;
+        return $this->intOption('step_seconds', 50, 1, 300);
     }
 
     /** Marge conservée sous max_execution_time. */
     public function timeMarginSeconds(): int
     {
-        $value = $this->backups['time_margin_seconds'] ?? 20;
-        return is_int($value) ? max(0, min(120, $value)) : 20;
+        return $this->intOption('time_margin_seconds', 20, 0, 120);
     }
 
     /** Nombre de fichiers ajoutés avant de rendre la main. */
     public function filesPerStep(): int
     {
-        $value = $this->backups['files_per_step'] ?? 20000;
-        return is_int($value) ? max(10, min(200000, $value)) : 20000;
+        return $this->intOption('files_per_step', 20000, 10, 200000);
     }
 
     /** Volume ajouté avant de rendre la main. */
     public function bytesPerStep(): int
     {
-        $value = $this->backups['bytes_per_step'] ?? 1073741824;
-        return is_int($value) ? max(1048576, min(17179869184, $value)) : 1073741824;
+        return $this->intOption('bytes_per_step', 1073741824, 1048576, 17179869184);
+    }
+
+    /**
+     * Réglages de la vérification de fin de sauvegarde.
+     *
+     * Le contrôle rapide est toujours actif. `strict` active en plus la
+     * relecture des sources locales :
+     *  - `recent_files` : `ignore` (défaut) tolère les fichiers modifiés après
+     *    le début de la sauvegarde, `require` exige leur présence ;
+     *  - `on_missing` : `fail` (défaut) fait échouer la sauvegarde,
+     *    `warn` publie l'archive en statut partiel avec un avertissement.
+     *
+     * @return array{strict:bool,recent_files:string,on_missing:string}
+     */
+    public function verification(): array
+    {
+        $verification = is_array($this->backups['verification'] ?? null) ? $this->backups['verification'] : [];
+        $strict = $verification['strict'] ?? true;
+        $recent = $verification['recent_files'] ?? BackupArchiveVerifier::RECENT_IGNORE;
+        $missing = $verification['on_missing'] ?? BackupArchiveVerifier::MISSING_FAIL;
+
+        return [
+            'strict' => is_bool($strict) ? $strict : true,
+            'recent_files' => in_array($recent, [BackupArchiveVerifier::RECENT_IGNORE, BackupArchiveVerifier::RECENT_REQUIRE], true)
+                ? $recent
+                : BackupArchiveVerifier::RECENT_IGNORE,
+            'on_missing' => in_array($missing, [BackupArchiveVerifier::MISSING_FAIL, BackupArchiveVerifier::MISSING_WARN], true)
+                ? $missing
+                : BackupArchiveVerifier::MISSING_FAIL,
+        ];
+    }
+
+    /**
+     * Lit un entier de configuration en le bornant, en retombant sur la valeur
+     * par défaut si le type est incorrect.
+     */
+    private function intOption(string $key, int $default, int $min, int $max): int
+    {
+        $value = $this->backups[$key] ?? $default;
+        if (!is_int($value)) {
+            return $default;
+        }
+        return max($min, min($max, $value));
     }
 
     /** @param mixed $path */

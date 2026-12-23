@@ -346,12 +346,12 @@ return [
         ],
 
         // true (défaut) : toute l'archive est construite dans la requête en
-        // cours (ou le processus CLI), sans découpage ni phase d'analyse.
+        // cours (ou le processus CLI), sans découpage.
         // false : construction par étapes bornées (une étape par requête HTTP
         // ou par invocation CLI), pour les hébergements qui coupent les
         // requêtes longues. Les trois réglages suivants ne s'appliquent alors
         // qu'à ce mode.
-        'single_step' => true,
+        'single_step' => false,
         // Durée visée par étape HTTP (bornée aussi par
         // max_execution_time - time_margin_seconds si disponible).
         'step_seconds' => 50,
@@ -364,6 +364,25 @@ return [
         'tmp_min_free_bytes' => 1073741824,
         // Politique des DEFINER SQL : strip | current_user | preserve.
         'definer_policy' => 'strip',
+
+        // Vérification de fin de sauvegarde.
+        // Le contrôle rapide (manifeste <-> entrées ZIP : nombre de fichiers,
+        // octets, doublons, entrées orphelines) est toujours effectué.
+        // La vérification stricte relit en plus les sources locales à la fin
+        // et compare chaque fichier présent sur le disque au contenu du ZIP.
+        'verification' => [
+            // true = vérification stricte activée ; false = contrôle rapide seul.
+            'strict' => true,
+            // Fichiers modifiés/créés après le début de la sauvegarde :
+            //  - ignore : ne pas exiger leur présence dans l'archive (défaut) ;
+            //  - require : exiger leur présence, comme les autres fichiers.
+            'recent_files' => 'ignore',
+            // Fichier attendu absent de l'archive :
+            //  - fail : la sauvegarde échoue, aucune archive n'est publiée (défaut) ;
+            //  - warn : l'archive est publiée en statut « partiel » avec un
+            //    avertissement visible dans la tâche et le manifeste.
+            'on_missing' => 'fail',
+        ],
 
         'groups' => [
             // Clé = identifiant du groupe : 1 à 40 caractères, minuscules,

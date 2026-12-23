@@ -39,20 +39,23 @@ Déclenchements supportés :
 1. Création de la tâche (UI/CLI/URL)
 2. Préflight : configuration, verrous, espace disque, capacités, connexions
 3. Dossier temporaire privé
-4. Collecte :
+4. Analyse : comptage des fichiers et octets des sources `dir` (curseur
+   reprenable), pour la progression et les totaux affichés
+5. Collecte :
    a. dossiers → entrées ZIP
    b. base → JSONL canonique + export SQL
    c. IMAP → miroir incrémental → entrées ZIP
    d. Drive → miroir incrémental → entrées ZIP
    e. GSC → fichiers CSV/JSONL → entrées ZIP
-6. Manifeste + fermeture ZIP
-7. Chiffrement global éventuel (enveloppe ZIP AES-256) puis vérification :
-   taille + SHA-256
-8. Publication locale atomique + sidecar
-9. Upload S3 (optionnel) + vérification
-10. Rétention locale et S3
-11. Notifications
-12. Nettoyage temporaire, statut final et journal
+6. Vérification stricte optionnelle des sources locales
+7. Manifeste + fermeture ZIP
+8. Contrôle rapide du manifeste et des entrées ZIP, puis chiffrement global
+   éventuel (enveloppe ZIP AES-256) et vérification taille + SHA-256
+9. Publication locale atomique + sidecar
+10. Upload S3 (optionnel) + vérification
+11. Rétention locale et S3
+12. Notifications
+13. Nettoyage temporaire, statut final et journal
 ```
 
 ### 3.1 Préflight
@@ -231,7 +234,8 @@ Une tâche annulée n'envoie pas de notification et n'est pas relançable.
 ### 4.5 Construction découpée et reprise
 
 Par défaut (`single_step=true`), toute l'archive est construite dans la requête
-en cours (ou le processus CLI), sans phase d'analyse ni réouverture du ZIP.
+en cours (ou le processus CLI), sans réouverture du ZIP. La phase d'analyse
+précède la collecte dans tous les modes.
 Avec `single_step=false`, la construction est découpée en **étapes bornées**.
 Chaque requête HTTP ou invocation CLI n'effectue qu'une étape : le worker
 s'arrête avant `max_execution_time` (marge de 20 s), referme le ZIP et
@@ -242,6 +246,11 @@ l'étape suivante est relancée par loopback, CLI, cron ou lien signé.
   exactement là où la précédente s'est arrêtée, sans relire les fichiers déjà
   archivés (coût linéaire). Les entrées déjà présentes dans le ZIP après un
   arrêt brutal sont retrouvées via un index construit une fois par étape.
+- La barre de progression suit l'analyse (0–10 %), la collecte (10–90 %,
+  proportionnelle aux octets ou fichiers de la source en cours) puis la
+  finalisation (95 %). Un heartbeat met à jour la progression pendant une
+  longue collecte, même en mode `single_step`. Pour une source `database`,
+  la collecte avance par table terminée (`tables_done / tables_total`).
 - Un groupe contient au plus une source `dir` et une source `database` : la
   restauration ne cible qu'un dossier et une base.
 - Les `archive_path` des sources d'un groupe sont validés avant la collecte :
@@ -477,15 +486,26 @@ par défaut de `addEmptyDir()` avec un vrai mode `0777`.
 
 ### 5.6 Vérification
 
+Avant fermeture, si `backups.verification.strict` est actif :
+
+1. parcours des sources locales (mêmes exclusions, limites et liens ignorés
+   que la collecte) ;
+2. chaque fichier présent sur le disque doit avoir une entrée dans le ZIP ;
+3. selon `recent_files`, les fichiers modifiés après le démarrage sont
+   tolérés (`ignore`) ou exigés (`require`) ;
+4. selon `on_missing`, un fichier manquant bloque la publication (`fail`) ou
+   produit une archive `partial` avec avertissement (`warn`).
+
 Après fermeture :
 
-1. `fstat` : taille > 0 ;
-2. SHA-256 du fichier complet ;
-3. relecture de l'index ZIP et du manifeste ;
-4. contrôle que le nombre d'entrées et les totaux déclarés sont cohérents ;
-5. test de lecture du début de l'entrée chiffrée si le chiffrement est actif ;
-6. écriture du sidecar ;
-7. renommage atomique.
+1. **contrôle rapide systématique** : relecture du manifeste, comptage par
+   source des fichiers et octets décompressés, contrôle des totaux, des
+   doublons et des entrées hors source ;
+2. `fstat` : taille > 0 et SHA-256 du fichier final ;
+3. test de lecture du début de l'enveloppe chiffrée si le chiffrement est
+   actif ;
+4. écriture du sidecar HMAC ;
+5. renommage atomique.
 
 Un échec à l'une de ces étapes empêche la publication et l'upload S3.
 
