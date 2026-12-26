@@ -1,10 +1,10 @@
 <template>
-  <div class="system-page">
-    <header class="page-heading">
+  <div class="page system-page">
+    <header class="page__header">
       <div>
-        <p class="page-eyebrow">Système</p>
-        <h1 class="page-title">Journal et audit</h1>
-        <p class="page-subtitle">Derniers événements applicatifs et actions sensibles.</p>
+        <p class="page__eyebrow">Système</p>
+        <h1>Journal et audit</h1>
+        <p class="page__subtitle">Derniers événements applicatifs et actions sensibles.</p>
       </div>
       <div class="d-flex gap-2">
         <button type="button" class="btn btn-outline-secondary" :disabled="loading" @click="load"><i class="bi bi-arrow-clockwise" aria-hidden="true" /> Actualiser</button>
@@ -13,7 +13,7 @@
     </header>
 
     <div v-if="error" class="alert alert-warning">{{ error }}</div>
-    <div class="btn-group mb-3">
+    <div class="btn-group align-self-start" role="group" aria-label="Type de journal">
       <button type="button" class="btn" :class="type === 'app' ? 'btn-primary' : 'btn-outline-secondary'" @click="type = 'app'; load()">Journal</button>
       <button type="button" class="btn" :class="type === 'audit' ? 'btn-primary' : 'btn-outline-secondary'" @click="type = 'audit'; load()">Audit</button>
     </div>
