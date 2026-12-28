@@ -13,19 +13,15 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
 
 ## Aperçu
 
-<p align="center">
-  <a href="Docs/images/dashboard1.webp" target="_blank" rel="noopener noreferrer">
-    <img src="Docs/images/dashboard1.webp" alt="Tableau de bord" width="100%">
-  </a>
-  <br><strong>Tableau de bord</strong>
-</p>
+| Tableau de bord |
+| :---: |
+| <img src="Docs/images/dashboard1.webp" alt="Tableau de bord" width="100%"> |
 
-<p align="center">
-  <a href="Docs/images/backups1.webp" target="_blank" rel="noopener noreferrer">
-    <img src="Docs/images/backups1.webp" alt="Sauvegardes" width="100%">
-  </a>
-  <br><strong>Sauvegardes</strong>
-</p>
+
+| Sauvegardes |
+| :---: |
+| <img src="Docs/images/backups1.webp" alt="Sauvegardes" width="100%"> |
+
 
 | Gestionnaire de fichiers | Éditeur de fichiers |
 | :---: | :---: |
