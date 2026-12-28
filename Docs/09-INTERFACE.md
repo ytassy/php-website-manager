@@ -90,6 +90,11 @@ neutres, qui regroupe des rubriques repliables (« menu ») :
   Un encart explique l’hébergement mutualisé : construction par étapes,
   reprise automatique par loopback, et conseil d’un cron `&pending=1` toutes
   les 5 à 15 minutes pour garantir l’aboutissement sans recréer de tâches ;
+- « Téléchargement des sauvegardes (NAS) » : présente l’API lecture seule
+  `backups.php`, la déclaration des jetons
+  `security.backup_download_tokens` (`id`, `hash`, `groups`, `enabled`) et le
+  client PHP autonome `tools/download_backups/`, avec des liens vers le
+  dossier et sa notice sur GitHub ;
 - « Recommandations de sécurité » : protection HTTP Basic/IP des points
   d’entrée et exposition limitée au dossier `public/`.
 

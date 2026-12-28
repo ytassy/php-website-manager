@@ -241,6 +241,72 @@
                 <button
                   type="button"
                   class="dashboard-install__toggle"
+                  :aria-expanded="downloadsOpen ? 'true' : 'false'"
+                  aria-controls="install-downloads"
+                  @click="downloadsOpen = !downloadsOpen"
+                >
+                  <span><i class="bi bi-download" aria-hidden="true" /> Téléchargement des sauvegardes (NAS)</span>
+                  <i class="bi" :class="downloadsOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true" />
+                </button>
+                <div v-show="downloadsOpen" id="install-downloads" class="dashboard-install__content">
+                  <p class="mb-2">
+                    L’API en lecture seule <code>backups.php</code> permet à un NAS ou à une autre
+                    machine de récupérer les archives locales et leurs métadonnées. Le client PHP
+                    autonome (PHP 8.3+) est fourni dans
+                    <code>tools/download_backups/</code>.
+                  </p>
+                  <p class="mb-1"><strong>Client et documentation :</strong></p>
+                  <ul class="dashboard-install__notes mb-2">
+                    <li>
+                      <a :href="toolsUrl" target="_blank" rel="noopener noreferrer">
+                        <i class="bi bi-github" aria-hidden="true" /> Dossier tools/download_backups sur GitHub
+                      </a>
+                    </li>
+                    <li>
+                      <a :href="toolsReadmeUrl" target="_blank" rel="noopener noreferrer">
+                        <i class="bi bi-book" aria-hidden="true" /> Notice d’utilisation
+                      </a>
+                    </li>
+                  </ul>
+                  <p class="mb-1">
+                    L’API est désactivée par défaut. Déclarez un jeton dans
+                    <code>security.backup_download_tokens</code> :
+                  </p>
+                  <div class="dashboard-install__code">
+                    <code>php -r "define('TOKEN', bin2hex(random_bytes(32))); echo 'Token: ' . TOKEN, PHP_EOL, 'Hash: ' . hash('sha256', TOKEN), PHP_EOL;"</code>
+                  </div>
+                  <p class="mb-1 text-muted small">Affiche le jeton sur la première ligne, son hash sur la seconde.</p>
+                  <pre class="dashboard-install__snippet"><code>'backup_download_tokens' => [
+    [
+        'id' => 'synology',
+        'hash' => 'hash-sha256-issu-de-la-commande',
+        'groups' => ['*'],
+        'enabled' => true,
+    ],
+],</code></pre>
+                  <ul class="dashboard-install__notes mb-2">
+                    <li><code>groups</code> limite les archives récupérables ; <code>['*']</code> autorise tous les groupes.</li>
+                    <li>Le jeton est transmis dans un en-tête, jamais dans l’URL.</li>
+                    <li>Sans jeton déclaré, l’API est désactivée. Le jeton en clair se place dans le <code>conf.php</code> du client, côté NAS.</li>
+                  </ul>
+                  <p class="mb-1">Configuration rapide du client :</p>
+                  <div class="dashboard-install__code">
+                    <code>cp tools/download_backups/conf.example.php tools/download_backups/conf.php</code>
+                    <code>php tools/download_backups/get.php --dry-run</code>
+                    <code>php tools/download_backups/get.php --keep=30 --min-age-days=7</code>
+                  </div>
+                  <ul class="dashboard-install__notes mb-0">
+                    <li>Le client télécharge les archives et leurs métadonnées et vérifie leur intégrité.</li>
+                    <li><code>keep</code> conserve N archives récentes par groupe (<code>0</code> = désactivé) ; <code>min_age_days</code> protège les plus récentes.</li>
+                    <li>La suppression roulante est locale au NAS et ne touche pas au serveur.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <div class="dashboard-install__item">
+                <button
+                  type="button"
+                  class="dashboard-install__toggle"
                   :aria-expanded="securityOpen ? 'true' : 'false'"
                   aria-controls="install-security"
                   @click="securityOpen = !securityOpen"
@@ -342,8 +408,11 @@ const ui = useUiStore();
 const info = ref(null);
 const loadingInfo = ref(false);
 const cronOpen = ref(false);
+const downloadsOpen = ref(false);
 const securityOpen = ref(false);
 const cronBaseUrl = `${window.location.origin}${boot.base_path || ''}/runjobs.php?token=<jeton worker>`;
+const toolsUrl = 'https://github.com/ytassy/php-website-manager/tree/main/tools/download_backups';
+const toolsReadmeUrl = 'https://github.com/ytassy/php-website-manager/blob/main/tools/download_backups/README.md';
 
 async function loadInfo() {
   loadingInfo.value = true;
