@@ -29,6 +29,9 @@
 /tools/download_backups/conf.php
 /tools/download_backups/backups/
 
+# Sources d'images non versionnées
+/Docs/images/originales/
+
 # Outils
 .phpunit.result.cache
 .phpunit.cache/

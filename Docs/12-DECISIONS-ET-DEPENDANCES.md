@@ -359,7 +359,8 @@ est explicitement écarté. PHPMailer (LGPL-2.1) est évité au profit de
 | `bootstrap-icons` | MIT | Icônes. |
 | `codemirror`, `@codemirror/lang-*` | MIT | Éditeur : PHP, HTML, XML, CSS, Sass, JS/TS, JSON, Markdown, YAML, SQL. |
 | `@codemirror/legacy-modes` | MIT | Mode Apache Conf pour `.htaccess`. |
-| `sharp` | Apache-2.0 | Génération des favicons et icônes PWA (dev/CI). |
+| `sharp` | Apache-2.0 | Génération des favicons, icônes PWA et captures d’écran (dev/CI). |
+| `playwright-core` | Apache-2.0 | Automatisation des captures d’écran du README (dev). |
 
 Pas de jQuery, pas de Font Awesome, pas de CDN, pas de Google Fonts.
 

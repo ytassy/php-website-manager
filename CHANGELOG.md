@@ -17,6 +17,10 @@ projet utilise un versionnement sémantique.
 - Tableau de bord : rubrique « Installation » documentant l’API de
   téléchargement des sauvegardes et le client PHP, avec un lien vers les
   scripts dans le dépôt GitHub.
+- README : galerie de captures d’écran WebP des principales pages de
+  l’interface.
+- Script `npm run screenshots` pour régénérer les captures du README
+  (Playwright, connexion 2FA automatique, conversion WebP).
 
 ### Modifié
 

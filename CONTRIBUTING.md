@@ -13,6 +13,26 @@
 
 Les secrets de développement sont générés dans `docker/dev/.env` (ignoré).
 
+## Captures d'écran du README
+
+Avec l'environnement de développement lancé :
+
+```bash
+npm run screenshots
+```
+
+Le script se connecte au compte `admin`, récupère le code 2FA dans Mailpit,
+capture les principales pages avec un navigateur headless et met à jour
+`Docs/images/*.webp` (qualité 50). Les PNG originaux sont écrits dans
+`Docs/images/originales/`, ignoré par Git.
+
+Il utilise les dépendances Node installées par `start.sh` et un navigateur
+Chromium, Chrome ou Brave local. Pour en imposer un :
+
+```bash
+WM_SCREENSHOT_BROWSER=/usr/bin/brave-browser npm run screenshots
+```
+
 ## Vérifications avant PR
 
 `app.dev=true` affiche les warnings PHP dans le navigateur ; ne jamais

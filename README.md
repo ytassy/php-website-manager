@@ -11,6 +11,20 @@ Gestionnaire de fichiers en ligne et gestionnaire de sauvegardes pour sites web,
 
 Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale. La restauration depuis S3 est hors v1.
 
+## Aperçu
+
+| Tableau de bord | Gestionnaire de fichiers |
+| :---: | :---: |
+| <img src="Docs/images/dashboard1.webp" alt="Tableau de bord" width="100%"> | <img src="Docs/images/files1.webp" alt="Gestionnaire de fichiers" width="100%"> |
+
+| Éditeur de fichiers | Sauvegardes |
+| :---: | :---: |
+| <img src="Docs/images/files2.webp" alt="Éditeur de fichiers" width="100%"> | <img src="Docs/images/backups1.webp" alt="Sauvegardes" width="100%"> |
+
+| Restauration | Mon compte |
+| :---: | :---: |
+| <img src="Docs/images/restauration1.webp" alt="Restauration" width="100%"> | <img src="Docs/images/mon_compte1.webp" alt="Mon compte" width="100%"> |
+
 ## Fonctionnalités
 
 - **Gestionnaire de fichiers** inspiré d'un explorateur de bureau :
