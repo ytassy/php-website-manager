@@ -2,9 +2,12 @@
 
 ## 1. Principes
 
-- Une seule API JSON : `public/api.php`.
+- Une API JSON principale : `public/api.php`.
+- Un point d'entrée séparé, en lecture seule et à jeton, pour le
+  téléchargement des sauvegardes : `public/backups.php` (voir §11).
 - Même origine uniquement, aucune CORS.
-- Session obligatoire pour tout ce qui n'est pas la page de connexion.
+- Session obligatoire pour tout ce qui n'est pas la page de connexion, sauf
+  les points d'entrée à jeton (`runjobs.php`, `backups.php`).
 - CSRF obligatoire pour toute mutation.
 - Aucun secret renvoyé.
 - Aucune action lente non bornée : les sauvegardes et les restaurations
@@ -28,7 +31,8 @@ Cookie: wm_session=…
 - Aucun `PATCH`, `PUT` ou `DELETE` en v1 (simplicité de l'hébergement et des
   proxys).
 - Les URLs ne contiennent jamais de secret, sauf le jeton du worker
-  (`runjobs.php`), qui est un point d'entrée distinct.
+  (`runjobs.php`), qui est un point d'entrée distinct. Le jeton de
+  téléchargement des sauvegardes est transmis par en-tête, jamais en URL.
 
 Paramètres spéciaux :
 
@@ -479,7 +483,64 @@ GET|POST /runjobs.php?token=<jeton>&job=<uuid>
   (avec `--group` pour restreindre la reprise), `--job`, `--list`, `--status`,
   `--verbose`.
 
-## 11. Limites et validation
+## 11. Téléchargement des sauvegardes (`backups.php`)
+
+Point d'entrée distinct, sans session ni CSRF, en lecture seule sur les
+archives locales. Voir [`06-SAUVEGARDES.md`](06-SAUVEGARDES.md) §5.7.
+
+```http
+GET /backups.php?action=list
+Authorization: Bearer <jeton>
+
+GET /backups.php?action=download&archive=<nom>.zip
+Authorization: Bearer <jeton>
+
+GET /backups.php?action=sidecar&archive=<nom>.zip
+Authorization: Bearer <jeton>
+```
+
+- Jeton dédié dans `security.backup_download_tokens` (haché SHA-256, portée
+  `groups`, `enabled`). Liste vide = API désactivée (`404`). Jeton absent ou
+  invalide = `401`. `X-API-Token` est accepté en plus de
+  `Authorization: Bearer`, notamment derrière HTTP Basic.
+- `action=list` renvoie :
+
+```json
+{
+  "ok": true,
+  "data": {
+    "archives": [
+      {
+        "name": "site-principal_2026-12-28__02-00-00.zip",
+        "size": 123456789,
+        "mtime": "2026-12-28T02:01:00+00:00",
+        "group": "site-principal",
+        "sha256": "…",
+        "encrypted": true,
+        "has_sidecar": true
+      }
+    ]
+  },
+  "request_id": "a1b2c3"
+}
+```
+
+- La liste et les téléchargements sont filtrés par la portée `groups` du
+  jeton. Une archive sans sidecar de groupe connu n'est incluse que pour le
+  groupe `*`.
+- `action=download` renvoie le ZIP en flux (`Content-Length`,
+  `Content-Disposition: attachment`) ; `action=sidecar` renvoie le
+  `.meta.json`.
+- `GET` uniquement. Codes : `400` action ou nom invalide, `401` jeton
+  absent/invalide, `404` fonctionnalité désactivée, archive introuvable ou
+  hors portée, `405` méthode, `429` trop de tentatives.
+- Aucune CORS, aucun cookie, aucun secret dans l'URL. Les téléchargements
+  sont audités avec l'identifiant du jeton.
+
+Le client PHP autonome associé se trouve dans
+[`../tools/download_backups/`](../tools/download_backups/README.md).
+
+## 12. Limites et validation
 
 | Élément | Limite par défaut |
 | --- | --- |
@@ -499,7 +560,7 @@ bootstrap. Les limites PHP réelles (`upload_max_filesize`, `post_max_size`,
 `memory_limit`, `max_execution_time`) sont détectées et signalées si elles sont
 inférieures.
 
-## 12. Pagination
+## 13. Pagination
 
 - Paramètres : `page` (1-index), `size` (max 500, défaut 200), `sort`,
   `direction`.
@@ -508,7 +569,7 @@ inférieures.
 - Les listes d'archives et de tâches sont paginées côté serveur.
 - Les journaux utilisent un `offset` en octets ou un `cursor` opaque.
 
-## 13. Idempotence et concurrence
+## 14. Idempotence et concurrence
 
 - `auth.logout`, `files.favorite.remove`, `backups.archive.download` (lecture)
   sont idempotents.
@@ -522,7 +583,7 @@ inférieures.
 - Les opérations multi-fichiers ne sont pas transactionnelles au niveau du
   système de fichiers ; les résultats détaillés sont la référence.
 
-## 14. Exemples
+## 15. Exemples
 
 ### Connexion avec 2FA
 
@@ -565,7 +626,7 @@ curl … -d '{"action":"restore.start", …}'
 curl … -d '{"action":"restore.step","id":"<restore_id>"}'
 ```
 
-## 15. Compatibilité et évolution
+## 16. Compatibilité et évolution
 
 - Le champ `schema` du bootstrap et le `format_version` des archives sont
   indépendants de la version de l'API.

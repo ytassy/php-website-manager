@@ -102,6 +102,7 @@ return [
 | `users_file` | string | `__DIR__ . '/users.json'` | Fichier des comptes. |
 | `max_users` | int | `20` | Nombre maximal de comptes. |
 | `worker_tokens` | list | `[]` | Jetons d'exécution URL, hachés et à portée. |
+| `backup_download_tokens` | list | `[]` | Jetons en lecture seule de l'API de téléchargement des sauvegardes, hachés et à portée. |
 
 Exemple de jeton :
 
@@ -128,7 +129,30 @@ première ligne, son hash sur la seconde) :
 php -r "define('TOKEN', bin2hex(random_bytes(32))); echo TOKEN, PHP_EOL, hash('sha256', TOKEN), PHP_EOL;"
 ```
 
-#### 3.2.1 Double authentification par Telegram
+#### 3.2.1 Jetons de téléchargement des sauvegardes
+
+`security.backup_download_tokens` protège `public/backups.php`. Chaque entrée
+est stockée hachée (SHA-256), avec une portée de groupes et un état :
+
+```php
+'backup_download_tokens' => [
+    [
+        'id' => 'synology',
+        'hash' => 'sha256_hex_du_jeton', // hash('sha256', $jeton)
+        'groups' => ['*'],               // ou ['site-principal']
+        'enabled' => true,
+    ],
+],
+```
+
+La liste vide désactive l'API (`404`). Le jeton en clair se conserve
+uniquement dans la configuration du client
+([`../tools/download_backups/README.md`](../tools/download_backups/README.md)).
+Il est transmis par `Authorization: Bearer` ou `X-API-Token`, jamais dans
+l'URL. La génération du jeton et de son hash utilise la même commande que
+pour `worker_tokens`.
+
+#### 3.2.2 Double authentification par Telegram
 
 La méthode Telegram est optionnelle et se choisit par compte. Deux modes sont
 disponibles :
@@ -764,6 +788,7 @@ return [
         'worker_tokens' => [
             ['id' => 'url', 'hash' => 'à-remplacer', 'groups' => ['*'], 'enabled' => true],
         ],
+        'backup_download_tokens' => [],
     ],
     'mail' => [
         'transport' => 'smtp',

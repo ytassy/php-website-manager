@@ -26,6 +26,8 @@
 # Environnement local
 /docker/dev/.env
 /docker/dev/containers_datas/
+/tools/download_backups/conf.php
+/tools/download_backups/backups/
 
 # Outils
 .phpunit.result.cache

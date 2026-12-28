@@ -27,7 +27,7 @@ final class Configuration
 
     private const SECURITY_KEYS = [
         'app_key', 'https', 'trusted_hosts', 'session', 'login', 'two_factor',
-        'users_file', 'max_users', 'worker_tokens',
+        'users_file', 'max_users', 'worker_tokens', 'backup_download_tokens',
     ];
 
     private const MAIL_KEYS = ['transport', 'smtp', 'from'];
@@ -200,6 +200,7 @@ final class Configuration
             throw new ConfigurationException('security.users_file ne doit pas être dans public/.');
         }
         $maxUsers = self::int($security, 'max_users', 20, 1, 1000);
+        $backupDownloadTokens = self::normalizeBackupDownloadTokens($security['backup_download_tokens'] ?? []);
 
         $transport = self::string($mail, 'transport', 'mail', 1, 16);
         if (!in_array($transport, ['smtp', 'mail'], true)) {
@@ -262,6 +263,7 @@ final class Configuration
         ];
         $normalized['security']['users_file'] = $usersFile;
         $normalized['security']['max_users'] = $maxUsers;
+        $normalized['security']['backup_download_tokens'] = $backupDownloadTokens;
         $normalized['mail']['transport'] = $transport;
         $normalized['mail']['from'] = ['address' => $fromAddress, 'name' => $fromName];
         $normalized['mail']['smtp'] = $smtp;
@@ -468,6 +470,12 @@ final class Configuration
         return (int) $this->values['security']['max_users'];
     }
 
+    /** @return list<array{id:string, hash:string, groups:list<string>, enabled:bool}> */
+    public function backupDownloadTokens(): array
+    {
+        return $this->values['security']['backup_download_tokens'];
+    }
+
     /** @return array<string, mixed> */
     public function mail(): array
     {
@@ -489,6 +497,67 @@ final class Configuration
     public function all(): array
     {
         return $this->values;
+    }
+
+    /**
+     * @return list<array{id:string, hash:string, groups:list<string>, enabled:bool}>
+     */
+    private static function normalizeBackupDownloadTokens(mixed $value): array
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            throw new ConfigurationException('security.backup_download_tokens doit être une liste.');
+        }
+
+        $tokens = [];
+        $ids = [];
+        foreach ($value as $index => $entry) {
+            $section = 'security.backup_download_tokens[' . $index . ']';
+            if (!is_array($entry) || array_is_list($entry)) {
+                throw new ConfigurationException($section . ' doit être un objet.');
+            }
+            self::assertKnownKeys($entry, ['id', 'hash', 'groups', 'enabled'], $section);
+
+            $id = self::string($entry, 'id', '', 1, 80);
+            if (preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,79}\z/', $id) !== 1) {
+                throw new ConfigurationException('Identifiant de jeton invalide : ' . $id . '.');
+            }
+            if (isset($ids[$id])) {
+                throw new ConfigurationException('Identifiant de jeton en double : ' . $id . '.');
+            }
+            $ids[$id] = true;
+
+            $hash = self::string($entry, 'hash', '', 64, 64);
+            if (preg_match('/\A[a-f0-9]{64}\z/i', $hash) !== 1) {
+                throw new ConfigurationException('Hash SHA-256 invalide pour le jeton ' . $id . '.');
+            }
+
+            $rawGroups = $entry['groups'] ?? ['*'];
+            if (!is_array($rawGroups) || !array_is_list($rawGroups) || $rawGroups === []) {
+                throw new ConfigurationException('Groupes invalides pour le jeton ' . $id . '.');
+            }
+            $groups = [];
+            foreach ($rawGroups as $group) {
+                if (!is_string($group)
+                    || ($group !== '*' && preg_match('/\A[a-z0-9][a-z0-9_-]{0,39}\z/', $group) !== 1)) {
+                    throw new ConfigurationException('Groupe invalide pour le jeton ' . $id . '.');
+                }
+                if (!in_array($group, $groups, true)) {
+                    $groups[] = $group;
+                }
+            }
+            if (in_array('*', $groups, true) && count($groups) !== 1) {
+                throw new ConfigurationException('Le groupe * doit être seul pour le jeton ' . $id . '.');
+            }
+
+            $tokens[] = [
+                'id' => $id,
+                'hash' => strtolower($hash),
+                'groups' => $groups,
+                'enabled' => self::bool($entry, 'enabled', true),
+            ];
+        }
+
+        return $tokens;
     }
 
     /**

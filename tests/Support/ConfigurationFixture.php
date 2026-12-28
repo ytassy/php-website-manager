@@ -38,6 +38,7 @@ final class ConfigurationFixture
                 'users_file' => $root . '/config/users.json',
                 'max_users' => 20,
                 'worker_tokens' => [],
+                'backup_download_tokens' => [],
             ],
             'mail' => [
                 'transport' => 'mail',

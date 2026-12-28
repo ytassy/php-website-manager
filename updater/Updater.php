@@ -449,6 +449,7 @@ final class Updater
         $this->copyPublic($base . '/public');
         $this->copyConfig($base . '/config');
         $this->copyRootFiles($base);
+        $this->copyTools($base . '/tools');
         @chmod($this->root . '/bin/wm', 0755);
 
         $this->state['step'] = 5;
@@ -982,6 +983,32 @@ final class Updater
             }
             $this->copyFile($from, $this->root . '/' . $entry);
         }
+    }
+
+    /**
+     * Les outils sont mis à jour sans toucher à conf.php ni aux archives
+     * téléchargées localement par l'utilisateur.
+     */
+    private function copyTools(string $source): void
+    {
+        if (!is_dir($source)) {
+            return;
+        }
+        $destination = $this->root . '/tools';
+        $this->ensureDirectory($destination, 0755);
+        $this->copyTreeFiltered($source, $destination, static function (string $relative): bool {
+            if ($relative === 'download_backups/conf.php') {
+                return false;
+            }
+            if (str_starts_with($relative, 'download_backups/backups/')) {
+                return false;
+            }
+            $base = basename($relative);
+            if ($base === '.sync.lock' || str_contains($base, '.part.')) {
+                return false;
+            }
+            return true;
+        });
     }
 
     /**

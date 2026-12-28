@@ -208,6 +208,36 @@ return [
          *   ],
          */
         'worker_tokens' => [],
+        /*
+         * Jetons de l'API de téléchargement des sauvegardes (lecture seule).
+         *
+         * Point d'entrée : backups.php (préfixé par app.base_path).
+         *   GET /backups.php?action=list
+         *   GET /backups.php?action=download&archive=<nom>.zip
+         *   GET /backups.php?action=sidecar&archive=<nom>.zip
+         *
+         * Le jeton est transmis dans l'en-tête Authorization: Bearer <jeton>,
+         * ou X-API-Token: <jeton> (utile derrière une authentification HTTP
+         * Basic). Il n'est jamais accepté dans l'URL.
+         *
+         * Chaque entrée est stockée HACHÉE (SHA-256), comme worker_tokens :
+         *   id      : libellé libre (ex. « synology »).
+         *   hash    : hash('sha256', $jeton), jamais le jeton en clair.
+         *   groups  : groupes autorisés ; ['*'] pour tous, sinon par exemple
+         *             ['site-principal']. Les archives sans sidecar ou dont le
+         *             groupe n'est pas autorisé sont invisibles.
+         *   enabled : true par défaut ; false désactive l'entrée.
+         *
+         * Liste vide = API désactivée (réponse 404).
+         *
+         * Générer un jeton et son hash :
+         *   php -r "define('TOKEN', bin2hex(random_bytes(32))); echo TOKEN, PHP_EOL, hash('sha256', TOKEN), PHP_EOL;"
+         *
+         * Un client PHP autonome d'exemple est fourni dans
+         * tools/download_backups/ (voir README.md). Copier conf.example.php
+         * vers conf.php, puis y placer le jeton en clair.
+         */
+        'backup_download_tokens' => [],
     ],
 
     'mail' => [

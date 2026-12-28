@@ -171,8 +171,8 @@ identifiant de session dans les URL.
 - Les téléchargements `GET` exigent la session ; ils ne sont pas protégés par
   CSRF (lecture seule), mais `Cache-Control: no-store` et
   `X-Content-Type-Options: nosniff` s'appliquent.
-- Le worker `runjobs.php` n'utilise pas la session : il utilise un jeton dédié
-  (voir §9).
+- Le worker `runjobs.php` et l'API de téléchargement `backups.php`
+  n'utilisent pas la session : ils utilisent des jetons dédiés (voir §9).
 
 En-têtes renvoyés par les points d'entrée :
 
@@ -348,8 +348,9 @@ nommer ses groupes de façon neutre.
 
 - Toutes les réponses `Content-Type: application/json; charset=utf-8`,
   `Cache-Control: no-store`.
-- Authentification par session ; aucune clé API générale en v1 (le worker a la
-  sienne, à portée limitée).
+- Authentification par session pour l'API générale ; aucune clé API globale.
+  Le worker et le téléchargement des sauvegardes ont leurs points d'entrée et
+  leurs jetons distincts, à portée limitée.
 - `POST` uniquement pour les mutations ; `GET` pour les lectures et
   téléchargements.
 - Corps JSON limité (1 Mo par défaut) ; uploads multipart séparés.
@@ -370,6 +371,10 @@ nommer ses groupes de façon neutre.
 - Jeton global d'URL : 32 octets aléatoires, stocké **haché** (SHA-256) dans la
   configuration, avec une portée (`groups` ou `*`). Comparaison
   `hash_equals`, longueur et format vérifiés.
+- Jeton de téléchargement des sauvegardes : 32 octets aléatoires, stocké
+  **haché** (SHA-256) dans `security.backup_download_tokens`, avec un `id`,
+  une portée `groups` et `enabled`. Liste vide = API désactivée. Il ne permet
+  que de lister et télécharger les archives de sa portée.
 - Jeton interne de tâche : 32 octets, généré à la création de la tâche,
   stocké haché dans le fichier de tâche, valable 15 minutes. Il ne permet que
   l'exécution de cette tâche et reste accepté pour compatibilité.
@@ -381,8 +386,10 @@ nommer ses groupes de façon neutre.
 - Aucun jeton dans un journal, un message de notification ou une URL de
   navigation ordinaire. Deux exceptions contrôlées : le jeton global, visible
   dans l'URL d'exécution, et la capacité signée renvoyée dans
-  `run_url`/`worker_url`. HTTPS, la rotation de `app_key` et des jetons worker
-  sont recommandés ; le lien ne doit pas être partagé.
+  `run_url`/`worker_url`. Le jeton de téléchargement n'est jamais accepté dans
+  l'URL : il passe par `Authorization: Bearer` ou `X-API-Token`. HTTPS, la
+  rotation de `app_key` et des jetons sont recommandés ; les liens ne doivent
+  pas être partagés.
 
 ### 9.2 Accès web
 
@@ -399,14 +406,33 @@ nommer ses groupes de façon neutre.
 - Un jeton global peut exécuter les groupes de sa portée ou les tâches en
   attente ; un jeton de tâche ne peut exécuter que sa tâche.
 
-### 9.3 CLI
+### 9.3 Téléchargement des sauvegardes
+
+- `backups.php` est un point d'entrée en lecture seule, sans session ni CSRF.
+- `GET` uniquement ; liste des archives (`action=list`), téléchargement
+  (`action=download`) et sidecar (`action=sidecar`).
+- La liste de jetons vide renvoie `404` (fonctionnalité désactivée). Sans
+  jeton valide, réponse `401` ; les échecs sont limités par IP.
+- Le jeton est comparé haché avec `hash_equals` ; les noms d'archives sont
+  filtrés par le même motif strict que l'API et les liens symboliques sont
+  refusés.
+- La portée `groups` est vérifiée avant de lister une archive ou de la servir.
+  Une archive sans sidecar de groupe connu n'est visible qu'avec le groupe `*`.
+- Téléchargements audités (jeton, archive, taille, IP) ; aucun jeton ni
+  chemin absolu dans les journaux.
+- Streaming direct sans charger l'archive en mémoire, `Cache-Control:
+  no-store`, `Content-Length` et en-têtes de téléchargement.
+- Si HTTP Basic protège le dossier, le client envoie Basic dans
+  `Authorization` et le jeton dans `X-API-Token`.
+
+### 9.4 CLI
 
 - Vérification `PHP_SAPI === 'cli'`.
 - Exécution sous l'utilisateur de l'application, jamais root.
 - Les commandes de maintenance qui modifient les comptes ou la configuration
   demandent une confirmation ou un argument explicite.
 
-### 9.4 Utilitaire de mise à jour
+### 9.5 Utilitaire de mise à jour
 
 - Page PHP autonome dans `public/updater_<16 hex>/` ; l’URL aléatoire réduit
   la découverte mais ne remplace pas HTTP Basic/IP.
@@ -439,6 +465,7 @@ nommer ses groupes de façon neutre.
 | Clés Google | `config/credentials/*.json` | Jamais API, jamais dans une archive. |
 | SMTP | `Configuration.php` | Jamais API. |
 | Jetons URL | Hash dans `Configuration.php` | Jamais API. |
+| Jeton de téléchargement des sauvegardes | Hash SHA-256 dans `Configuration.php` (`security.backup_download_tokens`) | Jamais API/UI/log ; jeton en clair côté client. |
 | Sessions | `var/sessions/` | Cookie uniquement. |
 | Mots de passe utilisateurs | `config/users.json` (hachés) | Jamais API. |
 
@@ -520,6 +547,9 @@ nommer ses groupes de façon neutre.
   Le navigateur demande alors Basic avant l'écran de connexion ; les clients
   API, scripts et crons doivent envoyer l'en-tête `Authorization`. Le worker
   `runjobs.php` conserve son jeton et peut aussi être restreint par IP.
+  `backups.php` possède son propre jeton ; s'il est inclus dans une protection
+  Basic, le client envoie aussi `X-API-Token` (voir
+  [`../tools/download_backups/README.md`](../tools/download_backups/README.md)).
 - Les exemples Apache prêts à adapter (Basic, IP, Alias, HTTPS) sont
   commentés dans `public/.htaccess`. Ne pas décommenter sans tester la
   connexion, l'API, la 2FA et le worker.

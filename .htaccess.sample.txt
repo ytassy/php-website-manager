@@ -35,7 +35,7 @@ Options -Indexes -MultiViews
     RewriteEngine On
 
     # Dossiers privés et .git : 404, sans redirection.
-    RewriteRule ^(?:app|bin|config|docker|scripts|tests|var|vendor|Docs|resources|updater|\.git)(?:/|$) - [R=404,L,NC]
+    RewriteRule ^(?:app|bin|config|docker|scripts|tests|tools|var|vendor|Docs|resources|updater|\.git)(?:/|$) - [R=404,L,NC]
 
     # /manager-xxxxxx/public/... n'est pas une URL publique : 404, sans redirection.
     RewriteRule ^public(?:/|$) - [R=404,L,NC]

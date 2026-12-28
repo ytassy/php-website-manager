@@ -88,6 +88,7 @@ return [
         'users_file' => dirname(__DIR__) . '/config/users.json',
         'max_users' => 20,
         'worker_tokens' => [],
+        'backup_download_tokens' => [],
     ],
     'mail' => [
         'transport' => 'smtp',

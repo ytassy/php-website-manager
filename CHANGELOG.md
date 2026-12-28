@@ -4,6 +4,25 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.22] — 2026-12-28
+
+### Ajouté
+
+- API de téléchargement des sauvegardes locales (`public/backups.php`), en
+  lecture seule, protégée par des jetons dédiés avec portée par groupe.
+- Client PHP autonome `tools/download_backups/` (PHP 8.3+) : liste,
+  téléchargement des archives et de leurs métadonnées, vérification de
+  l’intégrité et rétention locale par groupe avec âge minimum de conservation.
+- Tableau de bord : rubrique « Installation » documentant l’API de
+  téléchargement des sauvegardes et le client PHP, avec un lien vers les
+  scripts dans le dépôt GitHub.
+
+### Modifié
+
+- Environnement Docker de développement : ports hôtes décalés à partir de
+  9000 (application `9000`, Vite `9001`, Mailpit `9002`, SMTP `9003`,
+  MariaDB `9004`, LocalStack S3 `9005`).
+
 ## [0.9.21] — 2026-12-23
 
 ### Modifié

@@ -54,6 +54,11 @@ DirectoryIndex index.php
 #    aussi être protégé par IP ou Basic si le cron le permet ; ne jamais
 #    désactiver le jeton au profit d'un simple chemin secret.
 #
+#    backups.php (téléchargement des sauvegardes) possède son propre jeton en
+#    lecture seule (security.backup_download_tokens). S'il est protégé par
+#    HTTP Basic, le client envoie Basic dans Authorization et le jeton dans
+#    X-API-Token. Ne jamais accepter ce jeton dans l'URL.
+#
 # 5. Toujours servir l'application en HTTPS. Les identifiants Basic et les
 #    jetons circulent dans les en-têtes : sans TLS, ils sont interceptables.
 #

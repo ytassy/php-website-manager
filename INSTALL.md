@@ -256,6 +256,30 @@ ouvrir `https://exemple.fr/manager-xxxxxx/`. Voir
 inscriptible). Un montage externe est accepté. Prévoir l’espace disque pour les
 archives temporaires et finales.
 
+## Téléchargement des sauvegardes
+
+Un point d’entrée en lecture seule, `public/backups.php`, permet à un NAS ou
+une autre machine de récupérer les archives locales et leurs métadonnées. Il est
+désactivé par défaut ; activer un jeton dans
+`security.backup_download_tokens` (hash SHA-256, portée par groupes,
+`groups => ['*']` pour tout autoriser). Le jeton est transmis par
+`Authorization: Bearer` ou `X-API-Token`, jamais dans l’URL.
+
+Le client PHP autonome (PHP 8.3+) se trouve dans
+[`tools/download_backups/`](tools/download_backups/README.md). Il télécharge
+les archives et leurs métadonnées, vérifie leur intégrité et propose une
+rétention locale par groupe (`keep`) avec un âge minimum de conservation
+(`min_age_days`).
+
+Pour une commande ponctuelle ou un cron :
+
+```bash
+cp tools/download_backups/conf.example.php tools/download_backups/conf.php
+chmod 600 tools/download_backups/conf.php
+php tools/download_backups/get.php --dry-run
+php tools/download_backups/get.php --keep=30 --min-age-days=7
+```
+
 ## Tâches et cron
 
 Aucun planificateur interne n’est fourni. Un cron externe peut appeler :

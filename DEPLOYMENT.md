@@ -47,8 +47,8 @@ Le script :
 
 1. installe les dépendances PHP de production (`--no-dev`) ;
 2. construit les assets Vite ;
-3. copie `app/`, `bin/`, `public/`, `vendor/`, la configuration d’exemple et les
-   documents publics ;
+3. copie `app/`, `bin/`, `public/`, `tools/`, `vendor/`, la configuration
+   d’exemple et les documents publics ;
 4. crée `build/php-website-manager-<version>.zip` et son SHA-256.
 
 > Le build local remplace le `vendor/` de développement par le vendor de

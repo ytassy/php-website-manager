@@ -181,4 +181,46 @@ final class ConfigurationTest extends TestCase
         $this->expectException(ConfigurationException::class);
         Configuration::fromArray($values, $this->temp->path());
     }
+
+    public function testBackupDownloadTokensDefaultToEmpty(): void
+    {
+        $config = Configuration::fromArray($this->values(), $this->temp->path());
+
+        self::assertSame([], $config->backupDownloadTokens());
+    }
+
+    public function testBackupDownloadTokensAreNormalized(): void
+    {
+        $values = $this->values();
+        $values['security']['backup_download_tokens'] = [
+            ['id' => 'nas', 'hash' => strtoupper(str_repeat('a', 64))],
+            ['id' => 'site-a', 'hash' => str_repeat('b', 64), 'groups' => ['site-a'], 'enabled' => false],
+        ];
+        $config = Configuration::fromArray($values, $this->temp->path());
+
+        self::assertSame([
+            ['id' => 'nas', 'hash' => str_repeat('a', 64), 'groups' => ['*'], 'enabled' => true],
+            ['id' => 'site-a', 'hash' => str_repeat('b', 64), 'groups' => ['site-a'], 'enabled' => false],
+        ], $config->backupDownloadTokens());
+    }
+
+    public function testBackupDownloadTokenHashMustBeSha256(): void
+    {
+        $values = $this->values();
+        $values['security']['backup_download_tokens'] = [
+            ['id' => 'nas', 'hash' => 'pas-un-hash'],
+        ];
+        $this->expectException(ConfigurationException::class);
+        Configuration::fromArray($values, $this->temp->path());
+    }
+
+    public function testBackupDownloadTokenStarMustBeAlone(): void
+    {
+        $values = $this->values();
+        $values['security']['backup_download_tokens'] = [
+            ['id' => 'nas', 'hash' => str_repeat('a', 64), 'groups' => ['*', 'site-a']],
+        ];
+        $this->expectException(ConfigurationException::class);
+        Configuration::fromArray($values, $this->temp->path());
+    }
 }

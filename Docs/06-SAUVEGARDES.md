@@ -510,6 +510,24 @@ Après fermeture :
 
 Un échec à l'une de ces étapes empêche la publication et l'upload S3.
 
+### 5.7 Téléchargement distant (NAS)
+
+- Les archives locales publiées dans `archive_dir` peuvent être récupérées
+  par un client distant via `public/backups.php`, sans session ni CSRF.
+- Jeton dédié `security.backup_download_tokens` (hachage SHA-256, portée
+  `groups`, `enabled`), transmis par `Authorization: Bearer` ou
+  `X-API-Token`. Liste vide = API désactivée.
+- Actions `action=list`, `action=download&archive=…` et
+  `action=sidecar&archive=…` ; seules les archives de la portée du jeton sont
+  visibles. Les archives sans sidecar de groupe connu sont réservées au
+  jeton `*`.
+- Le client autonome `tools/download_backups/` (PHP 8.3+)
+  télécharge les ZIP et leurs sidecars, vérifie taille et SHA-256, écrit
+  atomiquement et peut appliquer une rétention locale par groupe avec un âge
+  minimum de conservation.
+- La rétention locale du client ne supprime jamais rien sur le serveur et ne
+  retélécharge pas les archives sorties de sa rétention.
+
 ## 6. Base de données
 
 ### 6.1 Exigences et privilèges

@@ -33,6 +33,9 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.
 - **Sauvegardes** de dossiers de site, bases de données, boîtes IMAP, documents
   Google Drive et données Google Search Console.
+- **Téléchargement des sauvegardes locales** vers un NAS ou une autre machine :
+  API lecture seule à jeton dédié et client PHP autonome, avec rétention
+  locale par groupe et âge minimum de conservation.
 - **Archives ZIP chiffrées** (AES-256), avec export SQL classique et format
   JSONL pour une restauration progressive.
 - **Envoi S3** compatible Amazon, Scaleway, OVH, MinIO, etc.
