@@ -23,6 +23,11 @@ projet utilise un versionnement sémantique.
   9000 (application `9000`, Vite `9001`, Mailpit `9002`, SMTP `9003`,
   MariaDB `9004`, LocalStack S3 `9005`).
 
+### Corrigé
+
+- Mise à jour de `nesbot/carbon` (3.15.2 → 3.17.0) et `symfony/translation`
+  (7.4.26 → 7.4.27) pour corriger deux avis de sécurité Composer.
+
 ## [0.9.21] — 2026-12-23
 
 ### Modifié
