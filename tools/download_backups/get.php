@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 /**
  * Télécharge les nouvelles sauvegardes locales de l'application.
- * PHP 8.3+ requis ; aucun vendor, aucune dépendance Composer.
+ * PHP 8.3+ requis.
  */
 
 require __DIR__ . '/lib.php';
 require __DIR__ . '/lib_api.php';
 require __DIR__ . '/lib_store.php';
+require __DIR__ . '/lib_notify.php';
 
 /** @param list<string> $argv
  *  @return array<string, mixed>
@@ -56,12 +57,15 @@ TXT;
 
 $exitCode = 0;
 $lock = null;
+$config = null;
+$dryRun = true;
 try {
     $options = wm_cli_options($argv ?? []);
     if (isset($options['help'])) {
         echo wm_cli_usage();
         exit(0);
     }
+    $dryRun = isset($options['dry-run']);
 
     $configPath = isset($options['config'])
         ? (string) $options['config']
@@ -83,7 +87,6 @@ try {
         $config[$key] = (int) $value;
     }
 
-    $dryRun = isset($options['dry-run']);
     if (!$dryRun) {
         wm_store_ensure_directory($config['destination']);
         $lock = @fopen($config['destination'] . DIRECTORY_SEPARATOR . '.sync.lock', 'c');
@@ -165,7 +168,7 @@ try {
                 ++$upToDate;
             }
         } catch (Throwable $error) {
-            $errors[] = $archive['name'];
+            $errors[] = $archive['name'] . ' : ' . $error->getMessage();
             fwrite(STDERR, '[' . date('Y-m-d H:i:s') . '] Échec ' . $archive['name'] . ' : ' . $error->getMessage() . "\n");
         }
     }
@@ -174,6 +177,20 @@ try {
     if ($errors !== []) {
         fwrite(STDERR, "Suppression roulante ignorée en raison d’erreurs de téléchargement.\n");
         $exitCode = 1;
+        if (!$dryRun && $config !== null && wm_notify_is_configured($config)) {
+            $details = implode(' ; ', array_slice($errors, 0, 5));
+            if (count($errors) > 5) {
+                $details .= ' ; …';
+            }
+            wm_notify_dispatch(
+                $config,
+                true,
+                wm_notify_failure_message(
+                    $config['destination'],
+                    count($errors) . ' archive(s) en erreur : ' . $details,
+                ),
+            );
+        }
     } elseif ($config['keep'] > 0) {
         $removed = wm_store_prune($config, $dryRun, $retained);
         foreach ($removed as $name) {
@@ -190,9 +207,29 @@ try {
         $skippedRetention,
         count($removed),
     ));
+    if ($exitCode === 0 && !$dryRun && $config !== null && wm_notify_is_configured($config)) {
+        wm_notify_dispatch(
+            $config,
+            false,
+            wm_notify_success_message($config['destination'], [
+                'downloaded' => $downloaded,
+                'sidecars' => $sidecars,
+                'up_to_date' => $upToDate,
+                'skipped' => $skippedRetention,
+                'removed' => count($removed),
+            ]),
+        );
+    }
 } catch (Throwable $error) {
     fwrite(STDERR, '[' . date('Y-m-d H:i:s') . '] Erreur : ' . $error->getMessage() . "\n");
     $exitCode = 1;
+    if ($config !== null && !$dryRun && wm_notify_is_configured($config)) {
+        wm_notify_dispatch(
+            $config,
+            true,
+            wm_notify_failure_message((string) $config['destination'], $error->getMessage()),
+        );
+    }
 }
 
 if (is_resource($lock)) {

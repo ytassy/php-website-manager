@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WebsiteManager\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use WebsiteManager\Tests\Support\TempDir;
 
 final class DownloadBackupsClientTest extends TestCase
@@ -16,6 +17,7 @@ final class DownloadBackupsClientTest extends TestCase
         $this->temp = new TempDir();
         require_once dirname(__DIR__, 2) . '/tools/download_backups/lib.php';
         require_once dirname(__DIR__, 2) . '/tools/download_backups/lib_store.php';
+        require_once dirname(__DIR__, 2) . '/tools/download_backups/lib_notify.php';
     }
 
     protected function tearDown(): void
@@ -124,5 +126,71 @@ final class DownloadBackupsClientTest extends TestCase
         self::assertSame([], $removed);
         self::assertFileExists($directory . '/inconnu.zip');
         self::assertFileExists($directory . DIRECTORY_SEPARATOR . $name);
+    }
+
+    public function testNotificationConfigAndChannels(): void
+    {
+        $defaults = wm_conf_notifications(null);
+        self::assertFalse(wm_notify_is_configured(['notifications' => $defaults]));
+        self::assertSame([], wm_notify_send(['notifications' => $defaults], false, 'test'));
+
+        $notifications = wm_conf_notifications([
+            'telegram' => [
+                'enabled' => true,
+                'bot_token' => '123456:abcdefghijklmnopqrstuvwxyz',
+                'chat_id' => '-1001',
+                'error_bot_token' => '987654:zyxwvutsrqponmlkjihgfedcba',
+                'error_chat_id' => '-1002',
+            ],
+            'discord' => [
+                'enabled' => true,
+                'webhook_url' => 'https://discord.example/hook',
+                'username' => 'NAS',
+            ],
+        ]);
+
+        self::assertTrue(wm_notify_is_configured(['notifications' => $notifications]));
+        self::assertSame(
+            ['token' => '987654:zyxwvutsrqponmlkjihgfedcba', 'chat_id' => '-1002'],
+            wm_notify_telegram_target($notifications['telegram'], true),
+        );
+        self::assertSame(
+            ['token' => '123456:abcdefghijklmnopqrstuvwxyz', 'chat_id' => '-1001'],
+            wm_notify_telegram_target($notifications['telegram'], false),
+        );
+        self::assertSame('NAS', $notifications['discord']['username']);
+    }
+
+    public function testNotificationConfigRejectsEnabledTelegramWithoutCredentials(): void
+    {
+        $this->expectException(RuntimeException::class);
+        wm_conf_notifications(['telegram' => ['enabled' => true]]);
+    }
+
+    public function testEnabledChannelRequiresHttpsWebhook(): void
+    {
+        $this->expectException(RuntimeException::class);
+        wm_conf_notifications([
+            'discord' => ['enabled' => true, 'webhook_url' => 'http://example.test/hook'],
+        ]);
+    }
+
+    public function testNotificationMessages(): void
+    {
+        $success = wm_notify_success_message('/data/backups', [
+            'downloaded' => 2,
+            'sidecars' => 3,
+            'up_to_date' => 4,
+            'skipped' => 5,
+            'removed' => 6,
+        ]);
+        self::assertStringContainsString('Téléchargement des sauvegardes terminé — /data/backups', $success);
+        self::assertStringContainsString('Archives téléchargées : 2', $success);
+        self::assertStringContainsString('Métadonnées téléchargées : 3', $success);
+        self::assertStringContainsString('Archives supprimées localement : 6', $success);
+
+        $failure = wm_notify_failure_message('/data/backups', "Erreur\nsur deux lignes");
+        self::assertStringContainsString('Téléchargement des sauvegardes en échec', $failure);
+        self::assertStringContainsString('Erreur : Erreur sur deux lignes', $failure);
     }
 }

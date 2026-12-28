@@ -299,6 +299,7 @@
                     <li>Le client télécharge les archives et leurs métadonnées et vérifie leur intégrité.</li>
                     <li><code>keep</code> conserve N archives récentes par groupe (<code>0</code> = désactivé) ; <code>min_age_days</code> protège les plus récentes.</li>
                     <li>La suppression roulante est locale au NAS et ne touche pas au serveur.</li>
+                    <li>Une notification de succès ou d’échec peut être envoyée sur Telegram, Discord ou Slack.</li>
                   </ul>
                 </div>
               </div>

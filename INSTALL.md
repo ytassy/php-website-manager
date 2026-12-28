@@ -269,7 +269,8 @@ Le client PHP autonome (PHP 8.3+) se trouve dans
 [`tools/download_backups/`](tools/download_backups/README.md). Il télécharge
 les archives et leurs métadonnées, vérifie leur intégrité et propose une
 rétention locale par groupe (`keep`) avec un âge minimum de conservation
-(`min_age_days`).
+(`min_age_days`). Il peut aussi notifier la fin de la synchronisation sur
+Telegram, Discord ou Slack.
 
 Pour une commande ponctuelle ou un cron :
 

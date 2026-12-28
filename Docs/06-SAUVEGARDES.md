@@ -525,6 +525,8 @@ Un échec à l'une de ces étapes empêche la publication et l'upload S3.
   télécharge les ZIP et leurs sidecars, vérifie taille et SHA-256, écrit
   atomiquement et peut appliquer une rétention locale par groupe avec un âge
   minimum de conservation.
+- Le client peut envoyer une notification de succès ou d’échec vers Telegram,
+  Discord et Slack, avec des destinations d’erreur optionnelles.
 - La rétention locale du client ne supprime jamais rien sur le serveur et ne
   retélécharge pas les archives sorties de sa rétention.
 

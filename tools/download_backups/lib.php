@@ -9,7 +9,12 @@ declare(strict_types=1);
 
 /** @return array{
  *     base_url:string, token:string, destination:string, groups:list<string>,
- *     keep:int, min_age_days:int, basic_auth:?string
+ *     keep:int, min_age_days:int, basic_auth:?string,
+ *     notifications: array{
+ *         telegram: array{enabled:bool, bot_token:string, chat_id:string, error_bot_token:string, error_chat_id:string, timeout:int},
+ *         discord: array{enabled:bool, webhook_url:string, error_webhook_url:string, username:string, timeout:int},
+ *         slack: array{enabled:bool, webhook_url:string, error_webhook_url:string, timeout:int}
+ *     }
  * } */
 function wm_conf_load(string $path): array
 {
@@ -90,6 +95,7 @@ function wm_conf_load(string $path): array
     if ($basicAuth !== null && (!is_string($basicAuth) || !str_contains($basicAuth, ':'))) {
         throw new RuntimeException('basic_auth doit valoir null ou "utilisateur:mot_de_passe".');
     }
+    $notifications = wm_conf_notifications($raw['notifications'] ?? null);
 
     return [
         'base_url' => $baseUrl,
@@ -99,7 +105,129 @@ function wm_conf_load(string $path): array
         'keep' => $keep,
         'min_age_days' => $minAgeDays,
         'basic_auth' => $basicAuth,
+        'notifications' => $notifications,
     ];
+}
+
+/**
+ * @return array{
+ *     telegram: array{enabled:bool, bot_token:string, chat_id:string, error_bot_token:string, error_chat_id:string, timeout:int},
+ *     discord: array{enabled:bool, webhook_url:string, error_webhook_url:string, username:string, timeout:int},
+ *     slack: array{enabled:bool, webhook_url:string, error_webhook_url:string, timeout:int}
+ * }
+ */
+function wm_conf_notifications(mixed $raw): array
+{
+    $notifications = [
+        'telegram' => [
+            'enabled' => false,
+            'bot_token' => '',
+            'chat_id' => '',
+            'error_bot_token' => '',
+            'error_chat_id' => '',
+            'timeout' => 5,
+        ],
+        'discord' => [
+            'enabled' => false,
+            'webhook_url' => '',
+            'error_webhook_url' => '',
+            'username' => 'PHP Website Manager',
+            'timeout' => 5,
+        ],
+        'slack' => [
+            'enabled' => false,
+            'webhook_url' => '',
+            'error_webhook_url' => '',
+            'timeout' => 5,
+        ],
+    ];
+    if ($raw === null) {
+        return $notifications;
+    }
+    if (!is_array($raw) || array_is_list($raw)) {
+        throw new RuntimeException('notifications doit être un tableau associatif.');
+    }
+    foreach (['telegram', 'discord', 'slack'] as $name) {
+        if (!array_key_exists($name, $raw)) {
+            continue;
+        }
+        $channel = $raw[$name];
+        if (!is_array($channel) || array_is_list($channel)) {
+            throw new RuntimeException('notifications.' . $name . ' doit être un tableau associatif.');
+        }
+        $enabled = $channel['enabled'] ?? false;
+        if (!is_bool($enabled)) {
+            throw new RuntimeException('notifications.' . $name . '.enabled doit être un booléen.');
+        }
+        $timeout = $channel['timeout'] ?? 5;
+        if (!is_int($timeout) || $timeout < 1 || $timeout > 15) {
+            throw new RuntimeException('notifications.' . $name . '.timeout doit être un entier entre 1 et 15.');
+        }
+        $text = static function (string $key, string $default = '') use ($channel, $name): string {
+            $value = $channel[$key] ?? $default;
+            if ($value === null) {
+                return $default;
+            }
+            if (!is_string($value)) {
+                throw new RuntimeException('notifications.' . $name . '.' . $key . ' doit être une chaîne.');
+            }
+            return trim($value);
+        };
+        if ($name === 'telegram') {
+            $botToken = $text('bot_token');
+            $chatId = $text('chat_id');
+            if ($enabled && ($botToken === '' || $chatId === '')) {
+                throw new RuntimeException('notifications.telegram.enabled exige bot_token et chat_id.');
+            }
+            $notifications['telegram'] = [
+                'enabled' => $enabled,
+                'bot_token' => $botToken,
+                'chat_id' => $chatId,
+                'error_bot_token' => $text('error_bot_token'),
+                'error_chat_id' => $text('error_chat_id'),
+                'timeout' => $timeout,
+            ];
+        } elseif ($name === 'discord') {
+            $webhook = $text('webhook_url');
+            $errorWebhook = $text('error_webhook_url');
+            if ($enabled && $webhook === '') {
+                throw new RuntimeException('notifications.discord.enabled exige webhook_url.');
+            }
+            if ($webhook !== '' && !str_starts_with($webhook, 'https://')) {
+                throw new RuntimeException('notifications.discord.webhook_url doit être une URL https.');
+            }
+            if ($errorWebhook !== '' && !str_starts_with($errorWebhook, 'https://')) {
+                throw new RuntimeException('notifications.discord.error_webhook_url doit être une URL https.');
+            }
+            $username = $text('username', 'PHP Website Manager');
+            $notifications['discord'] = [
+                'enabled' => $enabled,
+                'webhook_url' => $webhook,
+                'error_webhook_url' => $errorWebhook,
+                'username' => $username === '' ? 'PHP Website Manager' : $username,
+                'timeout' => $timeout,
+            ];
+        } else {
+            $webhook = $text('webhook_url');
+            $errorWebhook = $text('error_webhook_url');
+            if ($enabled && $webhook === '') {
+                throw new RuntimeException('notifications.slack.enabled exige webhook_url.');
+            }
+            if ($webhook !== '' && !str_starts_with($webhook, 'https://')) {
+                throw new RuntimeException('notifications.slack.webhook_url doit être une URL https.');
+            }
+            if ($errorWebhook !== '' && !str_starts_with($errorWebhook, 'https://')) {
+                throw new RuntimeException('notifications.slack.error_webhook_url doit être une URL https.');
+            }
+            $notifications['slack'] = [
+                'enabled' => $enabled,
+                'webhook_url' => $webhook,
+                'error_webhook_url' => $errorWebhook,
+                'timeout' => $timeout,
+            ];
+        }
+    }
+    return $notifications;
 }
 
 function wm_is_relative_path(string $path): bool

@@ -14,6 +14,7 @@ PHP 8.3+ est requis, ainsi que l'extension `curl`.
 | `lib.php` | Chargement de la configuration et fonctions communes. |
 | `lib_api.php` | Appels HTTP à l'API de téléchargement. |
 | `lib_store.php` | Vérifications locales et suppression roulante. |
+| `lib_notify.php` | Notifications Telegram, Discord et Slack. |
 | `conf.example.php` | Modèle de configuration à copier vers `conf.php`. |
 
 ## Côté serveur
@@ -96,6 +97,22 @@ Exemple de tâche Synology Task Scheduler ou cron :
 
 Le code de sortie vaut `0` en cas de succès et `1` en cas d'erreur. Le jeton
 n'est jamais affiché dans les journaux.
+
+## Notifications
+
+Le client peut signaler la fin de chaque synchronisation sur Telegram, Discord
+et Slack : une confirmation si tout s'est bien passé, une alerte en cas
+d'échec. Le bloc `notifications` de `conf.example.php` est prêt à remplir :
+
+- Telegram : `enabled`, `bot_token`, `chat_id`, puis éventuellement
+  `error_bot_token` et `error_chat_id` pour les échecs ;
+- Discord : `enabled`, `webhook_url`, éventuellement `error_webhook_url` et
+  `username` ;
+- Slack : `enabled`, `webhook_url`, éventuellement `error_webhook_url`.
+
+Un canal n'est envoyé que s'il est activé et complet. Les notifications ne
+sont pas envoyées en mode `--dry-run`. Un échec d'envoi est signalé en erreur
+mais n'annule pas la synchronisation.
 
 Lors d'une mise à jour intégrée de l'application, les scripts du dossier sont
 mis à jour mais `conf.php` et le dossier `backups/` sont conservés.

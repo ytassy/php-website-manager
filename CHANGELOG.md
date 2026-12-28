@@ -12,7 +12,8 @@ projet utilise un versionnement sémantique.
   lecture seule, protégée par des jetons dédiés avec portée par groupe.
 - Client PHP autonome `tools/download_backups/` (PHP 8.3+) : liste,
   téléchargement des archives et de leurs métadonnées, vérification de
-  l’intégrité et rétention locale par groupe avec âge minimum de conservation.
+  l’intégrité, rétention locale par groupe avec âge minimum de conservation et
+  notifications de fin de synchronisation (Telegram, Discord, Slack).
 - Tableau de bord : rubrique « Installation » documentant l’API de
   téléchargement des sauvegardes et le client PHP, avec un lien vers les
   scripts dans le dépôt GitHub.

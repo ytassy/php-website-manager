@@ -31,4 +31,31 @@ return [
     // 'basic_auth' => 'utilisateur:mot_de_passe', sinon null.
     // Le jeton est alors envoyé dans X-API-Token au lieu de Authorization.
     'basic_auth' => null,
+
+    // Notifications de fin de synchronisation (facultatif).
+    // Les canaux sont désactivés par défaut. Les champs error_* remplacent
+    // la destination standard pour les échecs.
+    'notifications' => [
+        'telegram' => [
+            'enabled' => false,
+            'bot_token' => '',
+            'chat_id' => '',
+            'error_bot_token' => '',
+            'error_chat_id' => '',
+            'timeout' => 5,
+        ],
+        'discord' => [
+            'enabled' => false,
+            'webhook_url' => '',
+            'error_webhook_url' => '',
+            'username' => 'PHP Website Manager',
+            'timeout' => 5,
+        ],
+        'slack' => [
+            'enabled' => false,
+            'webhook_url' => '',
+            'error_webhook_url' => '',
+            'timeout' => 5,
+        ],
+    ],
 ];
