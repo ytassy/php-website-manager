@@ -32,6 +32,8 @@ projet utilise un versionnement sémantique.
 
 - Mise à jour de `nesbot/carbon` (3.15.2 → 3.17.0) et `symfony/translation`
   (7.4.26 → 7.4.27) pour corriger deux avis de sécurité Composer.
+- Mise à jour de `egulias/email-validator` (4.0.5 → 4.0.7) pour corriger
+  deux avis de sécurité Composer.
 - Client de récupération : suppression au démarrage des fichiers `.part`
   laissés par une exécution interrompue.
 

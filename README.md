@@ -13,13 +13,23 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
 
 ## Aperçu
 
-| Tableau de bord | Gestionnaire de fichiers |
-| :---: | :---: |
-| <img src="Docs/images/dashboard1.webp" alt="Tableau de bord" width="100%"> | <img src="Docs/images/files1.webp" alt="Gestionnaire de fichiers" width="100%"> |
+<p align="center">
+  <a href="Docs/images/dashboard1.webp" target="_blank" rel="noopener noreferrer">
+    <img src="Docs/images/dashboard1.webp" alt="Tableau de bord" width="100%">
+  </a>
+  <br><strong>Tableau de bord</strong>
+</p>
 
-| Éditeur de fichiers | Sauvegardes |
+<p align="center">
+  <a href="Docs/images/backups1.webp" target="_blank" rel="noopener noreferrer">
+    <img src="Docs/images/backups1.webp" alt="Sauvegardes" width="100%">
+  </a>
+  <br><strong>Sauvegardes</strong>
+</p>
+
+| Gestionnaire de fichiers | Éditeur de fichiers |
 | :---: | :---: |
-| <img src="Docs/images/files2.webp" alt="Éditeur de fichiers" width="100%"> | <img src="Docs/images/backups1.webp" alt="Sauvegardes" width="100%"> |
+| <img src="Docs/images/files1.webp" alt="Gestionnaire de fichiers" width="100%"> | <img src="Docs/images/files2.webp" alt="Éditeur de fichiers" width="100%"> |
 
 | Restauration | Mon compte |
 | :---: | :---: |
