@@ -78,6 +78,35 @@ function wm_store_temp_path(string $target): string
     return $target . '.part.' . getmypid() . '.' . bin2hex(random_bytes(4));
 }
 
+/**
+ * Supprime les fichiers temporaires laissés par une exécution interrompue.
+ *
+ * @return list<string> Noms des fichiers supprimés.
+ */
+function wm_store_cleanup_temporary(string $directory): array
+{
+    if (!is_dir($directory)) {
+        return [];
+    }
+    $removed = [];
+    foreach (glob($directory . DIRECTORY_SEPARATOR . '*.part.*') ?: [] as $path) {
+        if (is_link($path) || !is_file($path)) {
+            continue;
+        }
+        $name = basename($path);
+        if (preg_match(
+            '/\A[a-z0-9_-]+_\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}(?:-[0-9a-f]{4})?\.zip(?:\.meta\.json)?\.part\.\d+\.[0-9a-f]{8}\z/',
+            $name,
+        ) !== 1) {
+            continue;
+        }
+        if (@unlink($path)) {
+            $removed[] = $name;
+        }
+    }
+    return $removed;
+}
+
 /** @param array{name:string, group:?string, sha256:?string} $archive */
 function wm_store_check_sidecar_file(string $path, array $archive): void
 {

@@ -193,4 +193,27 @@ final class DownloadBackupsClientTest extends TestCase
         self::assertStringContainsString('Téléchargement des sauvegardes en échec', $failure);
         self::assertStringContainsString('Erreur : Erreur sur deux lignes', $failure);
     }
+
+    public function testCleanupRemovesOnlyOwnTemporaryFiles(): void
+    {
+        $directory = $this->temp->path('cleanup');
+        mkdir($directory, 0700, true);
+        $archiveTemp = 'site-test_2026-12-28__02-00-00.zip.part.1234.abcd1234';
+        $sidecarTemp = 'site-test_2026-12-28__02-00-00.zip.meta.json.part.1234.deadbeef';
+        $unrelated = 'site-test_2026-12-28__02-00-00.zip.part';
+        foreach ([$archiveTemp, $sidecarTemp, $unrelated] as $name) {
+            file_put_contents($directory . DIRECTORY_SEPARATOR . $name, 'x');
+        }
+
+        $removed = wm_store_cleanup_temporary($directory);
+        sort($removed);
+        $expected = [$archiveTemp, $sidecarTemp];
+        sort($expected);
+
+        self::assertSame($expected, $removed);
+        self::assertFileDoesNotExist($directory . DIRECTORY_SEPARATOR . $archiveTemp);
+        self::assertFileDoesNotExist($directory . DIRECTORY_SEPARATOR . $sidecarTemp);
+        self::assertFileExists($directory . DIRECTORY_SEPARATOR . $unrelated);
+        self::assertSame([], wm_store_cleanup_temporary($directory));
+    }
 }

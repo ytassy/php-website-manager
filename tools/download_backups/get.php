@@ -101,6 +101,12 @@ try {
     }
 
     wm_log(($dryRun ? 'Simulation' : 'Synchronisation') . ' vers ' . $config['destination']);
+    if (!$dryRun) {
+        $cleaned = wm_store_cleanup_temporary($config['destination']);
+        if ($cleaned !== []) {
+            wm_log('Nettoyage : ' . count($cleaned) . ' fichier(s) temporaire(s) supprimé(s).');
+        }
+    }
     $archives = wm_api_list($config);
     $selected = array_values(array_filter(
         $archives,

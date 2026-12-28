@@ -67,6 +67,10 @@ php get.php --config=/chemin/conf.php
 Le script télécharge les archives ZIP et leurs fichiers `.meta.json` et
 vérifie leur intégrité.
 
+Les fichiers temporaires `.part` laissés par une exécution interrompue sont
+supprimés au démarrage de la synchronisation suivante (hors `--dry-run`).
+Seuls les fichiers de travail du script sont concernés.
+
 ## Suppression roulante
 
 La suppression est **locale uniquement** ; elle ne supprime jamais rien sur le
