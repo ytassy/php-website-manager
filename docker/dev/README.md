@@ -1,14 +1,18 @@
 # Environnement Docker de développement
 
-Cet environnement reprend les **ports de l'exemple fourni** :
+Cet environnement publie ses ports **à partir de 9000**, pour cohabiter avec
+d'autres projets locaux :
 
 | Service | Adresse |
 | --- | --- |
-| Application | http://localhost:8088/manager/ |
-| Vite (HMR) | http://localhost:3000 |
-| Mailpit (UI) | http://localhost:8025 |
-| SMTP Mailpit | localhost:1025 |
-| MariaDB | 127.0.0.1:3307 |
+| Application | http://localhost:9000/manager/ |
+| Vite (HMR) | http://localhost:9001 |
+| Mailpit (UI) | http://localhost:9002 |
+| SMTP Mailpit | localhost:9003 |
+| MariaDB | 127.0.0.1:9004 |
+| LocalStack S3 (profil `s3`) | http://localhost:9005 |
+
+Les ports hôtes sont configurables dans `docker/dev/.env`.
 
 L'application est volontairement servie dans un **sous-dossier** `/manager`
 pour valider `app.base_path` dès le lot 1.
@@ -56,7 +60,7 @@ configuration et l'état initial de `proc_open`.
 Le compte initial est `admin` avec la 2FA activée. Le mot de passe est dans
 `docker/dev/.env` (`WM_DEV_ADMIN_PASSWORD`) et a été affiché au démarrage.
 Les codes de vérification et les e-mails de test arrivent dans Mailpit :
-http://localhost:8025.
+http://localhost:9002.
 
 ## Identité et permissions
 

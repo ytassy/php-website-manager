@@ -52,14 +52,14 @@ return [
     'schema' => 1,
     'app' => [
         'name' => 'PHP Website Manager',
-        'url' => 'http://localhost:8088',
+        'url' => 'http://localhost:${HTTP_PORT:-9000}',
         'base_path' => '/manager',
         'timezone' => 'Europe/Paris',
         'dev' => true,
         'data_dir' => dirname(__DIR__) . '/var',
         'archive_dir' => dirname(__DIR__) . '/var/backups',
         'log_level' => 'debug',
-        'dev_vite_origin' => 'http://localhost:3000',
+        'dev_vite_origin' => 'http://localhost:${VITE_PORT:-9001}',
     ],
     'updates' => [
         'enabled' => false,
@@ -226,7 +226,7 @@ if [[ ! -f ../../config/users.json ]]; then
 fi
 
 HTTP_PORT_VALUE="$(grep '^HTTP_PORT=' .env | cut -d= -f2)"
-printf '\nApplication : http://localhost:%s/manager/\n' "${HTTP_PORT_VALUE:-8088}"
+printf '\nApplication : http://localhost:%s/manager/\n' "${HTTP_PORT_VALUE:-9000}"
 printf 'Mailpit     : http://localhost:%s\n' "$(grep '^MAILPIT_PORT=' .env | cut -d= -f2)"
 printf 'Vite        : http://localhost:%s\n' "$(grep '^VITE_PORT=' .env | cut -d= -f2)"
 printf 'Compte      : admin / %s\n' "${WM_DEV_ADMIN_PASSWORD}"

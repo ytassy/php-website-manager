@@ -61,7 +61,7 @@ try {
     if ($page['status'] !== 200 || !str_contains($page['body'], 'wm-bootstrap')) {
         $failures[] = 'La page de connexion n’est pas servie dans /manager/.';
     }
-    if (!str_contains($page['body'], '/manager/assets') && !str_contains($page['body'], 'localhost:3000')) {
+    if (!str_contains($page['body'], '/manager/assets') && !str_contains($page['body'], 'localhost:9001')) {
         $failures[] = 'Les assets ne sont pas préfixés par base_path.';
     }
     if (($page['headers']['x-frame-options'] ?? '') !== 'DENY') {

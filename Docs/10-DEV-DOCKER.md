@@ -15,15 +15,15 @@
 
 | Service | Image / construction | Port local | Rôle |
 | --- | --- | --- | --- |
-| `web` | `php:8.4-apache` + extensions | `8088` | Apache/PHP, API, worker ; application servie sous `/manager/`. |
-| `mariadb` | `mariadb:11.4` | `3307` (localhost) | Base de démonstration et base cible. |
-| `mailpit` | `axllent/mailpit` | `8025` (UI), `1025` (SMTP) | Capture des e-mails 2FA. |
+| `web` | `php:8.4-apache` + extensions | `9000` | Apache/PHP, API, worker ; application servie sous `/manager/`. |
+| `mariadb` | `mariadb:11.4` | `9004` (localhost) | Base de démonstration et base cible. |
+| `mailpit` | `axllent/mailpit` | `9002` (UI), `9003` (SMTP) | Capture des e-mails 2FA. |
 | `composer` | `composer:2` | — | `composer install` (profil `tools`). |
 | `node` | `node:24-bookworm-slim` | — | `npm ci`, build, icônes (profil `tools`). |
-| `vite` | même image Node | `3000` | HMR (profil `dev`). |
+| `vite` | même image Node | `9001` | HMR (profil `dev`). |
 
-LocalStack (S3) est disponible via le profil `s3` ; cet environnement ne
-fournit pas de serveur IMAP de test.
+LocalStack (S3) est disponible via le profil `s3` et publié sur `9005` ; cet
+environnement ne fournit pas de serveur IMAP de test.
 
 La configuration exacte (noms, ports, volumes, healthchecks, UID/GID) est
 écrite dans `docker/dev/compose.yaml`.
@@ -81,15 +81,15 @@ Commandes :
 
 ```dotenv
 DOCKER_HOST_IP=127.0.0.1
-HTTP_PORT=8088
-DB_PORT=3307
+HTTP_PORT=9000
+DB_PORT=9004
 DB_NAME=wm_dev
 DB_USER=wm_dev
 DB_PASSWORD=…
 DB_ROOT_PASSWORD=…
-SMTP_PORT=1025
-MAILPIT_PORT=8025
-VITE_PORT=3000
+SMTP_PORT=9003
+MAILPIT_PORT=9002
+VITE_PORT=9001
 WM_DEV_APP_KEY=…
 WM_DEV_ADMIN_PASSWORD=…
 WM_DEV_URL_TOKEN=…
@@ -139,14 +139,14 @@ la base est joignable.
 
 ### 7.1 Développement
 
-- `vite` sert les sources sur `http://localhost:3000`.
+- `vite` sert les sources sur `http://localhost:9001`.
 - `index.php` détecte `app.dev=true` et charge :
   - `/@vite/client` ;
   - `/src/main.js`.
-- La CSP de développement autorise `http://localhost:3000` et
-  `ws://localhost:3000` uniquement en dev.
-- Vite autorise l'origine `http://localhost:8088` (CORS) et le HMR.
-- Les appels API restent sur `http://localhost:8088` (même origine pour la
+- La CSP de développement autorise `http://localhost:9001` et
+  `ws://localhost:9001` uniquement en dev.
+- Vite autorise l'origine `http://localhost:9000` (CORS) et le HMR.
+- Les appels API restent sur `http://localhost:9000` (même origine pour la
   page PHP), ou passent par un proxy Vite si l'on choisit de servir la page
   via Vite. La première solution est retenue : PHP sert la coquille, Vite sert
   les modules.

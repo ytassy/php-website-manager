@@ -12,7 +12,7 @@ chaque lot, avec les écarts constatés par rapport à la conception.
 | Lots terminés | 0 à 10 |
 | Lot en cours | Aucun ; test réel de la mise à jour et validation charge/OVH |
 | Prochain jalon | Release 1.0 après validation OVH et charge |
-| Date de mise à jour | 2026-12-17 |
+| Date de mise à jour | 2026-12-28 |
 
 ## 2. Avancement par lot
 
@@ -53,6 +53,7 @@ Statuts : `À faire`, `En cours`, `Terminé`, `Reporté`, `Abandonné`.
 | 2026-12-13 | Une clé d'archive par groupe. | Q17 |
 | 2026-12-13 | Sous-dossier `/manager` supporté par `app.base_path`. | Q4 |
 | 2026-12-13 | Ports Docker de l’exemple : 8088, 3000, 8025, 1025, 3307. | Cadrage Docker |
+| 2026-12-28 | Ports Docker de développement décalés à partir de 9000 : application 9000, Vite 9001, Mailpit 9002, SMTP 9003, MariaDB 9004, LocalStack 9005. | Environnement local |
 | 2026-12-13 | Sessions fichiers, CSRF, Argon2id et 2FA e-mail. | ADR-002, ADR-004 |
 | 2026-12-17 | 2FA Telegram par code ou validation de numéro, webhook facultatif et repli polling. | Q34 |
 | 2026-12-17 | Challenges 2FA liés à `auth_version` et à la destination, liens d’appairage révoqués, app_key d’exemple refusée, worker de sauvegarde durci. | Audit sécurité |

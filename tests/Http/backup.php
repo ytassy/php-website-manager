@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Test HTTP de sauvegarde de bout en bout : déclenchement UI/API, exécution
 // (CLI, loopback et/ou étapes) et attente du résultat final.
 
-$base = getenv('WM_BACKUP_URL') ?: 'http://127.0.0.1:8088/manager';
+$base = getenv('WM_BACKUP_URL') ?: 'http://127.0.0.1:9000/manager';
 if (getenv('WM_SMOKE_URL')) {
     $base = rtrim((string) getenv('WM_SMOKE_URL'), '/');
 }

@@ -725,7 +725,7 @@ restauration sélectionne la clé grâce au `key_id` du fichier `.meta.json`.
 si le fichier est absent (il ne copie pas le sample, qui contient des
 placeholders de production). Il utilise :
 
-- URL par `http://localhost:8088` et chemin `/manager` ;
+- URL par `http://localhost:9000` et chemin `/manager` ;
 - base par les identifiants du service MariaDB de développement ;
 - chemins par ceux du conteneur ;
 - secrets par des valeurs aléatoires conservées dans `docker/dev/.env` ;

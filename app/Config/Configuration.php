@@ -120,7 +120,7 @@ final class Configuration
         if (!in_array($logLevel, self::LOG_LEVELS, true)) {
             throw new ConfigurationException('app.log_level est invalide.');
         }
-        $viteOrigin = self::urlValue(['dev_vite_origin' => $app['dev_vite_origin'] ?? 'http://localhost:3000'], 'dev_vite_origin');
+        $viteOrigin = self::urlValue(['dev_vite_origin' => $app['dev_vite_origin'] ?? 'http://localhost:9001'], 'dev_vite_origin');
 
         $https = self::bool($security, 'https', true);
         if ($https && str_starts_with($url, 'http://') && !$dev) {

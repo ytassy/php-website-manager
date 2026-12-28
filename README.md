@@ -70,7 +70,7 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
 
 ## Démarrage rapide (développement)
 
-L'environnement Docker reprend les ports de l'exemple fourni et sert
+L'environnement Docker publie ses ports à partir de 9000 et sert
 l'application dans un sous-dossier `/manager` :
 
 ```bash
@@ -79,10 +79,12 @@ l'application dans un sous-dossier `/manager` :
 
 | Service | Adresse |
 | --- | --- |
-| Application | http://localhost:8088/manager/ |
-| Vite (HMR) | http://localhost:3000 |
-| Mailpit | http://localhost:8025 |
-| MariaDB | 127.0.0.1:3307 |
+| Application | http://localhost:9000/manager/ |
+| Vite (HMR) | http://localhost:9001 |
+| Mailpit | http://localhost:9002 |
+| MariaDB | 127.0.0.1:9004 |
+
+Les ports hôtes sont configurables dans `docker/dev/.env`.
 
 Le compte initial `admin` et son mot de passe sont créés au premier démarrage
 et affichés par le script. Les codes 2FA e-mail arrivent dans Mailpit. La

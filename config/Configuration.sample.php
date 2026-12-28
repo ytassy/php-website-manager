@@ -24,7 +24,7 @@ return [
         // Peut pointer vers un montage dédié (autre système de fichiers pris en charge).
         'archive_dir' => dirname(__DIR__) . '/var/backups',
         'log_level' => 'error',
-        'dev_vite_origin' => 'http://localhost:3000',
+        'dev_vite_origin' => 'http://localhost:9001',
     ],
 
     /*

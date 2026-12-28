@@ -38,7 +38,7 @@ final class ConfigurationTest extends TestCase
                 'data_dir' => $root . '/var',
                 'archive_dir' => $root . '/var/backups',
                 'log_level' => 'error',
-                'dev_vite_origin' => 'http://localhost:3000',
+                'dev_vite_origin' => 'http://localhost:9001',
             ],
             'security' => [
                 'app_key' => str_repeat('a', 64),

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const frontend = path.resolve(root, 'resources/frontend');
+// Port hôte exposé par Docker (VITE_PORT dans docker/dev/.env).
+const vitePort = Number.parseInt(process.env.VITE_PORT || '9001', 10);
 
 export default defineConfig(({ command }) => ({
   // En build, les imports relatifs permettent l'installation dans un sous-dossier.
@@ -47,9 +49,9 @@ export default defineConfig(({ command }) => ({
   },
   server: {
     host: '0.0.0.0',
-    port: 3000,
+    port: vitePort,
     strictPort: true,
-    origin: 'http://localhost:3000',
+    origin: `http://localhost:${vitePort}`,
     cors: true,
     fs: {
       strict: true,

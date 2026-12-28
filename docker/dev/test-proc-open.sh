@@ -45,7 +45,7 @@ run_scenario() {
     docker compose exec -T --user "${DEV_UID}:${DEV_GID}" \
         -e WM_DEV_ADMIN_PASSWORD="${WM_DEV_ADMIN_PASSWORD}" \
         -e WM_MAILPIT_URL="http://mailpit:8025" \
-        -e WM_BACKUP_URL="http://localhost:8088/manager" \
+        -e WM_BACKUP_URL="http://localhost:9000/manager" \
         -e WM_BACKUP_EXPECT_STEPS="${expect_steps}" \
         web php tests/Http/backup.php
 }

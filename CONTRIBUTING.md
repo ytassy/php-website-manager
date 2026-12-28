@@ -6,10 +6,10 @@
 ./docker/dev/start.sh
 ```
 
-- Application : <http://localhost:8088/manager/>
-- Vite : <http://localhost:3000>
-- Mailpit : <http://localhost:8025>
-- MariaDB : `127.0.0.1:3307`
+- Application : <http://localhost:9000/manager/>
+- Vite : <http://localhost:9001>
+- Mailpit : <http://localhost:9002>
+- MariaDB : `127.0.0.1:9004`
 
 Les secrets de développement sont générés dans `docker/dev/.env` (ignoré).
 
