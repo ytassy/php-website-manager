@@ -11,6 +11,7 @@ final class BackupRunner
 {
     private const DISPATCH_TTL_SECONDS = 900;
     private const DISPATCH_THROTTLE_SECONDS = 30;
+    private const S3_STEP_BYTES = 128 * 1024 * 1024;
 
     private readonly BackupJobStore $jobs;
 
@@ -73,6 +74,7 @@ final class BackupRunner
         $job = $this->jobs->get($id);
         if (($job['status'] ?? '') === 'cancelled' || $this->jobs->isCancelRequested($id)) {
             $this->jobs->releaseLocks($locks);
+            $this->abortUpload($job);
             $job['build'] = null;
             $job['status'] = 'cancelled';
             $job['phase'] = 'cancelled';
@@ -91,30 +93,35 @@ final class BackupRunner
         $state = null;
         $group = [];
         $finished = false;
+        $pendingPhase = 'build';
         try {
+            $hasLocalArchive = $this->hasLocalArchive($job);
             if (($job['status'] ?? '') === 'failed') {
-                // Relance : repartir d'un état propre, le temporaire a été
-                // supprimé dans le bloc catch précédent.
-                $job['archive'] = null;
-                $job['s3'] = null;
-                $job['warnings'] = [];
+                // Relance d'un échec local : repartir d'un état propre. Un
+                // échec d'envoi S3 conserve l'archive locale déjà publiée.
+                if (!$hasLocalArchive) {
+                    $job['archive'] = null;
+                    $job['s3'] = null;
+                    $job['warnings'] = [];
+                    $job['upload'] = null;
+                }
                 $job['finished_at'] = null;
             } elseif (($job['status'] ?? '') === 'interrupted') {
                 $job['finished_at'] = null;
             }
             $job['status'] = 'running';
-            $job['phase'] = 'preflight';
+            $job['phase'] = $hasLocalArchive ? 'upload' : 'preflight';
             $job['started_at'] = $job['started_at'] ?? gmdate('c');
             $job['heartbeat_at'] = gmdate('c');
             $job['error'] = null;
             $this->jobs->write($job);
-            $this->jobs->appendLog($id, 'info', 'Préflight de la sauvegarde.');
-            if ($this->freeSpaceLow()) {
-                throw new BackupException('Espace disque insuffisant.');
-            }
             $group = $this->backups->group((string) $job['group']);
-            $builder = new BackupArchiveBuilder($this->config, $this->backups, (string) $job['group'], $group, $id);
-            $state = is_array($job['build'] ?? null) ? $job['build'] : null;
+            if (!$hasLocalArchive) {
+                $this->jobs->appendLog($id, 'info', 'Préflight de la sauvegarde.');
+                if ($this->freeSpaceLow()) {
+                    throw new BackupException('Espace disque insuffisant.');
+                }
+            }
             $checkCancel = function () use ($id): void {
                 if ($this->jobs->isCancelRequested($id)) {
                     throw new BackupCancelledException('Tâche annulée.');
@@ -145,37 +152,85 @@ final class BackupRunner
                 $this->jobs->write($job);
             };
             $checkCancel();
+            $deadline = $this->backupDeadline();
 
-            if ($this->backups->singleStep()) {
-                // Mode single_step : toute l'archive est construite dans
-                // l'exécution en cours, en reprenant l'état éventuellement
-                // laissé par une exécution interrompue.
-                $result = $builder->build($progress, $heartbeat, $state);
-                $this->completeJob($job, $group, $result, $id);
-                $finished = true;
-            } else {
-                // Mode étapes : chaque exécution (HTTP ou CLI) ne fait qu'une
-                // étape bornée, puis rend la main et déclenche la suivante.
-                $step = $builder->step($state, $this->backupDeadline(), $progress, $heartbeat);
-                $job['build'] = $step['state'];
-                $job['phase'] = $step['phase'];
-                $job['progress'] = $step['progress'];
-                $job['heartbeat_at'] = gmdate('c');
-                $this->jobs->write($job);
+            if (!$hasLocalArchive) {
+                $builder = new BackupArchiveBuilder($this->config, $this->backups, (string) $job['group'], $group, $id);
+                $state = is_array($job['build'] ?? null) ? $job['build'] : null;
+                if ($this->backups->singleStep()) {
+                    // Mode single_step : toute l'archive est construite dans
+                    // l'exécution en cours, en reprenant l'état éventuellement
+                    // laissé par une exécution interrompue.
+                    $result = $builder->build($progress, $heartbeat, $state);
+                    $this->acceptLocalResult($job, $result);
+                    $this->jobs->write($job);
+                } else {
+                    // Mode étapes : chaque exécution (HTTP ou CLI) ne fait
+                    // qu'une étape bornée, puis rend la main et déclenche la
+                    // suivante.
+                    $step = $builder->step($state, $deadline, $progress, $heartbeat);
+                    $job['build'] = $step['state'];
+                    $job['phase'] = $step['phase'];
+                    $pendingPhase = $step['phase'];
+                    $job['progress'] = $step['progress'];
+                    $job['heartbeat_at'] = gmdate('c');
+                    if ($step['done']) {
+                        /** @var array<string, mixed> $result */
+                        $result = $step['result'];
+                        $this->acceptLocalResult($job, $result);
+                    }
+                    $this->jobs->write($job);
+                    if (!$step['done']) {
+                        $this->jobs->appendLog($id, 'info', 'Étape de construction terminée ; reprise planifiée.');
+                    }
+                }
+            }
 
-                if ($step['done']) {
-                    /** @var array<string, mixed> $result */
-                    $result = $step['result'];
-                    $this->completeJob($job, $group, $result, $id);
+            if (is_array($job['archive'] ?? null)) {
+                $s3 = $this->backups->s3ForGroup((string) $job['group']);
+                $s3Enabled = (bool) $s3['enabled'] && is_string($s3['disk'] ?? null);
+                if (!$s3Enabled) {
+                    $this->finishJob($job, $group, $id);
+                    $finished = true;
+                } elseif (is_array($job['s3'] ?? null) && (bool) ($job['s3']['ok'] ?? false)) {
+                    $this->finishJob($job, $group, $id);
                     $finished = true;
                 } else {
-                    $this->jobs->appendLog($id, 'info', 'Étape de construction terminée ; reprise planifiée.');
+                    if (!is_array($job['upload'] ?? null)) {
+                        try {
+                            $this->initializeUpload($job, $s3, (string) $job['group']);
+                            $job['s3'] = null;
+                        } catch (\Throwable $error) {
+                            $job['s3'] = [
+                                'ok' => false,
+                                'disk' => (string) ($s3['disk'] ?? ''),
+                                'error' => $error->getMessage(),
+                                'required' => (bool) $s3['required'],
+                            ];
+                            $job['upload'] = null;
+                            $this->finishJob($job, $group, $id);
+                            $finished = true;
+                        }
+                    }
+                    if (!$finished) {
+                        $job['phase'] = 'upload';
+                        $this->jobs->write($job);
+                        $progress('upload', 'Envoi de l’archive vers S3.', $this->uploadProgress($job));
+                        if ($this->uploadStep($job, $deadline, $checkCancel)) {
+                            $this->finishJob($job, $group, $id);
+                            $finished = true;
+                        } else {
+                            $pendingPhase = 'upload';
+                            $this->jobs->appendLog($id, 'info', 'Étape d’envoi S3 terminée ; reprise planifiée.');
+                        }
+                    }
                 }
             }
         } catch (\Throwable $error) {
             if ($builder !== null) {
                 try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
             }
+            $this->abortUpload($job);
             $job['build'] = null;
             if ($error instanceof BackupCancelledException || $this->jobs->isCancelRequested($id)) {
                 $job['status'] = 'cancelled';
@@ -214,7 +269,10 @@ final class BackupRunner
         }
 
         if ($this->jobs->isCancelRequested($id)) {
-            try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
+            if ($builder !== null) {
+                try { $builder->discard(); } catch (\Throwable) { /* nettoyage best effort */ }
+            }
+            $this->abortUpload($job);
             $job['build'] = null;
             $job['status'] = 'cancelled';
             $job['phase'] = 'cancelled';
@@ -231,7 +289,7 @@ final class BackupRunner
 
         // Seul le chemin « étape terminée, construction à poursuivre » arrive ici.
         $job['status'] = 'pending';
-        $job['phase'] = 'build';
+        $job['phase'] = $pendingPhase;
         $job['heartbeat_at'] = gmdate('c');
         $this->jobs->write($job);
         $dispatch = $this->dispatch($id);
@@ -256,6 +314,7 @@ final class BackupRunner
             return $this->publicJob($job);
         }
         // Tâche en attente ou interrompue : aucun worker ne la détient.
+        $this->abortUpload($job);
         $job['build'] = null;
         $job['status'] = 'cancelled';
         $job['phase'] = 'cancelled';
@@ -344,41 +403,95 @@ final class BackupRunner
     }
 
     /**
+     * Enregistre le résultat local (archive publiée) avant l'envoi S3
+     * éventuel.
+     *
      * @param array<string, mixed> $job
-     * @param array<string, mixed> $group
      * @param array<string, mixed> $result
      */
-    private function completeJob(array &$job, array $group, array $result, string $id): void
+    private function acceptLocalResult(array &$job, array $result): void
     {
         $job['build'] = null;
         $job['archive'] = $result;
-        $job['phase'] = 'upload';
-        $s3 = $this->uploadS3($group, (string) $job['group'], $result);
-        if ($s3 !== null) {
-            $job['s3'] = $s3;
-            if (!($s3['ok'] ?? false)) $job['warnings'][] = 'S3 : ' . (string) ($s3['error'] ?? 'échec');
-        }
-        $job['phase'] = 'done';
-        $job['status'] = (bool) ($result['complete'] ?? false) ? 'succeeded' : 'partial';
-        if ($s3 !== null && !($s3['ok'] ?? false)) {
-            $job['status'] = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
-        }
-        $job['progress'] = [
-            'percent' => 100,
-            'bytes_done' => (int) ($result['bytes'] ?? 0),
-            'bytes_total' => (int) ($result['bytes'] ?? 0),
-            'items_done' => (int) ($result['files'] ?? 0),
-            'items_total' => (int) ($result['files'] ?? 0),
-        ];
-        $job['finished_at'] = gmdate('c');
-        $job['heartbeat_at'] = gmdate('c');
+        $job['s3'] = null;
+        $job['upload'] = null;
         $job['warnings'] = array_values(array_unique(array_merge(
             is_array($job['warnings'] ?? null) ? $job['warnings'] : [],
             is_array($result['warnings'] ?? null) ? $result['warnings'] : [],
         )));
+        $job['progress'] = $this->localDoneProgress($result);
+        $job['heartbeat_at'] = gmdate('c');
+    }
+
+    /** @param array<string, mixed> $job */
+    private function hasLocalArchive(array $job): bool
+    {
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        $path = $archive['path'] ?? null;
+        return is_string($path) && $path !== '' && is_file($path);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @return array{percent:int,bytes_done:int,bytes_total:int,items_done:int,items_total:int}
+     */
+    private function localDoneProgress(array $result): array
+    {
+        return [
+            'percent' => 90,
+            'bytes_done' => (int) ($result['size'] ?? 0),
+            'bytes_total' => (int) ($result['size'] ?? 0),
+            'items_done' => (int) ($result['files'] ?? 0),
+            'items_total' => (int) ($result['files'] ?? 0),
+        ];
+    }
+
+    /**
+     * Termine la tâche : statut final, notifications et rétention.
+     *
+     * @param array<string, mixed> $job
+     * @param array<string, mixed> $group
+     */
+    private function finishJob(array &$job, array $group, string $id): void
+    {
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        $s3 = is_array($job['s3'] ?? null) ? $job['s3'] : null;
+        $warnings = is_array($job['warnings'] ?? null) ? $job['warnings'] : [];
+        // Un nouvel envoi S3 remplace le diagnostic S3 d'une tentative
+        // précédente ; les avertissements de l'archive restent conservés.
+        $warnings = array_values(array_filter($warnings, static function ($warning): bool {
+            return !is_string($warning) || !str_starts_with($warning, 'S3 : ');
+        }));
+
+        $status = (bool) ($archive['complete'] ?? false) ? 'succeeded' : 'partial';
+        $s3Failed = $s3 !== null && !($s3['ok'] ?? false);
+        if ($s3Failed) {
+            $status = (bool) ($s3['required'] ?? false) ? 'failed' : 'partial';
+            $warnings[] = 'S3 : ' . (string) ($s3['error'] ?? 'échec');
+        }
+        $job['status'] = $status;
+        $job['phase'] = 'done';
+        $job['build'] = null;
+        $job['upload'] = null;
+        $job['error'] = $status === 'failed'
+            ? 'S3 : ' . (string) ($s3['error'] ?? 'échec')
+            : null;
+        $job['progress'] = [
+            'percent' => 100,
+            'bytes_done' => (int) ($archive['size'] ?? 0),
+            'bytes_total' => (int) ($archive['size'] ?? 0),
+            'items_done' => (int) ($archive['files'] ?? 0),
+            'items_total' => (int) ($archive['files'] ?? 0),
+        ];
+        $job['finished_at'] = gmdate('c');
+        $job['heartbeat_at'] = gmdate('c');
+        $job['warnings'] = array_values(array_unique(array_merge(
+            $warnings,
+            is_array($archive['warnings'] ?? null) ? $archive['warnings'] : [],
+        )));
         $job = $this->notify($group, $job);
         $this->jobs->write($job);
-        $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($result['archive'] ?? ''), ['size' => $result['size'] ?? 0]);
+        $this->jobs->appendLog($id, 'info', 'Sauvegarde terminée : ' . (string) ($archive['archive'] ?? ''), ['size' => $archive['size'] ?? 0]);
         $this->applyRetention((string) $job['group']);
         $this->applyS3Retention((string) $job['group'], $id);
         $this->jobs->clearCancel($id);
@@ -522,7 +635,7 @@ final class BackupRunner
      */
     public function publicJob(array $job): array
     {
-        unset($job['token_hash'], $job['build']);
+        unset($job['token_hash'], $job['build'], $job['upload']);
         if (isset($job['archive']['path'])) unset($job['archive']['path']);
         $id = (string) ($job['id'] ?? '');
         $status = (string) ($job['status'] ?? '');
@@ -662,34 +775,270 @@ final class BackupRunner
         return $free !== false && $free < $minimum;
     }
 
-    /** @param array<string, mixed> $group
-     *  @param array<string, mixed> $result
-     *  @return array<string, mixed>|null
+    /**
+     * Prépare l'envoi S3 sans effectuer de requête réseau.
+     *
+     * @param array<string, mixed> $job
+     * @param array<string, mixed> $s3
      */
-    private function uploadS3(array $group, string $groupId, array $result): ?array
+    private function initializeUpload(array &$job, array $s3, string $groupId): void
     {
-        $s3 = $this->backups->s3ForGroup($groupId);
-        if (!$s3['enabled'] || !is_string($s3['disk'] ?? null)) return null;
-        $disk = $s3['disk'];
-        try {
-            $storage = new S3Storage($this->backups->s3Disk($disk));
-            $name = (string) ($result['archive'] ?? '');
-            $path = (string) ($result['path'] ?? '');
-            if ($name === '' || $path === '' || !is_file($path)) throw new BackupException('Archive locale introuvable pour S3.');
-            $metadata = [
-                'sha256' => (string) ($result['sha256'] ?? ''), 'format-version' => '1',
-                'key-id' => (string) ($result['key_id'] ?? ''), 'group' => $groupId,
-                'created-at' => gmdate('c'),
-            ];
-            $uploaded = $storage->uploadArchive($path, $name, (string) ($s3['prefix'] ?? ''), $metadata);
-            if (!$storage->verify($uploaded['key'], (int) ($result['size'] ?? 0), ['sha256' => $metadata['sha256'], 'group' => $groupId])) {
-                throw new BackupException('Vérification HeadObject S3 échouée.');
-            }
-            $sidecar = $storage->uploadSidecar($path . '.meta.json', $uploaded['key'], $metadata);
-            return ['ok' => true, 'disk' => $disk, 'key' => $uploaded['key'], 'sidecar' => $sidecar, 'required' => $s3['required'], 'size' => $uploaded['size']];
-        } catch (\Throwable $error) {
-            return ['ok' => false, 'disk' => $disk, 'error' => $error->getMessage(), 'required' => $s3['required']];
+        $diskId = (string) ($s3['disk'] ?? '');
+        $disk = $this->backups->s3Disk($diskId);
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        $name = (string) ($archive['archive'] ?? '');
+        $path = (string) ($archive['path'] ?? '');
+        $size = (int) ($archive['size'] ?? 0);
+        if ($name === '' || $path === '' || !is_file($path)) {
+            throw new BackupException('Archive locale introuvable pour S3.');
         }
+        if ($size <= 0) {
+            throw new BackupException('Taille de l’archive locale invalide pour S3.');
+        }
+
+        $relative = trim(rtrim((string) ($s3['prefix'] ?? ''), '/') . '/' . $name, '/');
+        $base = trim((string) ($disk['base_prefix'] ?? ''), '/');
+        $key = $base === '' ? $relative : $base . '/' . $relative;
+        $metadata = [
+            'sha256' => (string) ($archive['sha256'] ?? ''),
+            'format-version' => '1',
+            'key-id' => (string) ($archive['key_id'] ?? ''),
+            'group' => $groupId,
+            'created-at' => gmdate('c'),
+        ];
+        $threshold = (int) ($disk['multipart_threshold'] ?? 67108864);
+        $multipart = $size >= max(5 * 1024 * 1024, $threshold);
+
+        $job['upload'] = [
+            'disk' => $diskId,
+            'key' => $key,
+            'size' => $size,
+            'mode' => $multipart ? 'multipart' : 'single',
+            'part_size' => $multipart ? self::s3PartSize($size) : 0,
+            'parts' => [],
+            'next_part' => 1,
+            'bytes_done' => 0,
+            'upload_id' => null,
+            'metadata' => $metadata,
+            'required' => (bool) ($s3['required'] ?? false),
+        ];
+    }
+
+    private static function s3PartSize(int $size): int
+    {
+        $minimum = 16 * 1024 * 1024;
+        $maximum = 5 * 1024 * 1024 * 1024;
+        $part = max($minimum, (int) ceil($size / 9000));
+        $part = (int) ceil($part / (1024 * 1024)) * (1024 * 1024);
+        if ($part > $maximum) {
+            throw new BackupException('Archive trop volumineuse pour un envoi S3 multipart.');
+        }
+        return $part;
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     * @return array{percent:int,bytes_done:int,bytes_total:int,items_done:int,items_total:int}
+     */
+    private function uploadProgress(array $job): array
+    {
+        $upload = is_array($job['upload'] ?? null) ? $job['upload'] : [];
+        $size = (int) ($upload['size'] ?? 0);
+        $done = (int) ($upload['bytes_done'] ?? 0);
+        $fraction = $size > 0 ? min(1, $done / $size) : 0.0;
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        $files = (int) ($archive['files'] ?? 0);
+        return [
+            'percent' => 90 + (int) round(9 * $fraction),
+            'bytes_done' => $done,
+            'bytes_total' => $size,
+            'items_done' => $files,
+            'items_total' => $files,
+        ];
+    }
+
+    /**
+     * Effectue une étape bornée d'envoi S3.
+     *
+     * @param array<string, mixed> $job
+     * @return bool true quand l'envoi est terminé (succès ou échec enregistré)
+     */
+    private function uploadStep(array &$job, ?float $deadline, callable $checkCancel): bool
+    {
+        $upload = is_array($job['upload'] ?? null) ? $job['upload'] : null;
+        if ($upload === null) {
+            return true;
+        }
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        $path = (string) ($archive['path'] ?? '');
+        if ($path === '' || !is_file($path)) {
+            $this->failUpload($job, new BackupException('Archive locale introuvable pour S3.'));
+            return true;
+        }
+
+        $storage = new S3Storage($this->backups->s3Disk((string) $upload['disk']));
+        try {
+            if (($upload['mode'] ?? 'multipart') === 'single') {
+                $checkCancel();
+                if ($deadline !== null && microtime(true) >= $deadline) {
+                    return false;
+                }
+                $uploaded = $storage->putArchive($path, (string) $upload['key'], $upload['metadata']);
+                if (!$storage->verify($uploaded['key'], (int) $upload['size'], [
+                    'sha256' => (string) ($upload['metadata']['sha256'] ?? ''),
+                    'group' => (string) ($upload['metadata']['group'] ?? ''),
+                ])) {
+                    throw new BackupException('Vérification HeadObject S3 échouée.');
+                }
+                $sidecar = $storage->uploadSidecar($path . '.meta.json', $uploaded['key'], $upload['metadata']);
+                $job['s3'] = [
+                    'ok' => true,
+                    'disk' => $upload['disk'],
+                    'key' => $uploaded['key'],
+                    'sidecar' => $sidecar,
+                    'required' => (bool) ($upload['required'] ?? false),
+                    'size' => $uploaded['size'],
+                ];
+                $job['upload'] = null;
+                return true;
+            }
+
+            $size = (int) $upload['size'];
+            $partSize = max(1, (int) $upload['part_size']);
+            $totalParts = (int) ceil($size / $partSize);
+            $stepLimit = min($this->backups->bytesPerStep(), self::S3_STEP_BYTES);
+            if ($deadline !== null && microtime(true) >= $deadline) {
+                return false;
+            }
+            if (empty($upload['upload_id'])) {
+                $upload['upload_id'] = $storage->beginMultipartUpload((string) $upload['key'], $upload['metadata']);
+                $job['upload'] = $upload;
+                $job['heartbeat_at'] = gmdate('c');
+                $this->jobs->write($job);
+            }
+            $uploadId = (string) $upload['upload_id'];
+            $stepBytes = 0;
+            while ((int) $upload['next_part'] <= $totalParts) {
+                if ($deadline !== null && microtime(true) >= $deadline) {
+                    break;
+                }
+                if ($stepBytes >= $stepLimit) {
+                    break;
+                }
+                $checkCancel();
+                $partNumber = (int) $upload['next_part'];
+                $offset = ($partNumber - 1) * $partSize;
+                $length = min($partSize, $size - $offset);
+                $handle = @fopen($path, 'rb');
+                if ($handle === false) {
+                    throw new BackupException('Archive locale illisible pour S3.');
+                }
+                try {
+                    if (fseek($handle, $offset) !== 0) {
+                        throw new BackupException('Lecture de l’archive locale pour S3 impossible.');
+                    }
+                    $body = self::readExact($handle, $length);
+                    if (strlen($body) !== $length) {
+                        throw new BackupException('Lecture incomplète de l’archive locale pour S3.');
+                    }
+                } finally {
+                    fclose($handle);
+                }
+                $etag = $storage->uploadPart((string) $upload['key'], $uploadId, $partNumber, $body);
+                $upload['parts'][] = ['PartNumber' => $partNumber, 'ETag' => $etag];
+                $upload['next_part'] = $partNumber + 1;
+                $upload['bytes_done'] = (int) $upload['bytes_done'] + $length;
+                $stepBytes += $length;
+                $job['upload'] = $upload;
+                $job['progress'] = $this->uploadProgress($job);
+                $job['heartbeat_at'] = gmdate('c');
+                $this->jobs->write($job);
+                $checkCancel();
+            }
+
+            $job['upload'] = $upload;
+            if ((int) $upload['next_part'] > $totalParts) {
+                if ($deadline !== null && microtime(true) >= $deadline) {
+                    return false;
+                }
+                $storage->completeMultipartUpload((string) $upload['key'], $uploadId, $upload['parts']);
+                if (!$storage->verify((string) $upload['key'], $size, [
+                    'sha256' => (string) ($upload['metadata']['sha256'] ?? ''),
+                    'group' => (string) ($upload['metadata']['group'] ?? ''),
+                ])) {
+                    throw new BackupException('Vérification HeadObject S3 échouée.');
+                }
+                $sidecar = $storage->uploadSidecar($path . '.meta.json', (string) $upload['key'], $upload['metadata']);
+                $job['s3'] = [
+                    'ok' => true,
+                    'disk' => $upload['disk'],
+                    'key' => $upload['key'],
+                    'sidecar' => $sidecar,
+                    'required' => (bool) ($upload['required'] ?? false),
+                    'size' => $size,
+                ];
+                $job['upload'] = null;
+                return true;
+            }
+            $job['progress'] = $this->uploadProgress($job);
+            return false;
+        } catch (BackupCancelledException $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            $this->failUpload($job, $error);
+            return true;
+        }
+    }
+
+    /** @param array<string, mixed> $job */
+    private function failUpload(array &$job, \Throwable $error): void
+    {
+        $upload = is_array($job['upload'] ?? null) ? $job['upload'] : [];
+        $disk = (string) ($upload['disk'] ?? '');
+        $required = (bool) ($upload['required'] ?? false);
+        $this->abortUpload($job);
+        $job['s3'] = [
+            'ok' => false,
+            'disk' => $disk,
+            'error' => $error->getMessage(),
+            'required' => $required,
+        ];
+    }
+
+    /** @param array<string, mixed> $job */
+    private function abortUpload(array &$job): void
+    {
+        $upload = is_array($job['upload'] ?? null) ? $job['upload'] : null;
+        if ($upload === null) {
+            return;
+        }
+        $uploadId = is_string($upload['upload_id'] ?? null) ? $upload['upload_id'] : '';
+        if ($uploadId !== '') {
+            try {
+                $storage = new S3Storage($this->backups->s3Disk((string) $upload['disk']));
+                $storage->abortMultipartUpload((string) $upload['key'], $uploadId);
+            } catch (\Throwable) {
+                // L'abandon est un nettoyage best effort.
+            }
+        }
+        $job['upload'] = null;
+    }
+
+    /** @param resource $handle */
+    private static function readExact($handle, int $length): string
+    {
+        $buffer = '';
+        while (strlen($buffer) < $length && !feof($handle)) {
+            $part = fread($handle, $length - strlen($buffer));
+            if ($part === false) {
+                throw new BackupException('Lecture de l’archive locale impossible.');
+            }
+            if ($part === '') {
+                break;
+            }
+            $buffer .= $part;
+        }
+        return $buffer;
     }
 
     /**

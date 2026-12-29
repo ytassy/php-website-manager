@@ -195,7 +195,8 @@ automatique fichier par fichier ; l'archive de sécurité est la référence.
 `path_style` configurable, métadonnées et sidecar, rétention ciblée.
 
 **Conséquences** : dépendance Apache-2.0 ; configuration par disque ; tests
-MinIO ; multipart géré par le SDK.
+MinIO ; upload multipart géré par la tâche (parties reprises et progression
+visible), au-dessus de `multipart_threshold`.
 
 ---
 

@@ -287,9 +287,14 @@ refusé (pas de création de lien).
 
 ### 6.1 Création
 
-- `ZipArchive` avec chiffrement `EM_AES_256` par entrée. La capacité est testée
-  au démarrage et mise en cache ; si indisponible et que le chiffrement est
-  exigé, la sauvegarde échoue avec un message explicite. Aucun repli vers
+- Le ZIP interne est construit avec `ZipArchive` (déflate). Si le chiffrement
+  est activé, il est encapsulé dans un second ZIP à une seule entrée
+  `archive.zip`, chiffrée en AES-256 au format WinZip AES (AE-2) par
+  `ZipAesWriter` : une seule dérivation PBKDF2 pour toute l'archive. L'écriture
+  se fait en flux, par étapes reprises, sans recommencer le chiffrement après
+  une interruption. La capacité de lecture AES-256 de `libzip` est testée au
+  démarrage et mise en cache ; si elle est indisponible et que le chiffrement
+  est exigé, la sauvegarde échoue avec un message explicite. Aucun repli vers
   ZipCrypto.
 - Mot de passe d'au moins 16 caractères, stocké dans la configuration avec un
   `key_id`. Les anciennes clés restent déclarées pour la restauration.
@@ -301,14 +306,16 @@ refusé (pas de création de lien).
 - Un fichier `.meta.json` non chiffré accompagne l'archive : `key_id`,
   `sha256`, taille, version de format, date. Il ne contient aucun contenu
   sensible.
-- L'archive est fermée, vérifiée (sha256), puis renommée atomiquement dans
-  `var/backups/`.
+- L'enveloppe est finalisée par étapes, le SHA-256 est calculé par étapes, puis
+  l'archive est renommée atomiquement dans `var/backups/`.
 
 ### 6.2 Lecture et extraction
 
 1. Vérifier le `.meta.json`, la taille et le sha256 avant toute opération.
-2. Ouvrir avec le mot de passe correspondant au `key_id`.
-3. Valider chaque entrée avant écriture :
+2. Si l'archive est chiffrée, déchiffrer l'enveloppe AES vers un ZIP temporaire
+   privé avec le mot de passe correspondant au `key_id` ; l'entrée
+   `archive.zip` contient le ZIP interne.
+3. Ouvrir le ZIP interne et valider chaque entrée avant écriture :
    - chemin relatif, pas de `..`, pas de `/` initial, pas de lecteur Windows ;
    - pas de lien symbolique (bits de mode) ;
    - taille et nombre dans les limites ;
@@ -319,10 +326,10 @@ refusé (pas de création de lien).
 
 ### 6.3 Limite connue
 
-Le chiffrement ZIP protège le contenu et les données, pas les **noms** des
-entrées. Les noms de sites et dossiers peuvent être visibles dans l'index.
-Cette limite est documentée ; pour des noms sensibles, l'utilisateur peut
-nommer ses groupes de façon neutre.
+L'enveloppe chiffrée à une entrée masque le **contenu et les noms** des entrées
+internes : seul le nom `archive.zip` est visible dans l'index du ZIP externe.
+En revanche, le ZIP interne extrait n'est plus chiffré. Une copie déchiffrée
+hors de l'application doit être protégée par l'utilisateur.
 
 ## 7. Bases de données
 

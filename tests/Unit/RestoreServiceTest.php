@@ -67,6 +67,61 @@ final class RestoreServiceTest extends TestCase
         self::assertTrue((bool) ($session['archive']['encrypted'] ?? false));
     }
 
+    public function testChunkedEncryptedArchiveRestoresFiles(): void
+    {
+        $source = $this->temp->path('src-chunked');
+        self::assertTrue(mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true));
+        $content = random_bytes(2 * 1024 * 1024 + 123);
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'big.bin', $content);
+
+        $config = $this->configuration(
+            $source,
+            $source,
+            true,
+            null,
+            true,
+            null,
+            ['bytes_per_step' => 1024 * 1024],
+        );
+        $backups = new BackupConfiguration($config);
+        $builder = new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job-chunked');
+
+        $state = null;
+        $guard = 0;
+        do {
+            $step = $builder->step($state, microtime(true) + 30);
+            $state = $step['state'];
+        } while (!$step['done'] && ++$guard < 200);
+        self::assertTrue($step['done']);
+        self::assertLessThan(200, $guard);
+        self::assertTrue((bool) ($step['result']['encrypted'] ?? false));
+        $archiveName = (string) $step['result']['archive'];
+
+        // Le contenu n'est plus sur le disque : seule l'archive chiffrée le
+        // contient. La restauration doit déchiffrer l'enveloppe puis rétablir
+        // le fichier.
+        unlink($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'big.bin');
+
+        $restore = new RestoreService($config, $backups);
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archiveName,
+            'scope' => ['files' => ['source_id' => 'fichiers', 'mode' => 'overwrite']],
+            'confirm_target' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        $guard = 0;
+        while (in_array($session['phase'], ['prepared', 'files', 'database'], true) && $guard++ < 20) {
+            $session = $restore->step($session['id']);
+        }
+        self::assertSame('done', $session['phase'], (string) ($session['error'] ?? ''));
+        self::assertTrue((bool) ($session['archive']['encrypted'] ?? false));
+        self::assertSame(
+            $content,
+            file_get_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'big.bin'),
+        );
+    }
+
     public function testMirrorRemovesEntriesAbsentFromArchive(): void
     {
         [$target, $session] = $this->restore(true, 'mirror', true, static function (string $target): void {
@@ -758,6 +813,7 @@ final class RestoreServiceTest extends TestCase
         ?string $archiveDir = null,
         bool $encrypted = false,
         ?bool $requireSafetyBackup = null,
+        array $backupOverrides = [],
     ): Configuration
     {
         return $this->configurationWithSources([[
@@ -769,7 +825,7 @@ final class RestoreServiceTest extends TestCase
             'exclude' => [],
             'include' => [],
             'max_file_bytes' => null,
-        ]], $target, $directoryModes, $archiveDir, $encrypted, $requireSafetyBackup);
+        ]], $target, $directoryModes, $archiveDir, $encrypted, $requireSafetyBackup, $backupOverrides);
     }
 
     /**
@@ -782,6 +838,7 @@ final class RestoreServiceTest extends TestCase
         ?string $archiveDir = null,
         bool $encrypted = false,
         ?bool $requireSafetyBackup = null,
+        array $backupOverrides = [],
     ): Configuration
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
@@ -807,6 +864,9 @@ final class RestoreServiceTest extends TestCase
             $group['restore'] = ['require_safety_backup' => $requireSafetyBackup];
         }
         $values['backups']['groups'] = ['demo' => $group];
+        if ($backupOverrides !== []) {
+            $values['backups'] = array_replace($values['backups'], $backupOverrides);
+        }
         $values['file_manager']['roots'] = [[
             'id' => 'target',
             'label' => 'Cible',

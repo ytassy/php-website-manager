@@ -50,9 +50,9 @@ Déclenchements supportés :
 6. Vérification stricte optionnelle des sources locales
 7. Manifeste + fermeture ZIP
 8. Contrôle rapide du manifeste et des entrées ZIP, puis chiffrement global
-   éventuel (enveloppe ZIP AES-256) et vérification taille + SHA-256
-9. Publication locale atomique + sidecar
-10. Upload S3 (optionnel) + vérification
+   éventuel (enveloppe ZIP AES-256) écrit en flux et par étapes reprenables
+9. Calcul du SHA-256 par étapes, publication locale atomique + sidecar
+10. Upload S3 multipart (optionnel), par étapes reprenables, + vérification
 11. Rétention locale et S3
 12. Notifications
 13. Nettoyage temporaire, statut final et journal
@@ -241,20 +241,24 @@ bornées**. Chaque requête HTTP ou invocation CLI n'effectue qu'une étape : le
 s'arrête avant `max_execution_time` (marge de 20 s), referme le ZIP et
 enregistre son état dans la tâche. Il reste `pending` entre deux étapes, puis
 l'étape suivante est relancée par loopback, CLI, cron ou lien signé.
-Avec `single_step=true`, toute l'archive est construite dans la requête en
-cours (ou le processus CLI), sans réouverture du ZIP : c'est le mode le plus
-rapide mais il ne convient pas aux hébergements qui coupent les requêtes
-longues. La phase d'analyse précède la collecte dans tous les modes.
+Avec `single_step=true`, toute l'archive locale est construite dans la requête
+en cours (ou le processus CLI), sans rendre la main entre les étapes : c'est
+le mode le plus rapide mais il ne convient pas aux hébergements qui coupent
+les requêtes longues. L'envoi S3 éventuel reste découpé en étapes bornées.
+La phase d'analyse précède la collecte dans tous les modes.
 
 - Le parcours des fichiers utilise un curseur persistant : une étape reprend
   exactement là où la précédente s'est arrêtée, sans relire les fichiers déjà
   archivés (coût linéaire). Les entrées déjà présentes dans le ZIP après un
   arrêt brutal sont retrouvées via un index construit une fois par étape.
-- La barre de progression suit l'analyse (0–10 %), la collecte (10–90 %,
-  proportionnelle aux octets ou fichiers de la source en cours) puis la
-  finalisation (95 %). Un heartbeat met à jour la progression pendant une
-  longue collecte, même en mode `single_step`. Pour une source `database`,
-  la collecte avance par table terminée (`tables_done / tables_total`).
+- La barre de progression suit l'analyse (0–10 %), la collecte (10–80 %,
+  proportionnelle aux octets ou fichiers de la source en cours), puis les
+  sous-phases de finalisation : vérification stricte (80–81 %), préparation
+  de l'archive (82 %), chiffrement (82–88 %), calcul de l'empreinte (88–89 %),
+  publication (90 %), envoi S3 (90–99 %) et fin (100 %). Un heartbeat met à
+  jour la progression pendant la collecte, le chiffrement, le hachage et
+  l'upload, même en mode `single_step`. Pour une source `database`, la
+  collecte avance par table terminée (`tables_done / tables_total`).
 - Un groupe peut contenir plusieurs sources `dir` et plusieurs sources
   `database`. Les cibles de restauration doivent rester distinctes : deux
   dossiers ne peuvent pas se recouvrir, et deux bases ne peuvent pas viser la
@@ -473,8 +477,10 @@ par défaut de `addEmptyDir()` avec un vrai mode `0777`.
 
 - Le ZIP est d'abord construit sans chiffrement (déflate), puis **enveloppé**
   dans un second ZIP à **une seule entrée** (`archive.zip`, stockée sans
-  double compression) chiffrée en AES-256
-  (`ZipArchive::setEncryptionName(..., ZipArchive::EM_AES_256, $password)`).
+  double compression) chiffrée en AES-256. L'enveloppe est écrite par
+  `ZipAesWriter` en flux (WinZip AES, AE-2) et non par un unique
+  `ZipArchive::close()` : elle se poursuit entre deux étapes de la tâche,
+  sans recommencer depuis le début après une interruption.
 - Il n'y a donc qu'une dérivation de clé par sauvegarde, au lieu d'une par
   fichier : le coût redevient linéaire et négligeable, y compris pour des
   dizaines de milliers de fichiers.
@@ -489,6 +495,10 @@ par défaut de `addEmptyDir()` avec un vrai mode `0777`.
   le sidecar pour la restauration.
 - La restauration déchiffre l'enveloppe une fois par session dans son dossier
   de travail, puis utilise l'archive ZIP interne.
+- Le chiffrement de l'enveloppe s'effectue par blocs bornés par
+  `bytes_per_step` (défaut 1 Gio) et l'échéance de l'étape ; la progression
+  affiche les octets chiffrés. Une reprise tronque le fichier au dernier
+  offset validé puis continue.
 
 ### 5.6 Vérification
 
@@ -507,7 +517,8 @@ Après fermeture :
 1. **contrôle rapide systématique** : relecture du manifeste, comptage par
    source des fichiers et octets décompressés, contrôle des totaux, des
    doublons et des entrées hors source ;
-2. `fstat` : taille > 0 et SHA-256 du fichier final ;
+2. SHA-256 du fichier final, calculé par étapes avec un contexte de hachage
+   sérialisé dans la tâche, puis contrôle de la taille > 0 ;
 3. test de lecture du début de l'enveloppe chiffrée si le chiffrement est
    actif ;
 4. écriture du sidecar HMAC ;
@@ -706,9 +717,9 @@ façon identique au SQL et à la restauration intégrée.
   pas du mode de compression ZIP.
 - Les fichiers changeant pendant la lecture sont relus ou signalés.
 - Les fichiers illisibles sont listés dans le manifeste (`skipped_unreadable`).
-- Un fichier de plus de 4 Go reste possible avec ZIP64 si `libzip` le permet ;
-  la limite est testée au démarrage. En cas de dépassement, la source est
-  `partial` ou `failed` selon la configuration.
+- Un fichier de plus de 4 Go reste possible via ZIP64, y compris dans
+  l'enveloppe chiffrée produite par `ZipAesWriter` ; en cas de dépassement des
+  limites de ZIP64, la source est `partial` ou `failed` selon la configuration.
 
 ## 8. Boîtes IMAP
 
@@ -860,17 +871,27 @@ gsc/<source-id>/<dateStart>_<dateEnd>/summary.json
 
 1. L'archive locale est vérifiée.
 2. Clé : `<base_prefix>/<group-prefix>/<nom-archive>`.
-3. `PutObject` avec métadonnées :
+3. En dessous de `multipart_threshold` (64 Mio par défaut) : `PutObject` en
+   une étape, avec métadonnées. Au-dessus : envoi **multipart** géré par la
+   tâche, partie par partie, avec reprise après interruption. La taille des
+   parties est d'environ 16 Mio (augmentée si nécessaire pour rester sous
+   10 000 parties) ; une étape traite au plus 128 Mio, borné aussi par
+   l'échéance de la tâche.
+4. Métadonnées :
    - `sha256`, `format-version`, `key-id`, `group`, `created-at` ;
    - type de contenu `application/zip` ;
    - chiffrement côté serveur si configuré.
-4. Vérification par `HeadObject` : taille, métadonnées.
-5. Upload du sidecar `.meta.json`.
-6. En cas d'échec : l'archive locale reste valide, la tâche est `partial` (ou
+5. Vérification par `HeadObject` : taille, métadonnées.
+6. Upload du sidecar `.meta.json`.
+7. En cas d'échec : l'archive locale reste valide, la tâche est `partial` (ou
    `failed` si S3 est déclaré obligatoire), une notification d'erreur est
-   envoyée.
+   envoyée. L'upload multipart en cours est abandonné. Une relance reprend
+   l'archive locale déjà publiée sans refaire la sauvegarde.
 
-Le SDK gère le multipart pour les gros fichiers ; le seuil est configurable.
+La progression de l'upload (`envoi S3`) affiche les octets envoyés sur la
+taille de l'archive. Après une interruption brutale, l'identifiant d'upload
+et les parties déjà envoyées sont conservés dans la tâche : la reprise ne
+renvoie que les parties restantes.
 
 ### 11.3 Liste et téléchargement
 

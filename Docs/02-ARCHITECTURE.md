@@ -296,13 +296,14 @@ Cette séparation permet de tester le moteur en CLI sans navigateur.
 
 ## 13. Limites connues de la conception
 
-- Les archives ZIP chiffrées avec `ZipArchive` protègent le **contenu** mais
-  pas les noms de fichiers, visibles dans l'index ZIP. C'est documenté et
-  acceptable pour des noms de sites/dossiers ; les données sensibles sont dans
-  le contenu chiffré.
-- Le chiffrement AES-256 dépend de `libzip` compilé avec le support
-  cryptographique. L'application teste la capacité au démarrage et refuse une
-  sauvegarde chiffrée si elle n'est pas disponible.
+- L'enveloppe ZIP AES-256 à une entrée masque le contenu et les noms des
+  entrées internes ; seul `archive.zip` est visible. Une fois extrait, le ZIP
+  interne n'est plus chiffré.
+- L'écriture de l'enveloppe AES-256 utilise OpenSSL (`AES-256-CTR` et
+  HMAC-SHA1 du format WinZip AES) via `ZipAesWriter` ; la lecture et la
+  vérification dépendent de `libzip` compilé avec le support cryptographique.
+  L'application teste la capacité au démarrage et refuse une sauvegarde
+  chiffrée si elle n'est pas disponible.
 - Sans base applicative, les listes de tâches sont des fichiers : un très grand
   nombre de tâches ralentit le listage. La rétention et la purge sont
   configurables.

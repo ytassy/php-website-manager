@@ -12,19 +12,22 @@ use WebsiteManager\Support\Version;
 /**
  * Construit une archive ZIP de sauvegarde, la vérifie et la publie.
  *
- * La construction suit trois phases :
+ * La construction suit trois grandes phases :
  *   1. analyse : estimation des fichiers et octets des sources `dir` ;
  *   2. collecte : ajout des entrées au ZIP avec un curseur reprenable ;
- *   3. finalisation : manifeste, contrôles, chiffrement et publication.
+ *   3. finalisation : vérification stricte, manifeste, chiffrement en flux,
+ *      empreinte SHA-256 et publication, chaque sous-phase étant bornée et
+ *      reprenable.
  *
  * Chaque appel à step() peut s'arrêter proprement à tout moment et l'état est
  * enregistré par l'appelant (BackupRunner) dans le fichier de la tâche.
  */
 final class BackupArchiveBuilder
 {
-    private const SCHEMA = 3;
+    private const SCHEMA = 4;
     private const MAX_WARNINGS = 20;
     private const HEARTBEAT_INTERVAL = 2.0;
+    private const HASH_CHUNK_BYTES = 4 * 1024 * 1024;
 
     private readonly string $tmpDir;
 
@@ -92,12 +95,6 @@ final class BackupArchiveBuilder
         $state = $this->normalizeState($state);
         $archiveTmp = $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.zip';
 
-        // La finalisation ne dépend plus des limites de collecte : elle relit
-        // l'archive temporaire et produit le fichier final.
-        if (($state['phase'] ?? 'plan') === 'finalize') {
-            return $this->finalize($state, $archiveTmp, $sources, $encryption, $progress);
-        }
-
         $this->beginStep($deadline, $heartbeat, count($sources));
 
         // Phase 1 : analyse. Elle alimente la barre de progression et les
@@ -114,8 +111,28 @@ final class BackupArchiveBuilder
             }
         }
 
-        // Phase 2 : collecte des sources dans l'archive temporaire.
-        return $this->collectStep($state, $sources, $archiveTmp, $progress);
+        $phase = (string) $state['phase'];
+        if ($phase === 'collect') {
+            // Phase 2 : collecte des sources dans l'archive temporaire.
+            return $this->collectStep($state, $sources, $archiveTmp, $progress);
+        }
+        if ($phase === 'verify') {
+            return $this->verifyStep($state, $sources, $archiveTmp, $progress);
+        }
+        if ($phase === 'seal') {
+            return $this->sealStep($state, $archiveTmp, $encryption, $progress);
+        }
+        if ($phase === 'encrypt') {
+            return $this->encryptStep($state, $archiveTmp, $encryption, $progress);
+        }
+        if ($phase === 'hash') {
+            return $this->hashStep($state, $archiveTmp, $encryption, $progress);
+        }
+        if ($phase === 'publish') {
+            return $this->publishStep($state, $archiveTmp, $encryption, $progress);
+        }
+
+        throw new BackupException('Phase de sauvegarde inconnue : ' . $phase . '.');
     }
 
     /** Supprime l'archive temporaire et son dossier après échec. */
@@ -143,6 +160,15 @@ final class BackupArchiveBuilder
             'totals' => ['files' => 0, 'bytes' => 0],
             'complete' => true,
             'current' => null,
+            'verify' => [
+                'index' => 0,
+                'cursor' => null,
+                'checked' => 0,
+                'missing' => 0,
+                'samples' => [],
+            ],
+            'encrypt' => null,
+            'hash' => null,
         ];
     }
 
@@ -152,11 +178,19 @@ final class BackupArchiveBuilder
      */
     private function normalizeState(?array $state): array
     {
-        if (!is_array($state) || ($state['schema'] ?? 0) !== self::SCHEMA) {
+        if (!is_array($state) || !in_array((int) ($state['schema'] ?? 0), [3, self::SCHEMA], true)) {
             return $this->initialState();
         }
 
         $initial = $this->initialState();
+        if ((int) $state['schema'] === 3) {
+            // Un job arrêté au milieu de l'ancienne finalisation monolithique
+            // reprend au début de la nouvelle vérification.
+            if (($state['phase'] ?? '') === 'finalize') {
+                $state['phase'] = 'verify';
+            }
+            $state['schema'] = self::SCHEMA;
+        }
         foreach ($initial as $key => $value) {
             if (!array_key_exists($key, $state)) {
                 $state[$key] = $value;
@@ -186,6 +220,17 @@ final class BackupArchiveBuilder
         }
         if (!is_array($state['current'])) {
             $state['current'] = null;
+        }
+        if (!is_array($state['verify'])) {
+            $state['verify'] = $initial['verify'];
+        }
+        foreach ($initial['verify'] as $key => $value) {
+            if (!array_key_exists($key, $state['verify'])) {
+                $state['verify'][$key] = $value;
+            }
+        }
+        if (!is_array($state['verify']['samples'])) {
+            $state['verify']['samples'] = [];
         }
 
         return $state;
@@ -402,14 +447,14 @@ final class BackupArchiveBuilder
             }
 
             if ((int) $state['source_index'] >= $total) {
-                $state['phase'] = 'finalize';
+                $state['phase'] = 'verify';
             }
 
             $this->closeArchive($zip);
             $this->beat($state, true);
 
-            if (($state['phase'] ?? 'collect') === 'finalize') {
-                return $this->pausedResult($state, 'finalize');
+            if (($state['phase'] ?? 'collect') === 'verify') {
+                return $this->pausedResult($state, 'verify');
             }
 
             return $this->pausedResult($state, 'collect');
@@ -803,20 +848,40 @@ final class BackupArchiveBuilder
     }
 
     /**
+     * Vérification stricte incrémentale : compare les fichiers présents sur le
+     * disque aux entrées de l'archive interne. Le curseur du parcours et le
+     * compteur sont conservés entre deux étapes.
+     *
      * @param array<string, mixed> $state
      * @param list<array<string, mixed>> $sources
-     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
      * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}
      */
-    private function finalize(array $state, string $archiveTmp, array $sources, array $encryption, ?callable $progress): array
+    private function verifyStep(array &$state, array $sources, string $archiveTmp, ?callable $progress): array
     {
         if (!is_file($archiveTmp)) {
             throw new BackupException('Archive temporaire absente.');
         }
-
-        if ($progress !== null) {
-            $progress('finalize', 'Finalisation de l’archive.', $this->progressFor($state, count($sources)));
+        $verification = $this->backups->verification();
+        if (!$verification['strict']) {
+            $state['phase'] = 'seal';
+            return $this->pausedResult($state, 'seal');
         }
+
+        if (!($state['verify']['started'] ?? false)) {
+            $state['verify']['started'] = true;
+            if ($progress !== null) {
+                $progress('verify', 'Vérification stricte des sources.', $this->progressFor($state, $this->sourceTotal));
+            }
+        }
+
+        $completeById = [];
+        foreach (is_array($state['reports'] ?? null) ? $state['reports'] : [] as $report) {
+            if (is_array($report) && isset($report['id'])) {
+                $completeById[(string) $report['id']] = (bool) ($report['complete'] ?? true);
+            }
+        }
+        $localSources = is_array($state['local_sources'] ?? null) ? $state['local_sources'] : [];
+        $startedAt = (int) (strtotime((string) ($state['created_at'] ?? '')) ?: time());
 
         $zip = new \ZipArchive();
         if ($zip->open($archiveTmp) !== true) {
@@ -824,44 +889,143 @@ final class BackupArchiveBuilder
         }
 
         try {
-            $verification = $this->backups->verification();
-            $entries = BackupArchiveVerifier::fileEntries($zip);
+            $total = count($sources);
+            while ((int) $state['verify']['index'] < $total) {
+                if ($this->shouldStop()) {
+                    break;
+                }
+                $index = (int) $state['verify']['index'];
+                $source = is_array($sources[$index] ?? null) ? $sources[$index] : null;
+                if ($source === null) {
+                    $state['verify']['index'] = $index + 1;
+                    $state['verify']['cursor'] = null;
+                    continue;
+                }
+                $id = (string) ($source['id'] ?? '');
+                if ($id === '' || !array_key_exists($id, $completeById) || !$completeById[$id]) {
+                    $state['verify']['index'] = $index + 1;
+                    $state['verify']['cursor'] = null;
+                    continue;
+                }
+                $type = (string) ($source['type'] ?? '');
+                $path = $type === 'dir'
+                    ? (string) ($source['path'] ?? '')
+                    : (string) ($localSources[$id] ?? '');
+                if ($path === '' || !is_dir($path)) {
+                    $state['verify']['index'] = $index + 1;
+                    $state['verify']['cursor'] = null;
+                    continue;
+                }
+                try {
+                    $walker = BackupDirectoryWalker::open(
+                        $path,
+                        $source,
+                        is_array($state['verify']['cursor'] ?? null) ? $state['verify']['cursor'] : null,
+                    );
+                } catch (BackupException) {
+                    $state['verify']['index'] = $index + 1;
+                    $state['verify']['cursor'] = null;
+                    continue;
+                }
 
-            // Vérification stricte : relit les sources locales pour repérer un
-            // fichier oublié pendant la collecte.
-            if ($verification['strict']) {
-                $startedAt = (int) (strtotime((string) ($state['created_at'] ?? '')) ?: time());
-                $missing = BackupArchiveVerifier::strictMissing(
-                    $entries,
-                    $sources,
-                    is_array($state['reports'] ?? null) ? $state['reports'] : [],
-                    is_array($state['local_sources'] ?? null) ? $state['local_sources'] : [],
-                    $startedAt,
-                    $verification['recent_files'],
-                );
-
-                if ($missing['count'] > 0) {
-                    $message = 'Vérification stricte : ' . $missing['count'] . ' fichier(s) absent(s) de l’archive';
-                    if ($missing['samples'] !== []) {
-                        $message .= ' (ex. ' . implode(', ', $missing['samples']) . ')';
+                $prefix = trim((string) ($source['archive_path'] ?? ''), '/');
+                $processed = 0;
+                $completed = false;
+                $pause = fn (): bool => $this->deadlineReached();
+                while (true) {
+                    $event = $walker->next($pause);
+                    if ($event === null) {
+                        $completed = true;
+                        break;
                     }
+                    if (($event['type'] ?? '') === 'pause') {
+                        break;
+                    }
+                    if (($event['type'] ?? '') !== 'file') {
+                        continue;
+                    }
+                    ++$processed;
+                    ++$this->chunkFiles;
+                    $state['verify']['checked'] = (int) $state['verify']['checked'] + 1;
 
-                    if ($verification['on_missing'] === BackupArchiveVerifier::MISSING_WARN) {
-                        $state['warnings'][] = $message;
-                        $state['warnings'] = array_values(array_unique($state['warnings']));
-                        $state['complete'] = false;
-                    } else {
-                        throw new BackupException($message);
+                    $relative = (string) $event['relative'];
+                    $entry = $prefix === '' ? $relative : $prefix . '/' . $relative;
+                    $recentIgnored = $verification['recent_files'] === BackupArchiveVerifier::RECENT_IGNORE
+                        && (int) $event['mtime'] > $startedAt;
+                    if (!$recentIgnored && $zip->locateName($entry) === false) {
+                        $state['verify']['missing'] = (int) $state['verify']['missing'] + 1;
+                        if (count($state['verify']['samples']) < 5) {
+                            $state['verify']['samples'][] = $entry;
+                        }
+                    }
+                    $this->beat($state);
+                    if ($this->shouldStop()) {
+                        break;
                     }
                 }
-            }
 
-            // Le manifeste est toujours reconstruit pour refléter les
-            // avertissements éventuels de la vérification stricte.
+                if (!$completed) {
+                    $state['verify']['cursor'] = $walker->cursor();
+                    $this->beat($state, true);
+                    return $this->pausedResult($state, 'verify');
+                }
+                $state['verify']['cursor'] = null;
+                $state['verify']['index'] = $index + 1;
+                $this->beat($state, true);
+            }
+        } finally {
+            $zip->close();
+        }
+
+        if ((int) $state['verify']['index'] < count($sources)) {
+            $this->beat($state, true);
+            return $this->pausedResult($state, 'verify');
+        }
+
+        $missingCount = (int) $state['verify']['missing'];
+        if ($missingCount > 0) {
+            $message = 'Vérification stricte : ' . $missingCount . ' fichier(s) absent(s) de l’archive';
+            $samples = is_array($state['verify']['samples']) ? $state['verify']['samples'] : [];
+            if ($samples !== []) {
+                $message .= ' (ex. ' . implode(', ', $samples) . ')';
+            }
+            if ($verification['on_missing'] === BackupArchiveVerifier::MISSING_WARN) {
+                $state['warnings'][] = $message;
+                $state['warnings'] = array_values(array_unique($state['warnings']));
+                $state['complete'] = false;
+            } else {
+                throw new BackupException($message);
+            }
+        }
+        $state['verify']['done'] = true;
+        $state['phase'] = 'seal';
+        return $this->pausedResult($state, 'seal');
+    }
+
+    /**
+     * Reconstruit le manifeste puis referme l'archive interne.
+     *
+     * @param array<string, mixed> $state
+     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
+     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}
+     */
+    private function sealStep(array &$state, string $archiveTmp, array $encryption, ?callable $progress): array
+    {
+        if (!is_file($archiveTmp)) {
+            throw new BackupException('Archive temporaire absente.');
+        }
+        if ($progress !== null) {
+            $progress('seal', 'Finalisation du manifeste.', $this->progressFor($state, $this->sourceTotal));
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($archiveTmp) !== true) {
+            throw new BackupException('Archive temporaire illisible.');
+        }
+        try {
             if ($zip->locateName('manifest.json') !== false) {
                 $zip->deleteName('manifest.json');
             }
-
             $manifest = [
                 'format' => 'wm-backup',
                 'format_version' => 2,
@@ -885,12 +1049,10 @@ final class BackupArchiveBuilder
                 'warnings' => is_array($state['warnings'] ?? null) ? $state['warnings'] : [],
             ];
             $manifestJson = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
-
             if (!$zip->addFromString('manifest.json', $manifestJson)) {
                 throw new BackupException('Ajout du manifeste impossible.');
             }
             $this->compressEntry($zip, 'manifest.json');
-
             if (!$zip->close()) {
                 throw new BackupException('Fermeture de l’archive impossible.');
             }
@@ -899,27 +1061,166 @@ final class BackupArchiveBuilder
             throw $error;
         }
 
-        // Contrôle rapide toujours actif : manifeste, sources, doublons, totaux.
         BackupArchiveVerifier::quickVerify($archiveTmp, $manifestJson);
+        $state['phase'] = $encryption['enabled'] ? 'encrypt' : 'hash';
+        $this->beat($state, true);
+        return $this->pausedResult($state, (string) $state['phase']);
+    }
+
+    /**
+     * Chiffre l'archive interne par morceaux. L'écrivain conserve son état
+     * dans la tâche : la reprise ne recommence pas depuis le début.
+     *
+     * @param array<string, mixed> $state
+     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
+     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}
+     */
+    private function encryptStep(array &$state, string $archiveTmp, array $encryption, ?callable $progress): array
+    {
+        if (!is_file($archiveTmp)) {
+            throw new BackupException('Archive temporaire absente.');
+        }
+        if (!$encryption['enabled']) {
+            $state['phase'] = 'hash';
+            return $this->pausedResult($state, 'hash');
+        }
+        $password = (string) $encryption['password'];
+        if (!is_array($state['encrypt'] ?? null)) {
+            if ($progress !== null) {
+                $progress('encrypt', 'Chiffrement de l’archive.', $this->progressFor($state, $this->sourceTotal));
+            }
+            $state['encrypt'] = ZipAesWriter::initialState($archiveTmp, $password);
+        }
+
+        $wrapped = $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.wrapped.zip';
+        $writer = new ZipAesWriter($archiveTmp, $wrapped, $password, $state['encrypt']);
+        $writer->advance($this->maxBytes, $this->deadline, function (int $offset) use (&$state): void {
+            $state['encrypt']['offset'] = $offset;
+            $this->beat($state);
+        });
+        $state['encrypt'] = $writer->state();
+
+        if ($writer->done()) {
+            $state['phase'] = 'hash';
+            $this->beat($state, true);
+            return $this->pausedResult($state, 'hash');
+        }
+        $this->beat($state, true);
+        return $this->pausedResult($state, 'encrypt');
+    }
+
+    /**
+     * Calcule le SHA-256 du fichier final par morceaux. Le contexte de hachage
+     * est sérialisé dans l'état de la tâche entre deux étapes.
+     *
+     * @param array<string, mixed> $state
+     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
+     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}
+     */
+    private function hashStep(array &$state, string $archiveTmp, array $encryption, ?callable $progress): array
+    {
+        $payload = $encryption['enabled']
+            ? $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.wrapped.zip'
+            : $archiveTmp;
+        if (!is_file($payload)) {
+            throw new BackupException('Archive finale absente.');
+        }
+        if (!is_array($state['hash'] ?? null)) {
+            $size = @filesize($payload);
+            if ($size === false || $size <= 0) {
+                throw new BackupException('Taille de l’archive finale illisible.');
+            }
+            if ($progress !== null) {
+                $progress('hash', 'Calcul de l’empreinte de l’archive.', $this->progressFor($state, $this->sourceTotal));
+            }
+            $state['hash'] = [
+                'size' => $size,
+                'offset' => 0,
+                'context' => base64_encode(serialize(hash_init('sha256'))),
+                'sha256' => null,
+            ];
+        }
+
+        $hash = &$state['hash'];
+        $size = (int) $hash['size'];
+        $offset = (int) $hash['offset'];
+        $context = $this->decodeHashContext((string) $hash['context']);
+        $handle = @fopen($payload, 'rb');
+        if ($handle === false) {
+            throw new BackupException('Archive finale illisible.');
+        }
+        try {
+            if (fseek($handle, $offset) !== 0) {
+                throw new BackupException('Reprise du calcul d’empreinte impossible.');
+            }
+            $budget = $this->maxBytes;
+            while ($offset < $size) {
+                if ($this->deadlineReached() || $budget <= 0) {
+                    break;
+                }
+                $chunk = min(self::HASH_CHUNK_BYTES, $size - $offset, $budget);
+                $data = fread($handle, $chunk);
+                if ($data === false) {
+                    throw new BackupException('Lecture de l’archive finale impossible.');
+                }
+                if ($data === '') {
+                    break;
+                }
+                hash_update($context, $data);
+                $offset += strlen($data);
+                $budget -= strlen($data);
+                $hash['offset'] = $offset;
+                $this->beat($state);
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        if ($offset >= $size) {
+            $hash['sha256'] = hash_final($context);
+            $hash['done'] = true;
+            $state['phase'] = 'publish';
+            $this->beat($state, true);
+            return $this->pausedResult($state, 'publish');
+        }
+        $hash['context'] = base64_encode(serialize($context));
+        $this->beat($state, true);
+        return $this->pausedResult($state, 'hash');
+    }
+
+    /**
+     * Vérifie l'enveloppe, publie l'archive et son sidecar, puis nettoie le
+     * dossier temporaire.
+     *
+     * @param array<string, mixed> $state
+     * @param array{enabled:bool,password:?string,key_id:?string} $encryption
+     * @return array{done:bool,state:array<string,mixed>,result:array<string,mixed>|null,phase:string,progress:array<string,int>}
+     */
+    private function publishStep(array &$state, string $archiveTmp, array $encryption, ?callable $progress): array
+    {
+        $payload = $encryption['enabled']
+            ? $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.wrapped.zip'
+            : $archiveTmp;
+        if (!is_file($payload)) {
+            throw new BackupException('Archive finale absente.');
+        }
+        $hash = is_array($state['hash'] ?? null) ? $state['hash'] : [];
+        $sha256 = is_string($hash['sha256'] ?? null) ? $hash['sha256'] : '';
+        $size = @filesize($payload);
+        if ($sha256 === '' || $size === false || $size <= 0) {
+            throw new BackupException('Vérification de l’archive impossible.');
+        }
+        if ($progress !== null) {
+            $progress('publish', 'Publication de l’archive.', $this->progressFor($state, $this->sourceTotal));
+        }
+
+        if ($encryption['enabled']) {
+            ArchivePackage::verify($payload, (string) $encryption['password']);
+        }
 
         $name = $this->archiveName($this->groupId);
         $final = $this->config->archiveDir() . DIRECTORY_SEPARATOR . $name;
         Paths::directory($this->config->archiveDir());
-
-        $payload = $archiveTmp;
-        if ($encryption['enabled']) {
-            $wrapped = $this->tmpDir . DIRECTORY_SEPARATOR . 'archive.wrapped.zip';
-            ArchivePackage::wrap($archiveTmp, $wrapped, (string) $encryption['password']);
-            ArchivePackage::verify($wrapped, (string) $encryption['password']);
-            $payload = $wrapped;
-        }
-
-        $sha256 = hash_file('sha256', $payload);
-        $size = filesize($payload);
-        if ($sha256 === false || $size === false || $size <= 0) {
-            throw new BackupException('Vérification de l’archive impossible.');
-        }
-
         $this->publishArchive($payload, $final);
         @chmod($final, 0600);
 
@@ -956,18 +1257,30 @@ final class BackupArchiveBuilder
             'bytes' => (int) ($state['totals']['bytes'] ?? 0),
         ];
 
+        $state['phase'] = 'done';
         return [
             'done' => true,
             'state' => $state,
             'result' => $result,
             'phase' => 'done',
-            'progress' => $this->progressFor($state, count($state['reports'] ?? [])),
+            'progress' => $this->progressFor($state, $this->sourceTotal),
         ];
     }
 
+    private function decodeHashContext(string $encoded): \HashContext
+    {
+        $raw = base64_decode($encoded, true);
+        $context = $raw === false ? false : @unserialize($raw, ['allowed_classes' => [\HashContext::class]]);
+        if (!$context instanceof \HashContext) {
+            throw new BackupException('Contexte de hachage de l’archive invalide.');
+        }
+        return $context;
+    }
+
     /**
-     * Calcule la progression : analyse (0–10 %), collecte (10–90 %) puis
-     * finalisation (95 %). Les sources sans volume connu avancent par source.
+     * Calcule la progression : analyse (0–10 %), collecte (10–90 %), puis
+     * vérification, préparation, chiffrement, empreinte, publication et envoi
+     * S3 (90–100 %). Les sources sans volume connu avancent par source.
      *
      * @param array<string, mixed> $state
      * @return array<string, int>
@@ -996,13 +1309,67 @@ final class BackupArchiveBuilder
             }
         }
 
+        $bytesDone = (int) ($state['totals']['bytes'] ?? 0) + $collectedBytes;
+        $bytesTotalProgress = $totalsKnown ? $bytesTotal : 0;
+        $itemsDone = (int) ($state['totals']['files'] ?? 0) + $collectedFiles;
+        $itemsTotalProgress = $totalsKnown ? $filesTotal : 0;
+
         if ($phase === 'plan') {
             $planned = (int) ($state['plan_index'] ?? 0);
             $percent = $total > 0 ? (int) round(10 * min(1, $planned / $total)) : 0;
-        } elseif ($phase === 'finalize') {
-            $percent = 95;
+        } elseif ($phase === 'verify') {
+            $verify = is_array($state['verify'] ?? null) ? $state['verify'] : [];
+            $checked = (int) ($verify['checked'] ?? 0);
+            $fraction = $filesTotal > 0
+                ? min(1, $checked / $filesTotal)
+                : ($total > 0 ? min(1, (int) ($verify['index'] ?? 0) / $total) : 1.0);
+            $percent = 80 + (int) round(1 * $fraction);
+            $itemsDone = $checked;
+            $itemsTotalProgress = $filesTotal;
+            $bytesDone = 0;
+            $bytesTotalProgress = 0;
+        } elseif ($phase === 'seal') {
+            $percent = 82;
+            $itemsDone = (int) ($state['totals']['files'] ?? 0);
+            $itemsTotalProgress = $totalsKnown ? $filesTotal : 0;
+            $bytesDone = (int) ($state['totals']['bytes'] ?? 0);
+            $bytesTotalProgress = $totalsKnown ? $bytesTotal : 0;
+        } elseif ($phase === 'encrypt') {
+            $encrypt = is_array($state['encrypt'] ?? null) ? $state['encrypt'] : [];
+            $size = (int) ($encrypt['size'] ?? 0);
+            $done = (int) ($encrypt['offset'] ?? 0);
+            $fraction = $size > 0 ? min(1, $done / $size) : 0.0;
+            $percent = 82 + (int) round(6 * $fraction);
+            $bytesDone = $done;
+            $bytesTotalProgress = $size;
+            $itemsDone = (int) ($state['totals']['files'] ?? 0);
+            $itemsTotalProgress = $totalsKnown ? $filesTotal : 0;
+        } elseif ($phase === 'hash') {
+            $hash = is_array($state['hash'] ?? null) ? $state['hash'] : [];
+            $size = (int) ($hash['size'] ?? 0);
+            $done = (int) ($hash['offset'] ?? 0);
+            $fraction = $size > 0 ? min(1, $done / $size) : 0.0;
+            $percent = 88 + (int) round(1 * $fraction);
+            $bytesDone = $done;
+            $bytesTotalProgress = $size;
+            $itemsDone = 0;
+            $itemsTotalProgress = 0;
+        } elseif ($phase === 'publish') {
+            $hash = is_array($state['hash'] ?? null) ? $state['hash'] : [];
+            $size = (int) ($hash['size'] ?? 0);
+            $percent = 90;
+            $bytesDone = $size;
+            $bytesTotalProgress = $size;
+            $itemsDone = 0;
+            $itemsTotalProgress = 0;
         } elseif ($phase === 'done') {
+            $hash = is_array($state['hash'] ?? null) ? $state['hash'] : [];
+            $size = (int) ($hash['size'] ?? 0);
             $percent = 100;
+            $bytesDone = $size > 0 ? $size : (int) ($state['totals']['bytes'] ?? 0);
+            $bytesTotalProgress = $size > 0 ? $size : ($totalsKnown ? $bytesTotal : 0);
+            $itemsDone = (int) ($state['totals']['files'] ?? 0);
+            $itemsTotalProgress = $totalsKnown ? $filesTotal : 0;
         } else {
             $sourceIndex = (int) ($state['source_index'] ?? 0);
             $fraction = 0.0;
@@ -1027,15 +1394,15 @@ final class BackupArchiveBuilder
                 }
             }
 
-            $percent = 10 + (int) round(80 * min(1, ($sourceIndex + $fraction) / max(1, $total)));
+            $percent = 10 + (int) round(70 * min(1, ($sourceIndex + $fraction) / max(1, $total)));
         }
 
         return [
             'percent' => $percent,
-            'bytes_done' => (int) ($state['totals']['bytes'] ?? 0) + $collectedBytes,
-            'bytes_total' => $totalsKnown ? $bytesTotal : 0,
-            'items_done' => (int) ($state['totals']['files'] ?? 0) + $collectedFiles,
-            'items_total' => $totalsKnown ? $filesTotal : 0,
+            'bytes_done' => $bytesDone,
+            'bytes_total' => $bytesTotalProgress,
+            'items_done' => $itemsDone,
+            'items_total' => $itemsTotalProgress,
         ];
     }
 

@@ -26,6 +26,12 @@ final class S3Storage
             ],
             'http' => ['timeout' => (int) ($disk['timeout'] ?? 30), 'connect_timeout' => min(10, (int) ($disk['timeout'] ?? 30))],
             'retries' => 2,
+            // Certains fournisseurs S3 compatibles refusent le CRC32
+            // automatique du SDK lors d'un UploadPart si l'upload multipart
+            // n'a pas déclaré d'algorithme de checksum. L'intégrité est déjà
+            // couverte par la taille, les métadonnées et le SHA-256 du sidecar.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
         ];
         $this->client = new S3Client($options);
     }
@@ -37,6 +43,17 @@ final class S3Storage
     public function uploadArchive(string $path, string $name, string $groupPrefix, array $metadata): array
     {
         $key = $this->key(rtrim($groupPrefix, '/') . '/' . ltrim($name, '/'));
+        return $this->putArchive($path, $key, $metadata);
+    }
+
+    /**
+     * Envoi simple (fichier de petite taille) vers une clé déjà préfixée.
+     *
+     * @param array<string, mixed> $metadata
+     * @return array{key:string,etag:?string,size:int}
+     */
+    public function putArchive(string $path, string $key, array $metadata): array
+    {
         $handle = @fopen($path, 'rb');
         if ($handle === false) throw new BackupException('Archive locale illisible pour S3.');
         try {
@@ -54,6 +71,70 @@ final class S3Storage
         } finally {
             fclose($handle);
         }
+    }
+
+    /**
+     * Démarre un envoi multipart et renvoie son identifiant.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function beginMultipartUpload(string $key, array $metadata): string
+    {
+        $params = [
+            'Bucket' => (string) $this->disk['bucket'],
+            'Key' => $key,
+            'ContentType' => 'application/zip',
+            'Metadata' => array_map(static fn ($value): string => (string) $value, $metadata),
+        ];
+        $sse = $this->disk['sse'] ?? null;
+        if (is_string($sse) && in_array($sse, ['AES256', 'aws:kms'], true)) {
+            $params['ServerSideEncryption'] = $sse;
+        }
+        $result = $this->client->createMultipartUpload($params);
+        $uploadId = (string) ($result['UploadId'] ?? '');
+        if ($uploadId === '') {
+            throw new BackupException('S3 n’a pas renvoyé d’identifiant d’envoi multipart.');
+        }
+        return $uploadId;
+    }
+
+    /** Envoie une partie et renvoie son ETag. */
+    public function uploadPart(string $key, string $uploadId, int $partNumber, string $body): string
+    {
+        $result = $this->client->uploadPart([
+            'Bucket' => (string) $this->disk['bucket'],
+            'Key' => $key,
+            'UploadId' => $uploadId,
+            'PartNumber' => $partNumber,
+            'Body' => $body,
+        ]);
+        $etag = (string) ($result['ETag'] ?? '');
+        if ($etag === '') {
+            throw new BackupException('S3 n’a pas renvoyé d’ETag pour la partie ' . $partNumber . '.');
+        }
+        return $etag;
+    }
+
+    /**
+     * @param list<array{PartNumber:int,ETag:string}> $parts
+     */
+    public function completeMultipartUpload(string $key, string $uploadId, array $parts): void
+    {
+        $this->client->completeMultipartUpload([
+            'Bucket' => (string) $this->disk['bucket'],
+            'Key' => $key,
+            'UploadId' => $uploadId,
+            'MultipartUpload' => ['Parts' => $parts],
+        ]);
+    }
+
+    public function abortMultipartUpload(string $key, string $uploadId): void
+    {
+        $this->client->abortMultipartUpload([
+            'Bucket' => (string) $this->disk['bucket'],
+            'Key' => $key,
+            'UploadId' => $uploadId,
+        ]);
     }
 
     /** @param array<string, mixed> $metadata */

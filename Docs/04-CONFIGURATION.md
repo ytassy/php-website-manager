@@ -462,16 +462,23 @@ absentes, `null`, invalides ou négatives : défauts 7 jours, 200 tâches et
 
 `single_step` (`false` par défaut) active la construction par étapes bornées
 (une étape par requête HTTP ou par invocation CLI). Le mettre à `true`
-construit toute l'archive dans la requête en cours, sans découpage : c'est le
-mode le plus rapide, à réserver aux hébergements qui autorisent les requêtes
-longues. Dans le mode étapes par défaut, `step_seconds`,
-`time_margin_seconds`, `files_per_step` et `bytes_per_step` bornent chaque
-étape : le worker s'arrête avant `max_execution_time`, referme le ZIP et
-déclenche l'étape suivante. La tâche reste `pending` entre deux étapes et
-reprend au prochain appel (loopback, CLI, cron ou lien d'exécution). Valeurs
-par défaut : 50 s par étape, 20 s de marge sous `max_execution_time`, 20 000
-fichiers et 1 Gio. Valeurs acceptées : `step_seconds` de 1 à 300,
-`files_per_step` de 10 à 200 000, `bytes_per_step` de 1 Mio à 16 Gio.
+construit toute l'archive locale dans la requête en cours, sans découpage :
+c'est le mode le plus rapide, à réserver aux hébergements qui autorisent les
+requêtes longues. L'envoi S3 éventuel reste découpé en étapes bornées même
+dans ce mode.
+
+Dans le mode étapes par défaut, `step_seconds`, `time_margin_seconds`,
+`files_per_step` et `bytes_per_step` bornent chaque étape : le worker
+s'arrête avant `max_execution_time` et déclenche l'étape suivante. La tâche
+reste `pending` entre deux étapes et reprend au prochain appel (loopback,
+CLI, cron ou lien d'exécution). Le découpage couvre non seulement la
+collecte, mais aussi la vérification stricte, le chiffrement de l'enveloppe
+AES-256, le calcul du SHA-256 et l'envoi S3 multipart. Le chiffrement et le
+hachage avancent par blocs de `bytes_per_step` ; l'upload S3 traite au plus
+128 Mio par étape. Valeurs par défaut : 50 s par étape, 20 s de marge sous
+`max_execution_time`, 20 000 fichiers et 1 Gio. Valeurs acceptées :
+`step_seconds` de 1 à 300, `files_per_step` de 10 à 200 000,
+`bytes_per_step` de 1 Mio à 16 Gio.
 
 #### Vérification de fin de sauvegarde
 
@@ -648,6 +655,12 @@ Variante OAuth :
 
 La rétention globale est surchargée par groupe via `backups.retention.s3_days`
 si nécessaire. Le préfixe final est `<base_prefix>/<group-prefix>/<archive>`.
+
+`multipart_threshold` (64 Mio par défaut) sépare l'envoi simple `PutObject`
+de l'upload multipart. Au-dessus du seuil, les parties font environ 16 Mio
+(la taille augmente automatiquement pour rester sous 10 000 parties) et
+l'upload est reprenable après interruption, avec une progression visible
+dans la tâche. `timeout` borne les requêtes HTTP du SDK.
 
 ### 3.7 `notifications`
 

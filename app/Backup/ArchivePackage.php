@@ -31,26 +31,18 @@ final class ArchivePackage
         if ($password === '') {
             throw new BackupException('Mot de passe d’archive vide.');
         }
-        $zip = new \ZipArchive();
-        if ($zip->open($outputPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            throw new BackupException('Création de l’enveloppe chiffrée impossible.');
-        }
         try {
-            if (!$zip->addFile($innerZipPath, self::PAYLOAD_ENTRY)) {
-                throw new BackupException('Ajout de l’archive dans l’enveloppe impossible.');
-            }
-            // L'archive interne est déjà compressée : aucune double compression.
-            if (!$zip->setCompressionName(self::PAYLOAD_ENTRY, \ZipArchive::CM_STORE)) {
-                throw new BackupException('Configuration de compression de l’enveloppe impossible.');
-            }
-            if (!$zip->setEncryptionName(self::PAYLOAD_ENTRY, \ZipArchive::EM_AES_256, $password)) {
-                throw new BackupException('Chiffrement ZIP AES-256 impossible.');
-            }
-            if (!$zip->close()) {
-                throw new BackupException('Fermeture de l’enveloppe chiffrée impossible.');
+            $state = ZipAesWriter::initialState($innerZipPath, $password);
+            $guard = 0;
+            do {
+                $writer = new ZipAesWriter($innerZipPath, $outputPath, $password, $state);
+                $writer->advance(PHP_INT_MAX, null);
+                $state = $writer->state();
+            } while (!$writer->done() && ++$guard < 1000);
+            if (!$writer->done()) {
+                throw new BackupException('Chiffrement de l’enveloppe inachevé.');
             }
         } catch (\Throwable $error) {
-            @$zip->close();
             @unlink($outputPath);
             throw $error;
         }

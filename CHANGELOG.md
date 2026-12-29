@@ -4,6 +4,45 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.26] — 2026-12-29
+
+### Corrigé
+
+- Sauvegardes volumineuses : la finalisation n'est plus exécutée d'un seul
+  bloc. La vérification stricte, la préparation du manifeste, le chiffrement
+  AES-256, le calcul du SHA-256, la publication et l'envoi S3 sont des
+  phases distinctes, bornées par l'échéance et par `bytes_per_step`, avec
+  heartbeat et progression. Un hébergement qui coupe les requêtes à 60 s ne
+  tue plus le worker au milieu de `ZipArchive::close()`.
+- Le chiffrement de l'enveloppe ZIP AES-256 est désormais écrit en flux par
+  `ZipAesWriter`, une seule entrée et un seul PBKDF2 pour toute l'archive.
+  L'état (offset, CRC, HMAC) est conservé entre deux étapes : une reprise ne
+  recommence pas depuis le début. Le format produit reste un ZIP AES standard
+  lisible par 7-Zip, WinZip et libzip.
+- L'annulation demandée pendant la finalisation, le chiffrement ou l'envoi
+  S3 est prise en compte ; l'upload multipart en cours est abandonné.
+- La vérification stricte utilise le curseur persistant du parcours et une
+  recherche par entrée (`locateName`) sans reconstruire toute la liste des
+  noms en mémoire à chaque étape.
+- Un échec d'envoi S3 obligatoire expose désormais son message dans la tâche.
+  L'archive locale reste valide et une relance reprend l'upload sans refaire
+  la sauvegarde.
+
+### Modifié
+
+- Envoi S3 : au-dessus de `multipart_threshold` (64 Mio par défaut), l'upload
+  multipart est géré par la tâche, partie par partie, avec reprise après
+  interruption et progression visible dans la barre. Les parties font environ
+  16 Mio ; une étape traite au plus 128 Mio.
+- Les checksums automatiques du SDK AWS sont limités à `when_required` :
+  certains endpoints S3 compatibles refusent le CRC32 que le SDK ajoute à
+  `UploadPart` quand l'upload multipart n'a pas déclaré d'algorithme.
+  L'intégrité est couverte par la taille, les métadonnées et le SHA-256 du
+  sidecar.
+- Interface des sauvegardes : les phases « Vérification stricte »,
+  « Préparation de l'archive », « Chiffrement », « Calcul de l'empreinte »,
+  « Publication » et « Envoi S3 » sont affichées avec leur progression.
+
 ## [0.9.25] — 2026-12-29
 
 ### Modifié
