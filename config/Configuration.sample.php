@@ -183,6 +183,10 @@ return [
          *   id      : libellé libre pour s'y retrouver (ex. « cron-sauvegarde »).
          *   hash    : SHA-256 hexadécimal du jeton (2e ligne de la commande).
          *             Le jeton en clair n'est jamais enregistré ici.
+         *   actions : actions autorisées : ['run'] pour lancer une sauvegarde,
+         *             ['pending'] pour reprendre uniquement les tâches en
+         *             attente, ['*'] (défaut, tout) ou une combinaison. Une
+         *             entrée sans `actions` peut tout faire (compatibilité).
          *   groups  : groupes de sauvegarde autorisés, ex. ['site-principal'].
          *             Défaut ['*'] = tous les groupes activés. Avec une portée
          *             restreinte, utiliser le paramètre &group=<id> (le
@@ -200,8 +204,9 @@ return [
          *
          *   'worker_tokens' => [
          *       [
-         *           'id' => 'cron-sauvegarde',
+         *           'id' => 'cron-reprise',
          *           'hash' => 'hash-sha256-issu-de-la-commande',
+         *           'actions' => ['pending'], // ne peut pas lancer de sauvegarde
          *           'groups' => ['*'],
          *           'enabled' => true,
          *       ],

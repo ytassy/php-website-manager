@@ -101,7 +101,7 @@ return [
 | `two_factor.telegram.link_ttl_minutes` | int | `10` | Validité du code d'appairage du chat. |
 | `users_file` | string | `__DIR__ . '/users.json'` | Fichier des comptes. |
 | `max_users` | int | `20` | Nombre maximal de comptes. |
-| `worker_tokens` | list | `[]` | Jetons d'exécution URL, hachés et à portée. |
+| `worker_tokens` | list | `[]` | Jetons d'exécution URL, hachés, à portée par groupe et par action. |
 | `backup_download_tokens` | list | `[]` | Jetons en lecture seule de l'API de téléchargement des sauvegardes, hachés et à portée. |
 
 Exemple de jeton :
@@ -111,11 +111,23 @@ Exemple de jeton :
     [
         'id' => 'url-2026-01',
         'hash' => 'sha256_hex_du_jeton', // hash('sha256', $jeton)
+        'actions' => ['pending'],        // ['run'], ['pending'], ['*'] ou combinaison
         'groups' => ['*'],               // ou ['site-principal']
         'enabled' => true,
     ],
 ],
 ```
+
+Le champ `actions` limite ce que le jeton peut déclencher par URL :
+
+- `run` : créer et lancer une sauvegarde (`?group=…`, `?groups=…` ou tous les
+  groupes) ;
+- `pending` : reprendre les tâches en attente (`?pending=1`) ;
+- `*`, ou champ absent : toutes les actions (comportement historique).
+
+Un jeton destiné à un cron externe de reprise peut ainsi être limité à
+`['pending']` : même avec `groups: ['*']`, il n'a aucun droit de lancer une
+nouvelle sauvegarde. Une valeur mal formée ou vide refuse toutes les actions.
 
 Le jeton en clair n'est jamais stocké dans la configuration ; il est généré
 une fois, affiché à l'opérateur et conservé dans le gestionnaire de secrets

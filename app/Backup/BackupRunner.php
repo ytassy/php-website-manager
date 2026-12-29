@@ -490,13 +490,25 @@ final class BackupRunner
         return array_keys($this->backups->groups(true));
     }
 
-    public function verifyWorkerToken(string $token, ?string $group = null): bool
+    /**
+     * Vérifie un jeton worker pour une action et un groupe donnés.
+     *
+     * @param string $action `run` (créer une sauvegarde), `pending` (reprendre
+     *                       une tâche en attente) ou `*` (aucune restriction
+     *                       d'action demandée).
+     */
+    public function verifyWorkerToken(string $token, ?string $group = null, string $action = '*'): bool
     {
         $security = $this->config->all()['security'] ?? [];
         $tokens = is_array($security['worker_tokens'] ?? null) ? $security['worker_tokens'] : [];
         foreach ($tokens as $entry) {
             if (!is_array($entry) || !(bool) ($entry['enabled'] ?? true)) continue;
             if (!is_string($entry['hash'] ?? null) || !hash_equals($entry['hash'], hash('sha256', $token))) continue;
+            // Une entrée sans `actions` conserve le comportement historique :
+            // le jeton peut tout faire. Une valeur mal formée refuse tout.
+            $actions = array_key_exists('actions', $entry) ? $entry['actions'] : ['*'];
+            if (!is_array($actions) || !array_is_list($actions)) continue;
+            if (!in_array('*', $actions, true) && !in_array($action, $actions, true)) continue;
             $scope = $entry['groups'] ?? ['*'];
             if (!is_array($scope) || in_array('*', $scope, true) || ($group !== null && in_array($group, $scope, true))) return true;
             if ($group === null && $scope === []) return false;

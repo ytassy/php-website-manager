@@ -4,6 +4,15 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.23] — 2026-12-29
+
+### Ajouté
+
+- `security.worker_tokens` : champ facultatif `actions` (`run`, `pending`,
+  `*` ou combinaison) pour limiter un jeton worker à la reprise des tâches en
+  attente sans lui permettre de lancer une sauvegarde. Un jeton sans ce champ
+  conserve le comportement historique.
+
 ## [0.9.22] — 2026-12-28
 
 ### Ajouté

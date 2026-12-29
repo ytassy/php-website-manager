@@ -461,6 +461,9 @@ GET|POST /runjobs.php?token=<jeton>&job=<uuid>
   - `group` ou `groups` : exécute la sélection immédiatement ;
   - `pending=1` : traite les tâches en attente ; avec un jeton limité à un
     groupe, ajouter `group=<id>` pour restreindre la reprise à ce groupe.
+  - Chaque jeton porte une portée par action : `run` pour lancer une
+    sauvegarde, `pending` pour la reprise, `*` pour tout (défaut). Les actions
+    non autorisées répondent `404`, comme un jeton invalide.
   - Aucune heure d'exécution n'est configurée : c'est l'appel qui déclenche.
 - L'autorisation du jeton ou de la signature est vérifiée **avant** de lire la
   tâche : une tâche terminée ne renvoie pas ses métadonnées sans preuve. La

@@ -85,7 +85,7 @@ neutres, qui regroupe des rubriques repliables (« menu ») :
 
 - « URL CRON des sauvegardes » : rappelle que le cron est facultatif, fournit
   la commande de génération jeton + hash, un exemple de déclaration
-  `security.worker_tokens` (`id`, `hash`, `groups`, `enabled`) et les URLs
+  `security.worker_tokens` (`id`, `hash`, `actions`, `groups`, `enabled`) et les URLs
   d’exécution du worker (`runjobs.php?token=…`, avec `group` ou `pending=1`).
   Un encart explique l’hébergement mutualisé : construction par étapes,
   reprise automatique par loopback, et conseil d’un cron `&pending=1` toutes

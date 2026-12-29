@@ -122,6 +122,7 @@ $expires = isset($_GET['exp']) && is_string($_GET['exp']) ? (int) $_GET['exp'] :
 $group = isset($_GET['group']) && is_string($_GET['group']) ? $_GET['group'] : null;
 $groupsParam = isset($_GET['groups']) && is_string($_GET['groups']) ? $_GET['groups'] : '';
 $pending = isset($_GET['pending']) && in_array((string) $_GET['pending'], ['1', 'true'], true);
+$action = $pending ? 'pending' : 'run';
 if ($token === '' && ($jobId === '' || $signature === '')) {
     http_response_code(404);
     out(['ok' => false, 'error' => 'Jeton requis.'], true);
@@ -134,7 +135,7 @@ try {
         out(['ok' => ($job['status'] ?? '') !== 'failed', 'job' => $job], true);
         exit(($job['status'] ?? '') === 'failed' ? 1 : 0);
     }
-    if (!$runner->verifyWorkerToken($token, $group)) {
+    if (!$runner->verifyWorkerToken($token, $group, $action)) {
         http_response_code(404);
         out(['ok' => false, 'error' => 'Jeton invalide.'], true);
         exit;

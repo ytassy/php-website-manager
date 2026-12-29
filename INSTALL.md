@@ -295,6 +295,11 @@ php public/runjobs.php --pending
 curl "https://manager.example.fr/runjobs.php?token=...&pending=1"
 ```
 
+Pour le cron de reprise par URL, déclarez un jeton dédié dans
+`security.worker_tokens` avec `'actions' => ['pending']` : il ne pourra que
+reprendre les tâches, jamais déclencher une sauvegarde (voir
+[`Docs/04-CONFIGURATION.md`](Docs/04-CONFIGURATION.md)).
+
 Le serveur tente d’abord un processus CLI détaché, puis une requête loopback
 signée. Sans `proc_open` ni loopback, l’interface affiche un lien d’exécution
 signé (15 minutes, limité à la tâche) et relance les tâches `pending` à

@@ -193,6 +193,9 @@ attente ni horaire configuré dans l'application :
     désactivés sont refusés ou ignorés selon la politique documentée) ;
   - `&pending=1` : traite les tâches en attente (`pending`) ; avec un jeton
     limité à un groupe, ajouter `&group=<id>` pour restreindre la reprise ;
+  - les jetons worker peuvent être limités par action (`actions`) : un jeton
+    `['pending']` ne peut que reprendre des tâches, jamais en lancer ; voir
+    [`04-CONFIGURATION.md`](04-CONFIGURATION.md) ;
   - `&job=<uuid>&exp=<ts>&sig=<hmac>` : exécute une tâche créée par l'UI avec
     une URL signée ; le jeton de tâche historique reste accepté.
 - CLI :

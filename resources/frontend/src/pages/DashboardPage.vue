@@ -197,8 +197,9 @@
                   </p>
                   <pre class="dashboard-install__snippet"><code>'worker_tokens' => [
     [
-        'id' => 'cron-sauvegarde',
+        'id' => 'cron-reprise',
         'hash' => 'hash-sha256-issu-de-la-commande',
+        'actions' => ['pending'],
         'groups' => ['*'],
         'enabled' => true,
     ],
@@ -206,6 +207,7 @@
                   <ul class="dashboard-install__notes mb-2">
                     <li><code>id</code> : libellé libre.</li>
                     <li><code>hash</code> : le hash SHA-256 (2<sup>e</sup> ligne de la commande) ; ne jamais mettre le jeton en clair dans ce fichier.</li>
+                    <li><code>actions</code> : actions autorisées : <code>['pending']</code> pour reprendre uniquement les tâches en attente, <code>['run']</code> pour lancer une sauvegarde, <code>['*']</code> pour tout (défaut si absent).</li>
                     <li><code>groups</code> : groupes autorisés, défaut <code>['*']</code> (tous).</li>
                     <li><code>enabled</code> : <code>false</code> désactive le jeton sans le supprimer.</li>
                   </ul>
@@ -232,6 +234,7 @@
                   <ul class="dashboard-install__notes mb-0">
                     <li>Un appel toutes les 5 à 15 minutes poursuit les tâches en attente ; sans tâche en attente, il ne fait rien.</li>
                     <li>N’appelez pas l’URL <code>groups=…</code> trop souvent : chaque appel crée de nouvelles tâches. Gardez-la pour la planification (par exemple une fois par jour) et utilisez <code>&amp;pending=1</code> pour la reprise.</li>
+                    <li>Pour le cron de reprise, utilisez un jeton dédié avec <code>'actions' => ['pending']</code> : il ne peut que reprendre les tâches, jamais en lancer.</li>
                     <li>Avec un jeton limité à certains groupes, ajoutez <code>&amp;group=&lt;id&gt;</code> à l’URL <code>pending=1</code> (ou utilisez un jeton de portée <code>['*']</code>).</li>
                   </ul>
                 </div>

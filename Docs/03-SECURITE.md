@@ -396,7 +396,8 @@ nommer ses groupes de façon neutre.
 - `runjobs.php` sans jeton valide répond `404` (pas `401`, pour ne pas révéler
   l'existence de l'exécuteur). L'autorisation est vérifiée avant de lire la
   tâche, y compris lorsqu'elle est déjà terminée.
-- La reprise `pending` respecte la portée de groupe du jeton worker.
+- La portée du jeton worker couvre le groupe et l'action (`run` ou
+  `pending`) : un jeton limité à `pending` ne peut pas lancer de sauvegarde.
 - Méthode `GET` ou `POST` uniquement, avec `Cache-Control: no-store`.
 - Limitation : une exécution par IP toutes les 10 secondes, une sauvegarde à
   la fois, verrou global.
