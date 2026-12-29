@@ -259,6 +259,11 @@ La phase d'analyse précède la collecte dans tous les modes.
   jour la progression pendant la collecte, le chiffrement, le hachage et
   l'upload, même en mode `single_step`. Pour une source `database`, la
   collecte avance par table terminée (`tables_done / tables_total`).
+- Chaque tâche exposée par l'API comporte un tableau `phases` calculé à la
+  lecture : une entrée par phase applicable (`id`, `label`, `status`,
+  `progress` local entre 0 et 1). Les phases sans objet (chiffrement
+  désactivé, S3 non configuré) sont omises. L'interface des sauvegardes
+  l'affiche comme la liste des tâches de la restauration.
 - Un groupe peut contenir plusieurs sources `dir` et plusieurs sources
   `database`. Les cibles de restauration doivent rester distinctes : deux
   dossiers ne peuvent pas se recouvrir, et deux bases ne peuvent pas viser la

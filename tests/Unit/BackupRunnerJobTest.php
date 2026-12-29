@@ -112,6 +112,38 @@ final class BackupRunnerJobTest extends TestCase
         self::assertSame('cancelled', $store->get($id)['status']);
     }
 
+    public function testResumingAStepKeepsItsPhaseAndLogsPreflightOnce(): void
+    {
+        $site = $this->temp->path('site');
+        self::assertTrue(mkdir($site, 0700, true));
+        for ($index = 0; $index < 25; ++$index) {
+            file_put_contents($site . '/f' . $index . '.txt', 'contenu ' . $index);
+        }
+        $runner = $this->runner($site, [
+            'single_step' => false,
+            'files_per_step' => 10,
+        ]);
+
+        $job = $runner->runGroup('site-test', 'cli');
+        self::assertSame('pending', $job['status']);
+        self::assertNotSame('preflight', $job['phase']);
+
+        $id = (string) $job['id'];
+        // Deuxième étape bornée : la construction reprend sans repasser par
+        // le préflight ni afficher « Préparation ».
+        $resumed = $runner->runJob($id, null, true);
+        self::assertNotSame('preflight', $resumed['phase']);
+
+        $messages = array_map(
+            static fn (array $line): string => (string) ($line['message'] ?? ''),
+            $runner->job($id)['logs'],
+        );
+        self::assertSame(1, count(array_filter(
+            $messages,
+            static fn (string $message): bool => $message === 'Préflight de la sauvegarde.',
+        )));
+    }
+
     public function testCancelPendingJobRespectsRequestedMarkerBeforeWork(): void
     {
         $site = $this->temp->path('site');

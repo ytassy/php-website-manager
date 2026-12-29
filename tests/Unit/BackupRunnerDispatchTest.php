@@ -70,4 +70,38 @@ final class BackupRunnerDispatchTest extends TestCase
         $done = $runner->publicJob(['status' => 'succeeded'] + $base);
         self::assertArrayNotHasKey('run_url', $done);
     }
+
+    public function testPublicJobExposesPhasesApplicableToItsGroup(): void
+    {
+        $runner = $this->runner();
+        $base = [
+            'id' => str_repeat('a', 36),
+            'group' => 'site-principal',
+            'progress' => ['percent' => 45],
+        ];
+
+        $running = $runner->publicJob([
+            'status' => 'running',
+            'phase' => 'collect',
+        ] + $base);
+        self::assertIsArray($running['phases'] ?? null);
+        $byId = array_column($running['phases'], null, 'id');
+        self::assertArrayHasKey('encrypt', $byId, 'Le groupe de test chiffre ses archives.');
+        self::assertArrayHasKey('upload', $byId, 'Le groupe de test envoie vers S3.');
+        self::assertSame('running', $byId['collect']['status']);
+        self::assertSame(0.5, $byId['collect']['progress']);
+        self::assertSame('done', $byId['plan']['status']);
+
+        // Une tâche terminée sans archive chiffrée ni envoi S3 ne doit pas
+        // afficher ces phases, même si la configuration du groupe a changé.
+        $done = $runner->publicJob([
+            'status' => 'succeeded',
+            'phase' => 'done',
+            'progress' => ['percent' => 100],
+            'archive' => ['encrypted' => false],
+        ] + $base);
+        $doneById = array_column($done['phases'], null, 'id');
+        self::assertArrayNotHasKey('encrypt', $doneById);
+        self::assertArrayNotHasKey('upload', $doneById);
+    }
 }

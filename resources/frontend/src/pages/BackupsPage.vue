@@ -141,6 +141,13 @@
         <p v-if="progressDetails(store.currentJob.progress)" class="text-muted small mb-2">
           {{ progressDetails(store.currentJob.progress) }}
         </p>
+        <ul v-if="store.currentJob.phases?.length" class="backup-phases" aria-label="Phases de la sauvegarde">
+          <li v-for="phase in store.currentJob.phases" :key="phase.id" class="backup-phase">
+            <span class="badge backup-phase__status" :class="phaseStatusClass(phase.status)">{{ phaseStatusLabel(phase.status) }}</span>
+            <span class="backup-phase__label">{{ phase.label }}</span>
+            <span class="backup-phase__percent">{{ phasePercent(phase) }} %</span>
+          </li>
+        </ul>
         <div v-if="store.currentJob.error" class="alert alert-danger py-2">{{ store.currentJob.error }}</div>
         <div v-if="store.currentJob.warnings?.length" class="alert alert-warning py-2">
           <strong>Avertissements :</strong>
@@ -440,6 +447,7 @@ function isGroupRunning(groupId) {
 
 function phaseLabel(phase) {
   return {
+    queued: 'En attente',
     preflight: 'Préparation',
     plan: 'Analyse des sources',
     collect: 'Collecte',
@@ -453,7 +461,20 @@ function phaseLabel(phase) {
     upload: 'Envoi S3',
     done: 'Terminé',
     failed: 'Échec',
+    cancelled: 'Annulée',
   }[phase] || phase || '—';
+}
+
+function phasePercent(phase) {
+  return Math.round((Number(phase?.progress) || 0) * 100);
+}
+
+function phaseStatusLabel(status) {
+  return { pending: 'En attente', running: 'En cours', done: 'Terminé', failed: 'Échec', cancelled: 'Annulé' }[status] || status;
+}
+
+function phaseStatusClass(status) {
+  return { pending: 'text-bg-secondary', running: 'text-bg-primary', done: 'text-bg-success', failed: 'text-bg-danger', cancelled: 'text-bg-secondary' }[status] || 'text-bg-secondary';
 }
 
 function progressDetails(progress) {

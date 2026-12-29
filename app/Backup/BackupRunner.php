@@ -15,6 +15,9 @@ final class BackupRunner
 
     private readonly BackupJobStore $jobs;
 
+    /** @var array<string, array{encryption:bool,upload:bool}> */
+    private array $groupPhaseOptions = [];
+
     public function __construct(
         private readonly Configuration $config,
         private readonly BackupConfiguration $backups,
@@ -96,6 +99,8 @@ final class BackupRunner
         $pendingPhase = 'build';
         try {
             $hasLocalArchive = $this->hasLocalArchive($job);
+            $buildState = is_array($job['build'] ?? null) ? $job['build'] : null;
+            $resumingBuild = !$hasLocalArchive && $buildState !== null;
             if (($job['status'] ?? '') === 'failed') {
                 // Relance d'un échec local : repartir d'un état propre. Un
                 // échec d'envoi S3 conserve l'archive locale déjà publiée.
@@ -110,13 +115,20 @@ final class BackupRunner
                 $job['finished_at'] = null;
             }
             $job['status'] = 'running';
-            $job['phase'] = $hasLocalArchive ? 'upload' : 'preflight';
+            // Une étape reprend la construction là où elle s'est arrêtée :
+            // conserver la phase de l'état sauvegardé évite d'afficher
+            // « Préparation » pendant une reprise de collecte ou de
+            // vérification (certaines phases ne réémettent pas de progression
+            // avant d'avoir terminé).
+            $job['phase'] = $hasLocalArchive
+                ? 'upload'
+                : ($resumingBuild ? $this->buildStatePhase($buildState) : 'preflight');
             $job['started_at'] = $job['started_at'] ?? gmdate('c');
             $job['heartbeat_at'] = gmdate('c');
             $job['error'] = null;
             $this->jobs->write($job);
             $group = $this->backups->group((string) $job['group']);
-            if (!$hasLocalArchive) {
+            if (!$hasLocalArchive && !$resumingBuild) {
                 $this->jobs->appendLog($id, 'info', 'Préflight de la sauvegarde.');
                 if ($this->freeSpaceLow()) {
                     throw new BackupException('Espace disque insuffisant.');
@@ -156,7 +168,7 @@ final class BackupRunner
 
             if (!$hasLocalArchive) {
                 $builder = new BackupArchiveBuilder($this->config, $this->backups, (string) $job['group'], $group, $id);
-                $state = is_array($job['build'] ?? null) ? $job['build'] : null;
+                $state = $buildState;
                 if ($this->backups->singleStep()) {
                     // Mode single_step : toute l'archive est construite dans
                     // l'exécution en cours, en reprenant l'état éventuellement
@@ -432,6 +444,20 @@ final class BackupRunner
     }
 
     /**
+     * Phase à afficher au démarrage d'une reprise. Si l'état est inconnu
+     * (ancienne tâche ou état abîmé), on retombe sur l'attente de reprise.
+     *
+     * @param array<string, mixed> $state
+     */
+    private function buildStatePhase(array $state): string
+    {
+        $phase = (string) ($state['phase'] ?? '');
+        return in_array($phase, ['plan', 'collect', 'verify', 'seal', 'encrypt', 'hash', 'publish'], true)
+            ? $phase
+            : 'build';
+    }
+
+    /**
      * @param array<string, mixed> $result
      * @return array{percent:int,bytes_done:int,bytes_total:int,items_done:int,items_total:int}
      */
@@ -635,6 +661,7 @@ final class BackupRunner
      */
     public function publicJob(array $job): array
     {
+        $phaseOptions = $this->phaseOptions($job);
         unset($job['token_hash'], $job['build'], $job['upload']);
         if (isset($job['archive']['path'])) unset($job['archive']['path']);
         $id = (string) ($job['id'] ?? '');
@@ -647,7 +674,54 @@ final class BackupRunner
             $job['worker_url'] = $job['run_url'];
             $job['cli'] = 'php public/runjobs.php --job=' . $id;
         }
-        return $job;
+        return (new BackupProgress())->attach($job, $phaseOptions);
+    }
+
+    /**
+     * Détermine les phases applicables au groupe. Les indicateurs propres à
+     * la tâche (archive chiffrée, envoi commencé) prennent le relais si la
+     * configuration du groupe n'est plus lisible.
+     *
+     * @param array<string, mixed> $job
+     * @return array{encryption:bool,upload:bool}
+     */
+    private function phaseOptions(array $job): array
+    {
+        $groupId = (string) ($job['group'] ?? '');
+        $phase = (string) ($job['phase'] ?? '');
+        $status = (string) ($job['status'] ?? '');
+        $archive = is_array($job['archive'] ?? null) ? $job['archive'] : [];
+        // Pour une tâche terminée, l'archive fait foi : la configuration du
+        // groupe a pu changer depuis son exécution.
+        $encryption = array_key_exists('encrypted', $archive)
+            ? (bool) $archive['encrypted']
+            : $phase === 'encrypt';
+        $upload = is_array($job['upload'] ?? null)
+            || is_array($job['s3'] ?? null)
+            || $phase === 'upload';
+        $terminal = in_array($status, ['succeeded', 'partial', 'failed', 'cancelled'], true);
+        if ($groupId === '' || $terminal) {
+            return ['encryption' => $encryption, 'upload' => $upload];
+        }
+        $options = $this->groupPhaseOptions[$groupId] ?? null;
+        if ($options === null) {
+            $options = ['encryption' => false, 'upload' => false];
+            try {
+                $options['encryption'] = (bool) $this->backups->encryptionForGroup($groupId)['enabled'];
+            } catch (\Throwable) {
+                // Groupe incomplet : on se rabat sur les indices de la tâche.
+            }
+            try {
+                $options['upload'] = (bool) $this->backups->s3ForGroup($groupId)['enabled'];
+            } catch (\Throwable) {
+                // Idem.
+            }
+            $this->groupPhaseOptions[$groupId] = $options;
+        }
+        return [
+            'encryption' => $encryption || $options['encryption'],
+            'upload' => $upload || $options['upload'],
+        ];
     }
 
     /** URL signée, valable 15 minutes, limitée à cette tâche. */

@@ -4,7 +4,7 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
-## [Unreleased]
+## [0.9.28] — 2026-12-29
 
 ### Ajouté
 
@@ -21,6 +21,15 @@ projet utilise un versionnement sémantique.
 - Interface de restauration : sélecteur de mode par base et case de
   confirmation du vidage. CLI : `restore:db --mode=mirror|overwrite`
   (`mirror` par défaut).
+- Interface des sauvegardes : liste des phases d'une tâche (statut et
+  progression propre à chaque phase), sur le modèle des tâches de restauration.
+  Le champ `phases` est calculé à la lecture et joint aux réponses API.
+
+### Corrigé
+
+- Une étape de sauvegarde reprise affichait « Préparation » (préflight) pendant
+  la collecte ou la vérification, et journalisait un nouveau préflight à chaque
+  étape. La phase sauvegardée est désormais conservée au redémarrage.
 
 ## [0.9.27] — 2026-12-29
 
