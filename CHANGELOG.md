@@ -4,6 +4,32 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.25] — 2026-12-29
+
+### Modifié
+
+- Refactoring du moteur de restauration : `RestoreService` devient un
+  orchestrateur et délègue la vérification d'archive, les cibles, la portée,
+  les fichiers, la base de données, la progression et la persistance des
+  sessions à des classes dédiées (`RestoreArchive`, `RestoreTargets`,
+  `RestoreScope`, `RestoreFiles`, `RestoreDatabase`, `RestoreProgress`,
+  `RestoreSessionStore`). L'API et le format des sessions restent compatibles.
+- Restauration de fichiers : le mode **miroir** devient le mode par défaut
+  dans l'interface et l'API ; il est placé en premier et l'interface rappelle
+  que les fichiers absents de l'archive sont supprimés car ils peuvent
+  constituer des points d'entrée pour des failles de sécurité.
+- Restauration : une deuxième session active sur une même cible est refusée
+  (`Une restauration est déjà en cours sur l’une des cibles sélectionnées.`),
+  conformément à la documentation. Les restaurations vers des cibles
+  distinctes restent autorisées.
+
+### Corrigé
+
+- `restore.require_safety_backup=false` est désormais réellement pris en
+  compte : la sauvegarde de sécurité n'est plus exigée pour ce groupe.
+- La liste des sessions ignore à nouveau les sessions JSON lisibles mais
+  malformées, comme le faisait le code avant le découpage interne.
+
 ## [0.9.24] — 2026-12-29
 
 ### Modifié

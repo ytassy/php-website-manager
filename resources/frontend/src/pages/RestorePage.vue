@@ -90,6 +90,11 @@
             <div class="card-body">
               <h3 class="h6">Fichiers</h3>
               <p v-if="!filesSources.length" class="text-muted small mb-0">Aucune source fichiers dans cette archive.</p>
+              <p v-if="filesSources.length" class="text-muted small mb-2">
+                Le mode <strong>miroir</strong> est sélectionné par défaut : les fichiers et dossiers
+                absents de l’archive sont supprimés. Des fichiers laissés en place peuvent constituer
+                des points d’entrée pour des failles de sécurité dans certaines applications.
+              </p>
               <div v-for="source in filesSources" :key="source.id" class="restore-source-option">
                 <label class="form-check">
                   <input
@@ -112,8 +117,8 @@
                     class="form-select form-select-sm mt-2 mb-2"
                     @change="resetFileConfirmations(source.id)"
                   >
+                    <option value="mirror">Miroir (par défaut) — supprimer ce qui n’est pas dans l’archive</option>
                     <option value="overwrite">Écraser les fichiers existants</option>
-                    <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
                     <option value="alternate">Dossier alternatif (inspection)</option>
                   </select>
                   <p v-if="fileSelections[source.id].mode === 'alternate'" class="text-muted small mb-2">
@@ -136,7 +141,9 @@
                     class="alert alert-warning small py-2 mt-2 mb-0"
                   >
                     Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
-                    les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
+                    les chemins exclus de la sauvegarde. Des fichiers laissés en place peuvent constituer
+                    des points d’entrée pour des failles de sécurité dans certaines applications. Une sauvegarde de
+                    sécurité récente est exigée si le groupe la requiert.
                     <label class="form-check mt-2 mb-0">
                       <input v-model="fileSelections[source.id].confirmMirror" class="form-check-input" type="checkbox">
                       <span class="form-check-label">Je confirme la suppression des éléments absents de l’archive</span>
@@ -285,7 +292,7 @@ function initializeSelections(sources) {
     if (source.type === 'dir') {
       files[source.id] = {
         selected: !source.blocked_reason,
-        mode: 'overwrite',
+        mode: 'mirror',
         confirmTarget: false,
         confirmMirror: false,
       };

@@ -12,6 +12,20 @@
 - Exiger une sauvegarde de sécurité avant toute action destructive.
 - Tracer et auditer chaque étape.
 
+### 1.1 Organisation du code
+
+- `RestoreService` : façade et orchestration des phases (`start`, `step`,
+  `cancel`, `list`, `get`).
+- `RestoreArchive` : vérification, inspection et ouverture des archives ZIP.
+- `RestoreTargets` : résolution des cibles configurées et garde-fous de
+  chemins.
+- `RestoreScope` : normalisation et validation de la portée demandée.
+- `RestoreFiles` : restauration progressive des dossiers, miroir et droits.
+- `RestoreDatabase` : préparation, tables, lignes et objets SQL.
+- `RestoreProgress` : construction des tâches et pourcentage global.
+- `RestoreSessionStore` : persistance JSON, chemins de verrou et dossiers de
+  travail.
+
 ## 2. Périmètre
 
 ### 2.1 Choix du format pour la restauration pilotée
@@ -57,7 +71,8 @@ comme source de rejeu. La question est ouverte pour confirmer ce choix.
 Avant toute phase destructive :
 
 - si `restore.require_safety_backup=true` (défaut), une archive réussie du
-  groupe datant de moins de 24 heures doit exister ;
+  groupe datant de moins de 24 heures doit exister ; avec `false`, cette
+  exigence est désactivée ;
 - sinon, l'API renvoie `SAFETY_BACKUP_REQUIRED` avec l'action de créer une
   sauvegarde ;
 - l'interface propose « Sauvegarder maintenant », suit la tâche, puis relance
@@ -386,9 +401,12 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 
 | Mode | Comportement | Sécurité |
 | --- | --- | --- |
-| `overwrite` (défaut) | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité + confirmation explicite (`confirm_target`). |
+| `mirror` (défaut UI et API) | Rend la cible identique à l'archive : écrase, crée, puis supprime les entrées absentes. | Confirmations `confirm_target` et `confirm_mirror` + sauvegarde de sécurité si le groupe la requiert. |
+| `overwrite` | Écrase les fichiers présents, crée les manquants, ne supprime rien d'autre. | Sauvegarde de sécurité + confirmation explicite (`confirm_target`). |
 | `alternate` | Extrait dans un dossier de restauration hors du site, pour inspection. | Aucune écriture dans le site. |
-| `mirror` | Rend la cible identique à l'archive : écrase, crée, puis supprime les entrées absentes. | Confirmations `confirm_target` et `confirm_mirror` + sauvegarde de sécurité. |
+
+Le mode miroir est privilégié par défaut : les fichiers laissés en place peuvent
+devenir des points d'entrée pour des failles de sécurité selon l'application restaurée.
 
 ### 6.2 Correspondance des dossiers
 
@@ -529,7 +547,8 @@ Assistant en quatre étapes :
    - portée : base, fichiers, ou les deux ;
    - cible : groupe/base/racine ;
    - tables (toutes ou sélection) ;
-   - mode fichiers : écraser, dossier alternatif, miroir ;
+   - mode fichiers : miroir (par défaut, avec mention des fichiers résiduels
+     comme points d'entrée pour des failles de sécurité), écrasement, dossier alternatif ;
    - confirmation du nom du groupe pour les actions destructives ;
    - état de la sauvegarde de sécurité, avec bouton pour la créer.
 4. **Progresser** : barre globale divisée par le nombre de tâches (une par

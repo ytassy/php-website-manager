@@ -308,6 +308,22 @@ final class BackupConfigurationTest extends TestCase
         $backups->group('site_demo');
     }
 
+    public function testRequireSafetyBackupDefaultsTrueAndHonorsOnlyFalse(): void
+    {
+        $base = [
+            'label' => 'Site',
+            'enabled' => true,
+            'sources' => [$this->dirSource('fichiers', 'files/site')],
+        ];
+        self::assertTrue($this->configuration($base)->requireSafetyBackup('site_demo'));
+
+        $disabled = $base + ['restore' => ['require_safety_backup' => false]];
+        self::assertFalse($this->configuration($disabled)->requireSafetyBackup('site_demo'));
+
+        $invalid = $base + ['restore' => ['require_safety_backup' => 'false']];
+        self::assertTrue($this->configuration($invalid)->requireSafetyBackup('site_demo'));
+    }
+
     public function testGroupIdCannotStartWithUnderscore(): void
     {
         $values = $this->sample();

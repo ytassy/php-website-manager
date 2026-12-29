@@ -7,7 +7,11 @@ namespace WebsiteManager\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use WebsiteManager\Backup\BackupArchiveBuilder;
 use WebsiteManager\Backup\BackupConfiguration;
+use WebsiteManager\Backup\RestoreArchive;
+use WebsiteManager\Backup\RestoreFiles;
 use WebsiteManager\Backup\RestoreService;
+use WebsiteManager\Backup\RestoreSessionStore;
+use WebsiteManager\Backup\RestoreTargets;
 use WebsiteManager\Config\Configuration;
 use WebsiteManager\Tests\Support\TempDir;
 
@@ -101,9 +105,13 @@ final class RestoreServiceTest extends TestCase
         file_put_contents($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'sub' . DIRECTORY_SEPARATOR . 'old2.zip', 'zip');
 
         $config = $this->configuration($target, $target, true, $target . DIRECTORY_SEPARATOR . 'archives');
-        $restore = new RestoreService($config, new BackupConfiguration($config));
-        $prune = new \ReflectionMethod($restore, 'pruneMirror');
-        $removed = $prune->invoke($restore, $target, ['keep.txt' => 'file']);
+        $backups = new BackupConfiguration($config);
+        $sessions = new RestoreSessionStore($config);
+        $targets = new RestoreTargets($config, $backups);
+        $archive = new RestoreArchive($config, $backups, $targets, $sessions->restoresDir());
+        $files = new RestoreFiles($config, $archive, $targets);
+        $prune = new \ReflectionMethod($files, 'pruneMirror');
+        $removed = $prune->invoke($files, $target, ['keep.txt' => 'file']);
 
         self::assertGreaterThan(0, $removed);
         self::assertFileExists($target . DIRECTORY_SEPARATOR . 'keep.txt');
@@ -111,13 +119,124 @@ final class RestoreServiceTest extends TestCase
         self::assertFileExists($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'old.zip');
         self::assertFileExists($target . DIRECTORY_SEPARATOR . 'archives' . DIRECTORY_SEPARATOR . 'sub' . DIRECTORY_SEPARATOR . 'old2.zip');
 
-        $remove = new \ReflectionMethod($restore, 'removePath');
+        $remove = new \ReflectionMethod($files, 'removePath');
         try {
-            $remove->invoke($restore, $target . DIRECTORY_SEPARATOR . 'archives');
+            $remove->invoke($files, $target . DIRECTORY_SEPARATOR . 'archives');
             self::fail('Dossier des archives supprimé.');
         } catch (\WebsiteManager\Backup\BackupException $error) {
             self::assertStringContainsString('archives', $error->getMessage());
         }
+    }
+
+    public function testMirrorNeverDeletesOutsideTargetOrFollowsSymlinks(): void
+    {
+        $outside = $this->temp->path('outside');
+        mkdir($outside, 0755, true);
+        file_put_contents($outside . DIRECTORY_SEPARATOR . 'victim.txt', 'victim');
+
+        [$target, $session] = $this->restore(true, 'mirror', true, static function (string $target) use ($outside): void {
+            symlink($outside, $target . DIRECTORY_SEPARATOR . 'escape');
+        });
+
+        self::assertSame('done', $session['phase'], (string) ($session['error'] ?? ''));
+        self::assertFileExists($outside . DIRECTORY_SEPARATOR . 'victim.txt');
+        self::assertFalse(is_link($target . DIRECTORY_SEPARATOR . 'escape'));
+        self::assertFileExists($target . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt');
+    }
+
+    public function testMirrorRefusesSymlinkTarget(): void
+    {
+        [$config, $backups, $archive, $source] = $this->fileArchive();
+        $outside = $this->temp->path('outside');
+        mkdir($outside, 0755, true);
+        rename($source, $this->temp->path('src-real'));
+        symlink($outside, $source);
+        $restore = new RestoreService($config, $backups);
+
+        $this->expectException(\WebsiteManager\Backup\BackupException::class);
+        $this->expectExceptionMessage('lien symbolique');
+        $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'mirror']]]],
+            'confirm_target' => true,
+            'confirm_mirror' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+    }
+
+    public function testMirrorRefusesPathTraversalEntryBeforePruning(): void
+    {
+        [$config, $backups, $archive, $source] = $this->fileArchive();
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'stale.txt', 'stale');
+        $outside = $this->temp->path('outside');
+        mkdir($outside, 0755, true);
+        file_put_contents($outside . DIRECTORY_SEPARATOR . 'victim.txt', 'victim');
+        $archivePath = $config->archiveDir() . DIRECTORY_SEPARATOR . $archive;
+        $this->addArchiveEntry($archivePath, str_repeat('b', 64), 'files/src/../outside.txt', 'evil');
+        $restore = new RestoreService($config, $backups);
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'mirror']]]],
+            'confirm_target' => true,
+            'confirm_mirror' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        $session = $restore->step($session['id']);
+
+        self::assertSame('failed', $session['phase']);
+        self::assertStringContainsString('Chemin d’archive interdit', (string) $session['error']);
+        self::assertFileExists($source . DIRECTORY_SEPARATOR . 'stale.txt');
+        self::assertFileExists($outside . DIRECTORY_SEPARATOR . 'victim.txt');
+    }
+
+    public function testMirrorRefusesTargetChangedAfterSessionStart(): void
+    {
+        [$config, $backups, $archive, $sourceA] = $this->fileArchive();
+        $restore = new RestoreService($config, $backups);
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'mirror']]]],
+            'confirm_target' => true,
+            'confirm_mirror' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        $sourceB = $this->temp->path('src-b');
+        mkdir($sourceB, 0755, true);
+        file_put_contents($sourceB . DIRECTORY_SEPARATOR . 'b.txt', 'B');
+        $config2 = $this->configuration($sourceB, $sourceB, true);
+        $restore2 = new RestoreService($config2, new BackupConfiguration($config2));
+        $result = $restore2->step($session['id']);
+
+        self::assertSame('failed', $result['phase']);
+        self::assertStringContainsString('ne correspond plus', (string) $result['error']);
+        self::assertFileExists($sourceA . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt');
+    }
+
+    public function testMirrorRefusesIncompleteSource(): void
+    {
+        [$config, $backups, $archive] = $this->fileArchive();
+        $archivePath = $config->archiveDir() . DIRECTORY_SEPARATOR . $archive;
+        $this->rewriteManifest($archivePath, str_repeat('b', 64), static function (array &$manifest): void {
+            foreach ($manifest['sources'] as &$source) {
+                if (is_array($source) && ($source['type'] ?? '') === 'dir') $source['complete'] = false;
+            }
+            unset($source);
+        });
+        $restore = new RestoreService($config, $backups);
+
+        $this->expectException(\WebsiteManager\Backup\BackupException::class);
+        $this->expectExceptionMessage('archive ou source incomplète');
+        $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'mirror']]]],
+            'confirm_target' => true,
+            'confirm_mirror' => true,
+            'skip_safety' => true,
+        ], 'test-user');
     }
 
     public function testRestoreRefusesWhenSavedPathDiffersFromConfiguration(): void
@@ -294,46 +413,236 @@ final class RestoreServiceTest extends TestCase
         self::assertSame(['done', 'done'], array_column($session['tasks'], 'status'));
     }
 
-    public function testProgressIsDividedBetweenTasksAndFollowsRows(): void
+    public function testSafetyBackupIsRequiredByDefaultAndAlternateBypassesIt(): void
+    {
+        [$config, $backups, $archive] = $this->fileArchive();
+        $restore = new RestoreService($config, $backups);
+        $scope = ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'overwrite']]]];
+        $options = [
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => $scope,
+            'confirm_target' => true,
+        ];
+
+        try {
+            $restore->start($options, 'test-user');
+            self::fail('Restauration acceptée sans sauvegarde de sécurité.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertSame('SAFETY_BACKUP_REQUIRED', $error->getMessage());
+        }
+
+        $alternate = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'alternate']]]],
+        ], 'test-user');
+        self::assertSame('prepared', $alternate['phase']);
+        $restore->cancel($alternate['id']);
+
+        file_put_contents($config->archiveDir() . DIRECTORY_SEPARATOR . 'demo_safety.zip', 'safety');
+        $session = $restore->start($options, 'test-user');
+        self::assertSame('prepared', $session['phase']);
+        $restore->cancel($session['id']);
+    }
+
+    public function testSafetyBackupCanBeDisabledInConfiguration(): void
+    {
+        [$config, $backups, $archive] = $this->fileArchive(false);
+        $restore = new RestoreService($config, $backups);
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'overwrite']]]],
+            'confirm_target' => true,
+        ], 'test-user');
+
+        self::assertSame('prepared', $session['phase']);
+        $restore->cancel($session['id']);
+    }
+
+    public function testFileModeDefaultsToMirrorAndRequiresMirrorConfirmation(): void
+    {
+        [$config, $backups, $archive] = $this->fileArchive();
+        $restore = new RestoreService($config, $backups);
+        $scope = ['files' => ['sources' => [['source_id' => 'fichiers']]]];
+
+        try {
+            $restore->start([
+                'group' => 'demo',
+                'archive' => $archive,
+                'scope' => $scope,
+                'confirm_target' => true,
+                'skip_safety' => true,
+            ], 'test-user');
+            self::fail('Mode miroir par défaut accepté sans confirmation de suppression.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertSame('MIRROR_CONFIRMATION_REQUIRED', $error->getMessage());
+        }
+
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => $scope,
+            'confirm_target' => true,
+            'confirm_mirror' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        self::assertSame('prepared', $session['phase']);
+        $restore->cancel($session['id']);
+    }
+
+    public function testMixedAlternateAndOverwriteStillRequiresSafetyBackup(): void
+    {
+        $sourceA = $this->temp->path('src-a');
+        $sourceB = $this->temp->path('src-b');
+        mkdir($sourceA, 0755, true);
+        mkdir($sourceB, 0755, true);
+        file_put_contents($sourceA . DIRECTORY_SEPARATOR . 'a.txt', 'A');
+        file_put_contents($sourceB . DIRECTORY_SEPARATOR . 'b.txt', 'B');
+        $config = $this->configurationWithSources([
+            [
+                'type' => 'dir', 'id' => 'a', 'label' => 'A',
+                'path' => $sourceA, 'archive_path' => 'files/a',
+                'exclude' => [], 'include' => [], 'max_file_bytes' => null,
+            ],
+            [
+                'type' => 'dir', 'id' => 'b', 'label' => 'B',
+                'path' => $sourceB, 'archive_path' => 'files/b',
+                'exclude' => [], 'include' => [], 'max_file_bytes' => null,
+            ],
+        ], $sourceA, true);
+        $backups = new BackupConfiguration($config);
+        $archive = (new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job'))->build()['archive'];
+        $restore = new RestoreService($config, $backups);
+
+        $this->expectException(\WebsiteManager\Backup\BackupException::class);
+        $this->expectExceptionMessage('SAFETY_BACKUP_REQUIRED');
+        $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [
+                ['source_id' => 'a', 'mode' => 'alternate'],
+                ['source_id' => 'b', 'mode' => 'overwrite'],
+            ]]],
+            'confirm_target' => true,
+        ], 'test-user');
+    }
+
+    public function testActiveSessionOnSameTargetIsRejectedUntilCancelled(): void
+    {
+        [$config, $backups, $archive] = $this->fileArchive();
+        $restore = new RestoreService($config, $backups);
+        $options = [
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'fichiers', 'mode' => 'overwrite']]]],
+            'confirm_target' => true,
+            'skip_safety' => true,
+        ];
+
+        $first = $restore->start($options, 'test-user');
+        try {
+            $restore->start($options, 'test-user');
+            self::fail('Deuxième restauration acceptée sur la même cible.');
+        } catch (\WebsiteManager\Backup\BackupException $error) {
+            self::assertStringContainsString('déjà en cours', $error->getMessage());
+        }
+
+        $restore->cancel($first['id']);
+        $second = $restore->start($options, 'test-user');
+        self::assertSame('prepared', $second['phase']);
+        $restore->cancel($second['id']);
+    }
+
+    public function testConcurrentRestoresOnDifferentTargetsAreAllowed(): void
+    {
+        $sourceA = $this->temp->path('src-a');
+        $sourceB = $this->temp->path('src-b');
+        mkdir($sourceA, 0755, true);
+        mkdir($sourceB, 0755, true);
+        file_put_contents($sourceA . DIRECTORY_SEPARATOR . 'a.txt', 'A');
+        file_put_contents($sourceB . DIRECTORY_SEPARATOR . 'b.txt', 'B');
+        $config = $this->configurationWithSources([
+            [
+                'type' => 'dir', 'id' => 'a', 'label' => 'A',
+                'path' => $sourceA, 'archive_path' => 'files/a',
+                'exclude' => [], 'include' => [], 'max_file_bytes' => null,
+            ],
+            [
+                'type' => 'dir', 'id' => 'b', 'label' => 'B',
+                'path' => $sourceB, 'archive_path' => 'files/b',
+                'exclude' => [], 'include' => [], 'max_file_bytes' => null,
+            ],
+        ], $sourceA, true);
+        $backups = new BackupConfiguration($config);
+        $archive = (new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job'))->build()['archive'];
+        $restore = new RestoreService($config, $backups);
+
+        $first = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'a', 'mode' => 'overwrite']]]],
+            'confirm_target' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        $second = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [['source_id' => 'b', 'mode' => 'overwrite']]]],
+            'confirm_target' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+
+        self::assertSame('prepared', $first['phase']);
+        self::assertSame('prepared', $second['phase']);
+        $restore->cancel($first['id']);
+        $restore->cancel($second['id']);
+    }
+
+    public function testListSkipsMalformedSessions(): void
     {
         $config = $this->configuration($this->temp->path('src'), $this->temp->path('target'), true);
         $restore = new RestoreService($config, new BackupConfiguration($config));
-        $withProgress = new \ReflectionMethod($restore, 'withProgress');
-        $session = [
-            'phase' => 'database',
-            'archive' => ['manifest' => ['sources' => [
-                ['id' => 'fichiers', 'type' => 'dir', 'label' => 'Fichiers'],
-                ['id' => 'base', 'type' => 'database', 'label' => 'Base'],
-            ]]],
-            'scope' => [
-                'files' => ['sources' => [
-                    ['source_id' => 'fichiers', 'mode' => 'overwrite', 'total' => 10, 'done' => 10],
-                ]],
-                'database' => ['sources' => [['source_id' => 'base']]],
-            ],
-            'files_index' => 1,
-            'db' => ['index' => 0, 'sources' => [[
-                'source_id' => 'base',
-                'tables' => [[
-                    'name' => 'users',
-                    'row_count' => 100,
-                    'rows_done' => 50,
-                    'state' => 'loading',
-                ]],
-                'objects' => [],
-                'table_index' => 0,
-                'object_index' => 0,
-            ]]],
-            'progress' => [],
+        $dir = $config->dataDir() . DIRECTORY_SEPARATOR . 'restores';
+        $base = [
+            'id' => 'valid-session',
+            'phase' => 'prepared',
+            'created_at' => '2026-12-29T00:00:00Z',
+            'archive' => ['name' => 'demo_2026-12-29__00-00-00.zip', 'manifest' => ['sources' => []]],
+            'scope' => [],
+            'tasks' => [],
         ];
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'valid.json', json_encode($base + ['progress' => []]));
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'broken.json', json_encode(array_merge(
+            $base,
+            ['id' => 'broken-session', 'progress' => 'oops'],
+        )));
+        file_put_contents($dir . DIRECTORY_SEPARATOR . 'invalid.json', 'not json');
 
-        $result = $withProgress->invoke($restore, $session);
-        self::assertSame(76, $result['progress']['percent']);
-        self::assertSame(2, $result['progress']['tasks_total']);
-        self::assertSame(1, $result['progress']['tasks_done']);
-        self::assertSame('done', $result['tasks'][0]['status']);
-        self::assertSame('running', $result['tasks'][1]['status']);
-        self::assertSame('Table users', $result['tasks'][1]['detail']);
+        $sessions = $restore->list();
+        self::assertSame(['valid-session'], array_column($sessions, 'id'));
+    }
+
+    public function testInspectReportsPathMismatch(): void
+    {
+        $source = $this->temp->path('src');
+        mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
+        $config = $this->configuration($source, $source, true);
+        $backups = new BackupConfiguration($config);
+        $archive = (new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job'))->build()['archive'];
+
+        $moved = $this->temp->path('moved');
+        mkdir($moved, 0755, true);
+        $config2 = $this->configuration($moved, $moved, true);
+        $restore = new RestoreService($config2, new BackupConfiguration($config2));
+        $inspection = $restore->inspect($archive);
+        $sourceInfo = $inspection['sources'][0];
+
+        self::assertTrue($sourceInfo['configured']);
+        self::assertTrue($sourceInfo['path_mismatch']);
+        self::assertStringContainsString('diffère', (string) $sourceInfo['blocked_reason']);
     }
 
     private function rewriteManifest(string $archivePath, string $integrityKey, ?\Closure $mutate = null): void
@@ -354,6 +663,21 @@ final class RestoreServiceTest extends TestCase
         self::assertTrue($zip->addFromString('manifest.json', json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)));
         $zip->close();
 
+        $this->refreshArchiveSidecar($archivePath, $integrityKey);
+    }
+
+    private function addArchiveEntry(string $archivePath, string $integrityKey, string $name, string $contents): void
+    {
+        $zip = new \ZipArchive();
+        self::assertTrue($zip->open($archivePath));
+        self::assertTrue($zip->addFromString($name, $contents));
+        $zip->close();
+
+        $this->refreshArchiveSidecar($archivePath, $integrityKey);
+    }
+
+    private function refreshArchiveSidecar(string $archivePath, string $integrityKey): void
+    {
         clearstatcache();
         $sidecarPath = $archivePath . '.meta.json';
         $sidecar = json_decode((string) file_get_contents($sidecarPath), true);
@@ -414,7 +738,27 @@ final class RestoreServiceTest extends TestCase
         return [$source, $session];
     }
 
-    private function configuration(string $source, string $target, bool $directoryModes, ?string $archiveDir = null, bool $encrypted = false): Configuration
+    /** @return array{0:Configuration,1:BackupConfiguration,2:string,3:string} */
+    private function fileArchive(?bool $requireSafetyBackup = null): array
+    {
+        $source = $this->temp->path('src');
+        mkdir($source . DIRECTORY_SEPARATOR . 'a', 0755, true);
+        file_put_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'file.txt', 'hello');
+        $config = $this->configuration($source, $source, true, null, false, $requireSafetyBackup);
+        $backups = new BackupConfiguration($config);
+        $archive = (new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job'))->build()['archive'];
+
+        return [$config, $backups, $archive, $source];
+    }
+
+    private function configuration(
+        string $source,
+        string $target,
+        bool $directoryModes,
+        ?string $archiveDir = null,
+        bool $encrypted = false,
+        ?bool $requireSafetyBackup = null,
+    ): Configuration
     {
         return $this->configurationWithSources([[
             'type' => 'dir',
@@ -425,7 +769,7 @@ final class RestoreServiceTest extends TestCase
             'exclude' => [],
             'include' => [],
             'max_file_bytes' => null,
-        ]], $target, $directoryModes, $archiveDir, $encrypted);
+        ]], $target, $directoryModes, $archiveDir, $encrypted, $requireSafetyBackup);
     }
 
     /**
@@ -437,6 +781,7 @@ final class RestoreServiceTest extends TestCase
         bool $directoryModes,
         ?string $archiveDir = null,
         bool $encrypted = false,
+        ?bool $requireSafetyBackup = null,
     ): Configuration
     {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
@@ -457,6 +802,9 @@ final class RestoreServiceTest extends TestCase
         ];
         if ($encrypted) {
             $group['encryption_key'] = 'demo-2026';
+        }
+        if ($requireSafetyBackup !== null) {
+            $group['restore'] = ['require_safety_backup' => $requireSafetyBackup];
         }
         $values['backups']['groups'] = ['demo' => $group];
         $values['file_manager']['roots'] = [[

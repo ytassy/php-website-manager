@@ -307,6 +307,18 @@ final class BackupConfiguration
         return in_array($value, ['strip', 'current_user', 'preserve'], true) ? $value : 'strip';
     }
 
+    /**
+     * La sauvegarde de sécurité avant restauration est activée par défaut.
+     * Seule une valeur booléenne false la désactive explicitement.
+     */
+    public function requireSafetyBackup(string $groupId): bool
+    {
+        $group = $this->group($groupId);
+        $restore = $group['restore'] ?? [];
+        $value = is_array($restore) ? ($restore['require_safety_backup'] ?? true) : true;
+        return is_bool($value) ? $value : true;
+    }
+
     public function s3RetentionDays(): int
     {
         $retention = $this->backups['retention'] ?? [];

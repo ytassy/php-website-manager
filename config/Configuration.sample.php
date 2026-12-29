@@ -554,8 +554,7 @@ return [
                 // maintenant ». Exception : restauration de fichiers vers un
                 // dossier alternatif, qui n'écrase rien. La fraîcheur de 24 h
                 // est actuellement codée en dur. true = comportement sûr
-                // recommandé ; false n'est pas encore pris en compte par le
-                // moteur (la sauvegarde de sécurité reste exigée).
+                // recommandé ; false désactive explicitement cette exigence.
                 //
                 // allow_database_rename : true autoriserait à restaurer une
                 // base dont le nom diffère de la base cible déclarée dans
@@ -565,8 +564,9 @@ return [
                 // Garder false : un remappage naïf casserait les routines et
                 // vues qui référencent le nom d'origine.
                 //
-                // Ces deux clés sont réservées : elles documentent l'intention
-                // et pourront devenir actives dans une version ultérieure.
+                // allow_database_rename reste réservée : elle documente
+                // l'intention et pourra devenir active dans une version
+                // ultérieure.
                 'restore' => [
                     'enabled' => true,
                     'require_safety_backup' => true,
