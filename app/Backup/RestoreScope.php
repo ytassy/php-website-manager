@@ -106,17 +106,26 @@ final class RestoreScope
 
     /**
      * Normalise la sélection de bases : nouvelle forme `sources` ou ancienne
-     * forme `source_id`.
+     * forme `source_id`. Le mode `mirror` (vidage de la cible avant
+     * restauration) est le défaut ; il exige une confirmation explicite.
      *
      * @param array<string, mixed> $database
      * @param array<string, mixed> $archive
-     * @return array{sources:list<array{source_id:string}>}
+     * @return array{sources:list<array{source_id:string,mode:string}>}
      */
-    public function prepareDatabase(array $database, array $archive, string $group): array
+    public function prepareDatabase(
+        array $database,
+        array $archive,
+        string $group,
+        bool $confirmDatabaseMirror = false,
+    ): array
     {
         $rawSources = $database['sources'] ?? null;
         if ($rawSources === null && isset($database['source_id'])) {
-            $rawSources = [['source_id' => $database['source_id']]];
+            $rawSources = [[
+                'source_id' => $database['source_id'],
+                'mode' => $database['mode'] ?? 'mirror',
+            ]];
         }
         if (!is_array($rawSources) || !array_is_list($rawSources) || $rawSources === []) {
             throw new BackupException('Aucune source base sélectionnée.');
@@ -135,12 +144,24 @@ final class RestoreScope
                 throw new BackupException('Source base sélectionnée plusieurs fois : ' . $sourceId . '.');
             }
             $seen[$sourceId] = true;
+            $mode = (string) ($raw['mode'] ?? $database['mode'] ?? 'mirror');
+            if (!in_array($mode, ['mirror', 'overwrite'], true)) {
+                throw new BackupException('Mode de restauration de base invalide.');
+            }
             $source = $this->archive->sourceById($archive['manifest'], $sourceId);
             if ($source === null || (string) ($source['type'] ?? '') !== 'database') {
                 throw new BackupException('Source base absente de l’archive.');
             }
             $this->targets->databaseSourceConfig($group, $sourceId);
-            $entries[] = ['source_id' => $sourceId];
+            if ($mode === 'mirror'
+                && ((bool) ($archive['manifest']['complete'] ?? false) !== true
+                    || (bool) ($source['complete'] ?? true) !== true)) {
+                throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
+            }
+            if ($mode === 'mirror' && !$confirmDatabaseMirror) {
+                throw new BackupException('DATABASE_MIRROR_CONFIRMATION_REQUIRED');
+            }
+            $entries[] = ['source_id' => $sourceId, 'mode' => $mode];
         }
         return ['sources' => $entries];
     }

@@ -46,8 +46,9 @@ Gestionnaire de fichiers, sauvegardes, sources distantes et restauration locale.
   AES-256 avec manifeste et sidecar, lancement UI/CLI/URL, historique et
   téléchargement, upload S3 et notifications Telegram/Discord/Slack ;
   sources IMAP, Google Drive et Search Console.
-- **Restauration** : archives locales, fichiers (écrasement ou dossier
-  alternatif), bases JSONL, sessions reprises et sauvegarde de sécurité.
+- **Restauration** : archives locales, fichiers (miroir par défaut, écrasement
+  ou dossier alternatif), bases JSONL (miroir par défaut avec vidage de la
+  cible, ou écrasement), sessions reprises et sauvegarde de sécurité.
 - **Éditeur de code multi-onglets** dans une fenêtre flottante : PHP, CSS,
   SCSS, JavaScript, JSON, HTML, SQL, Markdown, `.htaccess` et Apache Conf, etc.
   (CodeMirror 6), avec barre d'état et protection des fichiers modifiés.

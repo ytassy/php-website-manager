@@ -140,6 +140,7 @@ aucun secret.
   },
   "tasks": [
     {"id": "files:fichiers", "kind": "files", "source_id": "fichiers", "label": "Fichiers", "status": "done", "progress": 1},
+    {"id": "database-cleanup:base", "kind": "database-cleanup", "source_id": "base", "label": "Vidage — Base", "status": "done", "progress": 1},
     {"id": "database:base", "kind": "database", "source_id": "base", "label": "Base", "status": "running", "progress": 0.14, "detail": "Table users"}
   ],
   "target": {"database": "site_principal", "root": "site-principal"},
@@ -166,11 +167,13 @@ aucun secret.
 ```
 
 - `progress.percent` est la moyenne des tâches : une tâche par source
-  sélectionnée (dossiers puis bases), de poids égal. Avec un dossier et une
-  base, la phase fichiers occupe donc 0–50 % et la base 50–100 %. Pour une
-  archive chiffrée, une tâche `decrypt` est ajoutée en tête : avec un dossier
-  et une base, le déchiffrement occupe 0–33 %, les fichiers 33–67 % et la
-  base 67–100 %.
+  sélectionnée (dossiers puis bases), de poids égal. Une base restaurée en
+  mode miroir ajoute une tâche `Vidage — <source>` avant sa tâche de
+  restauration ; elle avance au rythme des tables et vues supprimées. Avec un
+  dossier et une base, la phase fichiers occupe donc 0–50 % et la base
+  50–100 %. Pour une archive chiffrée, une tâche `decrypt` est ajoutée en
+  tête : avec un dossier et une base, le déchiffrement occupe 0–33 %, les
+  fichiers 33–67 % et la base 67–100 %.
 - La tâche `decrypt` suit les octets déchiffrés (`offset / size`), affiche par
   exemple « 72,0 Mo / 200,0 Mo » et s'arrête entre deux appels selon
   `restore.step_seconds`. La session passe par `phase=decrypt` avant `files`
@@ -269,12 +272,22 @@ Chaque phase est découpée en appels `restore.step` de durée bornée.
   archive chiffrée avant `files`/`database`.
 - Rien n'est encore modifié dans la base.
 
-### 5.3 Initialisation destructive
+### 5.3 Initialisation destructive et mode miroir
 
-- L'utilisateur a confirmé le nom du groupe et la cible.
-- Suppression des vues, déclencheurs, événements et routines **sélectionnés**
-  (tous en mode complet).
-- Suppression des tables cibles sélectionnées (une par étape ou par petit lot).
+Chaque source de base est restaurée en mode `mirror` (défaut) ou `overwrite`.
+
+- `mirror` : l'utilisateur a confirmé le nom du groupe, la cible et le vidage
+  (`confirm_database_mirror=true`, sinon `DATABASE_MIRROR_CONFIRMATION_REQUIRED`).
+  Toutes les vues puis toutes les tables de la base cible sont supprimées,
+  y compris celles absentes de l'archive. Les tables de l'archive sont ensuite
+  recréées normalement. Le vidage est découpé en étapes bornées et reste
+  reprenable ; il n'utilise que `DROP ... IF EXISTS`.
+  Le mode est refusé si l'archive ou la source base est incomplète.
+- `overwrite` : seules les tables présentes dans l'archive sont supprimées et
+  recréées ; les tables absentes de l'archive sont conservées.
+- Les déclencheurs attachés aux tables supprimées disparaissent avec elles.
+  Les routines et événements ne font pas partie du format JSONL actuel et ne
+  sont donc pas supprimés par le mode miroir.
 - Les contraintes de clé étrangère sont désactivées pendant toute la
   restauration (`FOREIGN_KEY_CHECKS=0`) puis réactivées à la fin.
 - Une erreur ici laisse la base partiellement vidée : la sauvegarde de sécurité
@@ -565,6 +578,9 @@ Assistant en quatre étapes :
    - portée : base, fichiers, ou les deux ;
    - cible : groupe/base/racine ;
    - tables (toutes ou sélection) ;
+   - mode base : miroir (par défaut, la base cible est vidée avant la
+     restauration, avec confirmation explicite) ou écrasement (les tables
+     absentes de l'archive sont conservées) ;
    - mode fichiers : miroir (par défaut, avec mention des fichiers résiduels
      comme points d'entrée pour des failles de sécurité), écrasement, dossier alternatif ;
    - confirmation du nom du groupe pour les actions destructives ;
@@ -654,6 +670,9 @@ Chaque session produit :
 - [ ] Le mode `mirror` supprime uniquement les entrées absentes de l'archive,
   sans sortir de la racine cible ni suivre un lien, et refuse de démarrer sans
   `confirm_mirror`.
+- [ ] Le mode base `mirror` (défaut) vide toutes les tables et vues de la cible
+  avant de restaurer, affiche une tâche « Vidage » dans la progression, reste
+  reprenable et refuse de démarrer sans `confirm_database_mirror`.
 - [ ] Un chemin `../` dans un ZIP est refusé et audité.
 - [ ] Le mode « dossier alternatif » n'écrit jamais dans une racine.
 - [ ] La restauration S3 reprend après une coupure de téléchargement.

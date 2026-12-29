@@ -47,6 +47,8 @@ function usage(): void
     echo "Options user:2fa : --id= --enable|--disable [--method=email|telegram_code|telegram_number]\n";
     echo "                   [--chat-id=] [--telegram-username=] [--unlink-telegram]\n";
     echo "Options telegram:webhook : --set | --delete | --info\n";
+    echo "Options restore:files : --group= --archive= --source= [--mode=overwrite|mirror] --yes\n";
+    echo "Options restore:db    : --group= --archive= --source= [--mode=mirror|overwrite] --yes\n";
 }
 
 /** @param list<string> $args
@@ -178,15 +180,20 @@ if (in_array($command, ['restore:files', 'restore:db', 'restore:resume', 'restor
             $source = (string) ($options['source'] ?? '');
             if ($group === '' || $archive === '' || $source === '') fail('Options requises : --group= --archive= --source=');
             if (!isset($options['yes'])) fail('Ajoutez --yes pour confirmer cette opération destructive.');
+            $fileMode = (string) ($options['mode'] ?? 'overwrite');
+            $databaseMode = (string) ($options['mode'] ?? 'mirror');
             $scope = $command === 'restore:files'
-                ? ['files' => ['source_id' => $source, 'target_root' => (string) ($options['target-root'] ?? ''), 'mode' => (string) ($options['mode'] ?? 'overwrite')]]
-                : ['database' => ['source_id' => $source]];
+                ? ['files' => ['source_id' => $source, 'target_root' => (string) ($options['target-root'] ?? ''), 'mode' => $fileMode]]
+                : ['database' => ['source_id' => $source, 'mode' => $databaseMode]];
             $session = $service->start([
                 'group' => $group,
                 'archive' => $archive,
                 'scope' => $scope,
                 'allow_partial' => isset($options['allow-partial']),
                 'skip_safety' => isset($options['skip-safety']),
+                'confirm_target' => true,
+                'confirm_mirror' => $fileMode === 'mirror',
+                'confirm_database_mirror' => $databaseMode === 'mirror',
             ], 'cli');
         }
         $id = (string) $session['id'];

@@ -351,6 +351,11 @@ hors de l'application doit être protégée par l'utilisateur.
   remappage.
 - Les commandes `DROP`, `ALTER`, `RENAME` ne sont exécutées qu'après
   confirmation et sauvegarde de sécurité.
+- Le mode base `mirror` (défaut) vide les tables et vues de la cible avant la
+  restauration ; il exige `confirm_database_mirror` et ne s'applique qu'à la
+  base déclarée pour la source. Les tables sont supprimées avec
+  `DROP ... IF EXISTS`, après `FOREIGN_KEY_CHECKS=0`, dans une session bornée
+  et reprenable.
 - Les erreurs SQL ne sont jamais renvoyées telles quelles au navigateur :
   message générique + identifiant de requête ; détail dans le journal.
 

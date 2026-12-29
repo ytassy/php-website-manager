@@ -55,14 +55,17 @@ final class RestoreDatabaseTest extends TestCase
             'archive' => [
                 'name' => $archiveName,
                 'encrypted' => false,
-                'manifest' => ['sources' => [[
-                    'id' => 'base',
-                    'type' => 'database',
-                    'label' => 'Base',
-                    'archive_path' => 'db/base',
-                ]]],
+                'manifest' => [
+                    'complete' => true,
+                    'sources' => [[
+                        'id' => 'base',
+                        'type' => 'database',
+                        'label' => 'Base',
+                        'archive_path' => 'db/base',
+                    ]],
+                ],
             ],
-            'scope' => ['database' => ['sources' => [['source_id' => 'base']]]],
+            'scope' => ['database' => ['sources' => [['source_id' => 'base', 'mode' => 'mirror']]]],
             'progress' => [
                 'tables_done' => 0, 'tables_total' => 0,
                 'rows_done' => 0, 'rows_total' => 0,
@@ -82,6 +85,9 @@ final class RestoreDatabaseTest extends TestCase
         self::assertSame(0, $source['tables'][0]['rows_done']);
         self::assertGreaterThan(0, $source['tables'][0]['rows_offset']);
         self::assertCount(1, $source['objects']);
+        self::assertSame('mirror', $source['mode']);
+        self::assertSame('pending', $source['cleanup']['state']);
+        self::assertSame(0, $source['cleanup']['total']);
         self::assertSame(1, $session['progress']['tables_total']);
         self::assertSame(2, $session['progress']['rows_total']);
         self::assertSame(1, $session['progress']['objects_total']);
@@ -106,6 +112,72 @@ final class RestoreDatabaseTest extends TestCase
         self::assertSame(2, $session['progress']['rows_done']);
         self::assertSame([[1, 'Alice'], [2, 'Bob']], $pdo->rows['users']);
         self::assertSame(2, $sessions->load($id)['progress']['rows_done']);
+    }
+
+    public function testMirrorCleanupDropsAllViewsThenAllTablesBeforeRestore(): void
+    {
+        [$config, $restore, $sessions] = $this->service();
+        $id = '00000000-0000-4000-8000-000000000013';
+        $session = $this->tableSession($id, 'pending', 0);
+        $session['db']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['cleanup'] = [
+            'state' => 'pending',
+            'total' => 0,
+            'done' => 0,
+            'items' => [],
+        ];
+        $pdo = new FakeRestorePdo();
+        $pdo->tableList = [
+            ['users', 'BASE TABLE'],
+            ['extra', 'BASE TABLE'],
+            ['v_users', 'VIEW'],
+        ];
+        $dbSource = &$session['db']['sources'][0];
+        $empty = \Closure::bind(function (array &$session, \PDO $pdo, array &$dbSource, float $deadline): void {
+            $this->emptyDatabase($session, $pdo, $dbSource, $deadline);
+        }, $restore, RestoreDatabase::class);
+        $empty($session, $pdo, $dbSource, microtime(true) + 10);
+
+        self::assertSame([
+            'DROP VIEW IF EXISTS `v_users`',
+            'DROP TABLE IF EXISTS `users`',
+            'DROP TABLE IF EXISTS `extra`',
+        ], $pdo->executed);
+        self::assertSame('done', $dbSource['cleanup']['state']);
+        self::assertSame(3, $dbSource['cleanup']['total']);
+        self::assertSame(3, $dbSource['cleanup']['done']);
+        self::assertSame('done', $sessions->load($id)['db']['sources'][0]['cleanup']['state']);
+    }
+
+    public function testMirrorCleanupResumesAfterAnExpiredStep(): void
+    {
+        [$config, $restore] = $this->service();
+        $id = '00000000-0000-4000-8000-000000000014';
+        $session = $this->tableSession($id, 'pending', 0);
+        $session['db']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['cleanup'] = [
+            'state' => 'pending',
+            'total' => 0,
+            'done' => 0,
+            'items' => [],
+        ];
+        $pdo = new FakeRestorePdo();
+        $pdo->tableList = [['users', 'BASE TABLE'], ['extra', 'BASE TABLE']];
+        $dbSource = &$session['db']['sources'][0];
+        $empty = \Closure::bind(function (array &$session, \PDO $pdo, array &$dbSource, float $deadline): void {
+            $this->emptyDatabase($session, $pdo, $dbSource, $deadline);
+        }, $restore, RestoreDatabase::class);
+
+        $empty($session, $pdo, $dbSource, microtime(true) - 1);
+        self::assertSame('running', $dbSource['cleanup']['state']);
+        self::assertSame(2, $dbSource['cleanup']['total']);
+        self::assertSame(0, $dbSource['cleanup']['done']);
+        self::assertSame([], $pdo->executed);
+
+        $empty($session, $pdo, $dbSource, microtime(true) + 10);
+        self::assertSame('done', $dbSource['cleanup']['state']);
+        self::assertSame(2, $dbSource['cleanup']['done']);
+        self::assertCount(2, $pdo->executed);
     }
 
     public function testTableResumeDoesNotDuplicateRows(): void
@@ -198,6 +270,10 @@ final class FakeRestorePdo extends \PDO
 {
     /** @var array<string, list<list<mixed>>> */
     public array $rows = [];
+    /** @var list<array{0:string,1:string}> */
+    public array $tableList = [];
+    /** @var list<string> */
+    public array $executed = [];
 
     public function __construct()
     {
@@ -205,6 +281,7 @@ final class FakeRestorePdo extends \PDO
 
     public function exec(string $statement): int|false
     {
+        $this->executed[] = $statement;
         if (preg_match('/DROP TABLE IF EXISTS `([^`]+)`/', $statement, $match) === 1) {
             $this->rows[$match[1]] = [];
         }
@@ -213,6 +290,9 @@ final class FakeRestorePdo extends \PDO
 
     public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
     {
+        if (str_contains($query, 'SHOW FULL TABLES')) {
+            return new FakeRestoreStatement(null, null, $this->tableList);
+        }
         if (preg_match('/SELECT COUNT\(\*\) FROM `([^`]+)`/', $query, $match) === 1) {
             return new FakeRestoreStatement(count($this->rows[$match[1]] ?? []));
         }
@@ -251,16 +331,24 @@ final class FakeRestorePdo extends \PDO
 /** @internal */
 final class FakeRestoreStatement extends \PDOStatement
 {
-    /** @param \Closure(list<mixed>): bool|null $onExecute */
+    /** @param \Closure(list<mixed>): bool|null $onExecute
+     *  @param list<array<mixed>>|null $rows
+     */
     public function __construct(
         private readonly mixed $count = null,
         private readonly ?\Closure $onExecute = null,
+        private readonly ?array $rows = null,
     ) {
     }
 
     public function fetchColumn(int $column = 0): mixed
     {
         return $this->count;
+    }
+
+    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+    {
+        return $this->rows ?? [];
     }
 
     public function execute(?array $params = null): bool

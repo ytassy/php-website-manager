@@ -106,6 +106,52 @@ final class RestoreProgressTest extends TestCase
         self::assertSame(3, $result['progress']['tasks_total']);
     }
 
+    public function testDatabaseMirrorShowsDedicatedCleanupTask(): void
+    {
+        $session = $this->sessionWithRows(0);
+        $session['scope']['database']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['cleanup'] = [
+            'state' => 'running',
+            'total' => 4,
+            'done' => 2,
+            'items' => [],
+        ];
+
+        $result = (new RestoreProgress())->attach($session);
+
+        self::assertSame(3, $result['progress']['tasks_total']);
+        self::assertSame('database-cleanup', $result['tasks'][1]['kind']);
+        self::assertSame('Vidage — Base', $result['tasks'][1]['label']);
+        self::assertSame('2 / 4 objets supprimés', $result['tasks'][1]['detail']);
+        self::assertSame('running', $result['tasks'][1]['status']);
+        self::assertSame(0.5, $result['tasks'][1]['progress']);
+        self::assertSame('En attente du vidage de la base', $result['tasks'][2]['detail']);
+        self::assertSame('pending', $result['tasks'][2]['status']);
+        self::assertSame(50, $result['progress']['percent']);
+    }
+
+    public function testDatabaseMirrorTaskContinuesAfterCleanup(): void
+    {
+        $session = $this->sessionWithRows(50);
+        $session['scope']['database']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['mode'] = 'mirror';
+        $session['db']['sources'][0]['cleanup'] = [
+            'state' => 'done',
+            'total' => 4,
+            'done' => 4,
+            'items' => [],
+        ];
+
+        $result = (new RestoreProgress())->attach($session);
+
+        self::assertSame('done', $result['tasks'][1]['status']);
+        self::assertSame(1.0, $result['tasks'][1]['progress']);
+        self::assertSame('running', $result['tasks'][2]['status']);
+        self::assertSame('Table users', $result['tasks'][2]['detail']);
+        self::assertSame(0.52, $result['tasks'][2]['progress']);
+    }
+
     /** @return array<string, mixed> */
     private function sessionWithRows(int $rowsDone): array
     {

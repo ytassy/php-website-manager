@@ -298,8 +298,10 @@ d’avertissement.
 - Avertissements en encadré jaune/rouge, jamais une simple couleur.
 - Confirmation destructive : saisie du nom du groupe, bouton rouge, rappel de
   la sauvegarde de sécurité.
-- Progression : moyenne de tâches égales (une par source sélectionnée), détail
-  de chaque tâche, phase, table/fichier courant, compteurs, journal.
+- Progression : moyenne de tâches égales (une par source sélectionnée, plus
+  une tâche « Vidage » par base en mode miroir et une tâche de déchiffrement
+  pour une archive chiffrée), détail de chaque tâche, phase, table/fichier
+  courant, compteurs, journal.
 - Après succès : résumé et liens.
 - Après échec : cause lisible, état, bouton « Voir la sauvegarde de sécurité »,
   bouton « Reprendre » si applicable.

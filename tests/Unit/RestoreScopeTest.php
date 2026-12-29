@@ -100,9 +100,9 @@ final class RestoreScopeTest extends TestCase
     public function testLegacyDatabaseScopeIsNormalized(): void
     {
         [$scope, $archive] = $this->fixture();
-        $result = $scope->prepareDatabase(['source_id' => 'base'], $archive, 'demo');
+        $result = $scope->prepareDatabase(['source_id' => 'base'], $archive, 'demo', true);
 
-        self::assertSame([['source_id' => 'base']], $result['sources']);
+        self::assertSame([['source_id' => 'base', 'mode' => 'mirror']], $result['sources']);
     }
 
     public function testNewDatabaseScopeIsNormalized(): void
@@ -112,12 +112,62 @@ final class RestoreScopeTest extends TestCase
             ['sources' => [['source_id' => 'base'], ['source_id' => 'base2']]],
             $archive,
             'demo',
+            true,
         );
 
         self::assertSame([
-            ['source_id' => 'base'],
-            ['source_id' => 'base2'],
+            ['source_id' => 'base', 'mode' => 'mirror'],
+            ['source_id' => 'base2', 'mode' => 'mirror'],
         ], $result['sources']);
+    }
+
+    public function testDatabaseModeDefaultsToMirrorAndRequiresConfirmation(): void
+    {
+        [$scope, $archive] = $this->fixture();
+
+        try {
+            $scope->prepareDatabase(['source_id' => 'base'], $archive, 'demo');
+            self::fail('Mode miroir par défaut accepté sans confirmation de vidage.');
+        } catch (BackupException $error) {
+            self::assertSame('DATABASE_MIRROR_CONFIRMATION_REQUIRED', $error->getMessage());
+        }
+
+        $result = $scope->prepareDatabase(
+            ['sources' => [
+                ['source_id' => 'base'],
+                ['source_id' => 'base2', 'mode' => 'overwrite'],
+            ]],
+            $archive,
+            'demo',
+            true,
+        );
+
+        self::assertSame([
+            ['source_id' => 'base', 'mode' => 'mirror'],
+            ['source_id' => 'base2', 'mode' => 'overwrite'],
+        ], $result['sources']);
+    }
+
+    public function testDatabaseOverwriteModeDoesNotRequireMirrorConfirmation(): void
+    {
+        [$scope, $archive] = $this->fixture();
+        $result = $scope->prepareDatabase(
+            ['sources' => [['source_id' => 'base', 'mode' => 'overwrite']]],
+            $archive,
+            'demo',
+        );
+
+        self::assertSame([['source_id' => 'base', 'mode' => 'overwrite']], $result['sources']);
+    }
+
+    public function testDatabaseMirrorRefusesIncompleteArchive(): void
+    {
+        [$scope, $archive] = $this->fixture();
+        $archive['manifest']['complete'] = false;
+
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessage('archive ou source incomplète');
+        $scope->prepareDatabase(['source_id' => 'base'], $archive, 'demo', true);
     }
 
     public function testDuplicateDatabaseSourcesAreRejected(): void
@@ -129,6 +179,7 @@ final class RestoreScopeTest extends TestCase
             ['sources' => [['source_id' => 'base'], ['source_id' => 'base']]],
             $archive,
             'demo',
+            true,
         );
     }
 

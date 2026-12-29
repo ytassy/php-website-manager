@@ -4,6 +4,24 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [Unreleased]
+
+### Ajouté
+
+- Restauration de base en mode miroir, sélectionné par défaut : toutes les
+  vues puis toutes les tables de la base cible sont supprimées avant la
+  restauration, y compris celles absentes de l'archive. Le mode
+  `overwrite` conserve les tables absentes de l'archive. Le mode est refusé
+  sur une archive ou une source incomplète.
+- Confirmation explicite `confirm_database_mirror` pour le mode miroir
+  (`DATABASE_MIRROR_CONFIRMATION_REQUIRED` sinon) et option
+  `scope.database.sources[].mode` (`mirror` par défaut, `overwrite`).
+- Tâche « Vidage — <source> » dans la progression, découpée en étapes
+  reprenables et affichant le nombre de tables et vues supprimées.
+- Interface de restauration : sélecteur de mode par base et case de
+  confirmation du vidage. CLI : `restore:db --mode=mirror|overwrite`
+  (`mirror` par défaut).
+
 ## [0.9.27] — 2026-12-29
 
 ### Ajouté

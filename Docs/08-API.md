@@ -350,7 +350,7 @@ files: fichiers[]
 | `backups.s3.archives` | `{disk,prefix}` | Liste des archives S3. |
 | `backups.notifications.test` | `{channel,event?}` | Envoi d’un message de test (`success` ou `failure`). |
 | `restore.inspect` | `{archive}` | Manifeste, sources et état de l’archive. |
-| `restore.start` | `{group,archive,scope,allow_partial,confirm_target,confirm_mirror}` | Crée une session ; `CONFIRM_TARGET_REQUIRED`, `SAFETY_BACKUP_REQUIRED` ou `MIRROR_CONFIRMATION_REQUIRED` si nécessaire. `scope.files.sources` et `scope.database.sources` sont des listes (l'ancienne forme `source_id` reste acceptée). La cible est dérivée du dossier source configuré, jamais du client. |
+| `restore.start` | `{group,archive,scope,allow_partial,confirm_target,confirm_mirror,confirm_database_mirror}` | Crée une session ; `CONFIRM_TARGET_REQUIRED`, `SAFETY_BACKUP_REQUIRED`, `MIRROR_CONFIRMATION_REQUIRED` ou `DATABASE_MIRROR_CONFIRMATION_REQUIRED` si nécessaire. `scope.files.sources` et `scope.database.sources` sont des listes (l'ancienne forme `source_id` reste acceptée). Chaque source base accepte `mode: "mirror"` (défaut : vidage de la cible avant restauration) ou `"overwrite"`. La cible est dérivée du dossier ou de la base source configurés, jamais du client. |
 | `restore.step` | `{id}` | Exécute une étape et renvoie la session. |
 | `restore.get` / `restore.list` | `{id}` / `{}` | État / sessions. |
 | `restore.cancel` | `{id}` | Annule la session. |
@@ -401,10 +401,11 @@ les options :
 
 ```json
 {
-  "database": {"enabled": true, "tables": "all", "definer_policy": "strip"},
+  "database": {"sources": [{"source_id": "base", "mode": "mirror"}]},
   "files": {"enabled": false, "mode": "overwrite", "root": "site"},
   "allow_partial": false,
-  "confirm_mirror": false
+  "confirm_mirror": false,
+  "confirm_database_mirror": true
 }
 ```
 

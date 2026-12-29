@@ -97,6 +97,9 @@ final class RestoreArchive
             // avec le même type ?
             $source['configured'] = $configured !== null && (string) ($configured['type'] ?? '') === $type;
             $source['configured_path'] = $configuredPath !== '' ? $configuredPath : null;
+            $source['configured_database'] = $configured !== null && $type === 'database'
+                ? trim((string) ($configured['database'] ?? ''))
+                : null;
             if ($type === 'dir') {
                 $savedPath = trim((string) ($source['path'] ?? ''));
                 $source['path_mismatch'] = $source['configured']

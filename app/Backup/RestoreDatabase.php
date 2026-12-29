@@ -37,6 +37,13 @@ final class RestoreDatabase
             $pdo = $this->connect($source);
             $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
             try {
+                if ($this->needsCleanup($dbSource)) {
+                    $this->emptyDatabase($session, $pdo, $dbSource, $deadline);
+                    if ($this->needsCleanup($dbSource)) {
+                        unset($dbSource);
+                        return; // budget épuisé : le vidage continue à l'étape suivante
+                    }
+                }
                 while ((int) $dbSource['table_index'] < count($dbSource['tables']) && microtime(true) < $deadline) {
                     $position = (int) $dbSource['table_index'];
                     $this->restoreTable($session, $pdo, $dbSource, $position, $deadline);
@@ -86,7 +93,12 @@ final class RestoreDatabase
             $rowsTotal = 0;
             $objectsTotal = 0;
             foreach ($session['scope']['database']['sources'] as $entry) {
-                $state = $this->prepareSource($session, $zip, (string) $entry['source_id']);
+                $state = $this->prepareSource(
+                    $session,
+                    $zip,
+                    (string) $entry['source_id'],
+                    (string) ($entry['mode'] ?? 'overwrite'),
+                );
                 $tablesTotal += count($state['tables']);
                 foreach ($state['tables'] as $table) {
                     $rowsTotal += max(0, (int) ($table['row_count'] ?? 0));
@@ -107,12 +119,20 @@ final class RestoreDatabase
     /** @param array<string, mixed> $session
      *  @return array<string, mixed>
      */
-    private function prepareSource(array &$session, \ZipArchive $archive, string $sourceId): array
+    private function prepareSource(array &$session, \ZipArchive $archive, string $sourceId, string $mode): array
     {
+        if (!in_array($mode, ['mirror', 'overwrite'], true)) {
+            throw new BackupException('Mode de restauration de base invalide.');
+        }
         $manifest = $session['archive']['manifest'];
         $source = $this->archive->sourceById($manifest, $sourceId);
         if ($source === null || (string) ($source['type'] ?? '') !== 'database') {
             throw new BackupException('Source base absente : ' . $sourceId . '.');
+        }
+        if ($mode === 'mirror'
+            && ((bool) ($manifest['complete'] ?? false) !== true
+                || (bool) ($source['complete'] ?? true) !== true)) {
+            throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
         }
         $base = rtrim((string) ($source['archive_path'] ?? ''), '/');
         $jsonl = $archive->getFromName($base . '/database.jsonl');
@@ -168,7 +188,110 @@ final class RestoreDatabase
             'objects' => $objects,
             'table_index' => 0,
             'object_index' => 0,
+            'mode' => $mode,
+            'cleanup' => $mode === 'mirror'
+                ? ['state' => 'pending', 'total' => 0, 'done' => 0, 'items' => []]
+                : null,
         ];
+    }
+
+    /** @param array<string, mixed> $dbSource */
+    private function needsCleanup(array $dbSource): bool
+    {
+        if ((string) ($dbSource['mode'] ?? 'overwrite') !== 'mirror') {
+            return false;
+        }
+        $cleanup = $dbSource['cleanup'] ?? null;
+
+        return is_array($cleanup) && (string) ($cleanup['state'] ?? '') !== 'done';
+    }
+
+    /**
+     * Vide la base cible avant une restauration miroir : toutes les vues sont
+     * supprimées puis toutes les tables, y compris celles absentes de
+     * l'archive. Le plan est mémorisé dans la session pour que l'opération
+     * reste reprenable entre deux étapes bornées.
+     *
+     * @param array<string, mixed> $session
+     * @param array<string, mixed> $dbSource
+     */
+    private function emptyDatabase(array &$session, PDO $pdo, array &$dbSource, float $deadline): void
+    {
+        if (!isset($dbSource['cleanup']) || !is_array($dbSource['cleanup'])) {
+            $dbSource['cleanup'] = ['state' => 'pending', 'total' => 0, 'done' => 0, 'items' => []];
+        }
+        $cleanup = &$dbSource['cleanup'];
+
+        if ((string) ($cleanup['state'] ?? '') !== 'running') {
+            $cleanup['items'] = $this->databaseCleanupPlan($pdo);
+            $cleanup['total'] = count($cleanup['items']);
+            $cleanup['done'] = 0;
+            $cleanup['state'] = 'running';
+            $this->sessions->save($session);
+        }
+
+        $total = (int) ($cleanup['total'] ?? 0);
+        while ((int) ($cleanup['done'] ?? 0) < $total && microtime(true) < $deadline) {
+            $item = $cleanup['items'][(int) $cleanup['done']];
+            if (!is_array($item)) {
+                throw new BackupException('Objet de base à supprimer invalide.');
+            }
+            $pdo->exec($this->dropSql($item));
+            ++$cleanup['done'];
+            $this->sessions->save($session);
+        }
+
+        if ((int) ($cleanup['done'] ?? 0) >= $total) {
+            $cleanup['state'] = 'done';
+            $this->sessions->save($session);
+        }
+    }
+
+    /**
+     * Plan de vidage : les vues d'abord (elles peuvent dépendre des tables),
+     * puis les tables de base.
+     *
+     * @return list<array{kind:string,name:string}>
+     */
+    private function databaseCleanupPlan(PDO $pdo): array
+    {
+        $rows = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
+        $views = [];
+        $tables = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !isset($row[0])) {
+                continue;
+            }
+            $name = (string) $row[0];
+            $kind = strtoupper((string) ($row[1] ?? 'BASE TABLE'));
+            if ($name === '') {
+                continue;
+            }
+            if ($kind === 'VIEW') {
+                $views[] = ['kind' => 'VIEW', 'name' => $name];
+            } elseif ($kind === 'BASE TABLE') {
+                $tables[] = ['kind' => 'TABLE', 'name' => $name];
+            }
+        }
+
+        return array_merge($views, $tables);
+    }
+
+    /** @param array{kind?:mixed,name?:mixed} $item */
+    private function dropSql(array $item): string
+    {
+        $kind = strtoupper((string) ($item['kind'] ?? ''));
+        $name = (string) ($item['name'] ?? '');
+        if ($name === '') {
+            throw new BackupException('Objet de base à supprimer invalide.');
+        }
+        $quoted = '`' . str_replace('`', '``', $name) . '`';
+
+        return match ($kind) {
+            'VIEW' => 'DROP VIEW IF EXISTS ' . $quoted,
+            'TABLE' => 'DROP TABLE IF EXISTS ' . $quoted,
+            default => throw new BackupException('Objet de base à supprimer invalide.'),
+        };
     }
 
     /** @param array<string, mixed> $session

@@ -65,7 +65,12 @@ final class RestoreService
             )
             : null;
         $database = is_array($databaseInput)
-            ? $this->scope->prepareDatabase($databaseInput, $archive, $group)
+            ? $this->scope->prepareDatabase(
+                $databaseInput,
+                $archive,
+                $group,
+                (bool) ($options['confirm_database_mirror'] ?? false),
+            )
             : null;
         $filesOnlyAlternate = $files !== null && $database === null;
         if ($filesOnlyAlternate) {

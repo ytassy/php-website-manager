@@ -32,6 +32,14 @@ final class RestoreProgress
         foreach (($database['sources'] ?? []) as $entry) {
             $sourceId = (string) ($entry['source_id'] ?? '');
             if ($sourceId === '') continue;
+            if ((string) ($entry['mode'] ?? 'overwrite') === 'mirror') {
+                $tasks[] = [
+                    'id' => 'database-cleanup:' . $sourceId,
+                    'kind' => 'database-cleanup',
+                    'source_id' => $sourceId,
+                    'label' => 'Vidage — ' . $this->sourceLabel($manifest, $sourceId),
+                ];
+            }
             $tasks[] = [
                 'id' => 'database:' . $sourceId,
                 'kind' => 'database',
@@ -122,6 +130,13 @@ final class RestoreProgress
                     $filesPositions[$sourceId],
                     $filesSources,
                     $filesIndex,
+                );
+            } elseif ($kind === 'database-cleanup' && isset($dbPositions[$sourceId])) {
+                [$progress, $status, $detail] = $this->databaseCleanupTaskProgress(
+                    $session,
+                    $dbPositions[$sourceId],
+                    $dbSources,
+                    $dbIndex,
                 );
             } elseif ($kind === 'database' && isset($dbPositions[$sourceId])) {
                 [$progress, $status, $detail] = $this->databaseTaskProgress(
@@ -268,6 +283,7 @@ final class RestoreProgress
         $phase = (string) ($session['phase'] ?? 'prepared');
         $progress = 0.0;
         $detail = '';
+        $waitingForCleanup = false;
 
         if ($phase === 'done') {
             $progress = 1.0;
@@ -278,6 +294,15 @@ final class RestoreProgress
             if ($state === null) {
                 $detail = 'Préparation de la base (extraction et vérification)';
             } else {
+                $cleanup = is_array($state['cleanup'] ?? null) ? $state['cleanup'] : null;
+                $waitingForCleanup = (string) ($state['mode'] ?? 'overwrite') === 'mirror'
+                    && $cleanup !== null
+                    && (string) ($cleanup['state'] ?? '') !== 'done';
+                if ($waitingForCleanup) {
+                    $detail = 'En attente du vidage de la base';
+                }
+            }
+            if ($state !== null && !$waitingForCleanup) {
                 $tables = is_array($state['tables'] ?? null) ? $state['tables'] : [];
                 $tableCount = count($tables);
                 $rowsTotal = 0;
@@ -327,7 +352,7 @@ final class RestoreProgress
         }
 
         $status = $progress >= 1.0 ? 'done' : 'pending';
-        if ($status !== 'done') {
+        if ($status !== 'done' && !$waitingForCleanup) {
             if ($phase === 'database' && $position === $dbIndex) {
                 $status = 'running';
             } elseif ($phase === 'failed' && $position === $dbIndex) {
@@ -337,5 +362,48 @@ final class RestoreProgress
             }
         }
         return [$progress, $status, $detail];
+    }
+
+    /**
+     * Progression de la tâche de vidage d'une base en mode miroir.
+     *
+     * @param array<string, mixed> $session
+     * @param list<array<string, mixed>> $dbSources
+     * @return array{0:float,1:string,2:string}
+     */
+    private function databaseCleanupTaskProgress(array $session, int $position, array $dbSources, int $dbIndex): array
+    {
+        $phase = (string) ($session['phase'] ?? 'prepared');
+        $state = is_array($dbSources[$position] ?? null) ? $dbSources[$position] : null;
+        $cleanup = $state !== null && is_array($state['cleanup'] ?? null) ? $state['cleanup'] : null;
+        $total = $cleanup !== null ? max(0, (int) ($cleanup['total'] ?? 0)) : 0;
+        $done = $cleanup !== null ? min($total, max(0, (int) ($cleanup['done'] ?? 0))) : 0;
+        $finished = $cleanup !== null && (string) ($cleanup['state'] ?? '') === 'done';
+        $detail = $total > 0 ? $done . ' / ' . $total . ' objets supprimés' : '';
+
+        if ($phase === 'done' || $position < $dbIndex || $finished) {
+            return [1.0, 'done', $finished && $total > 0 ? $total . ' objets supprimés' : ''];
+        }
+        if ($phase === 'database' && $position === $dbIndex) {
+            if ($cleanup === null) {
+                return [0.0, 'running', 'Préparation du vidage'];
+            }
+            if ((string) ($cleanup['state'] ?? '') === 'pending') {
+                return [0.0, 'running', 'Planification du vidage'];
+            }
+            if ($total === 0) {
+                return [0.0, 'running', 'Vidage de la base'];
+            }
+
+            return [min(0.99, $done / $total), 'running', $detail];
+        }
+        if ($phase === 'failed' && $position === $dbIndex && $cleanup !== null) {
+            return [$total > 0 ? min(0.99, $done / $total) : 0.0, 'failed', $detail !== '' ? $detail : 'Vidage interrompu'];
+        }
+        if ($phase === 'cancelled' && $position === $dbIndex && $cleanup !== null) {
+            return [$total > 0 ? min(0.99, $done / $total) : 0.0, 'cancelled', $detail !== '' ? $detail : 'Vidage annulé'];
+        }
+
+        return [0.0, 'pending', 'En attente'];
     }
 }

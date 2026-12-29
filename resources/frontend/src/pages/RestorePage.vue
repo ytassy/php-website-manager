@@ -52,7 +52,10 @@
             <span v-if="source.blocked_reason" class="badge text-bg-danger">restauration bloquée</span>
           </li>
         </ul>
-        <div v-if="inspection.complete === false" class="alert alert-warning py-2 mb-0">Cette archive est partielle. La restauration doit être confirmée explicitement.</div>
+        <div v-if="inspection.complete === false" class="alert alert-warning py-2 mb-0">
+          Cette archive est partielle. La restauration doit être confirmée explicitement.
+          Le mode miroir de base est refusé sur une archive partielle.
+        </div>
       </div>
     </section>
 
@@ -64,10 +67,15 @@
             <div class="card-body">
               <h3 class="h6">Base de données</h3>
               <p v-if="!databaseSources.length" class="text-muted small mb-0">Aucune source base dans cette archive.</p>
+              <p v-if="databaseSources.length" class="text-muted small mb-2">
+                Le mode <strong>miroir</strong> est sélectionné par défaut : la base cible est vidée
+                (tables et vues supprimées) avant la restauration. Une sauvegarde de sécurité récente
+                est exigée si le groupe la requiert.
+              </p>
               <div v-for="source in databaseSources" :key="source.id" class="restore-source-option">
                 <label class="form-check">
                   <input
-                    v-model="databaseSelections[source.id]"
+                    v-model="databaseSelections[source.id].selected"
                     class="form-check-input"
                     type="checkbox"
                     :disabled="Boolean(source.blocked_reason)"
@@ -80,9 +88,36 @@
                 <div v-if="source.blocked_reason" class="alert alert-danger py-2 mb-0 small mt-2">
                   {{ source.blocked_reason }}
                 </div>
-                <p v-else-if="databaseSelections[source.id]" class="text-muted small mt-1 mb-0">
-                  La cible est la base déclarée dans le groupe.
-                </p>
+                <template v-else-if="databaseSelections[source.id].selected">
+                  <select
+                    v-model="databaseSelections[source.id].mode"
+                    class="form-select form-select-sm mt-2 mb-2"
+                    @change="resetDatabaseConfirmations(source.id)"
+                  >
+                    <option value="mirror">Miroir (par défaut) — vider la base avant de restaurer</option>
+                    <option value="overwrite">Écrasement — conserver les tables absentes de l’archive</option>
+                  </select>
+                  <p v-if="databaseSelections[source.id].mode === 'mirror'" class="text-muted small mb-2">
+                    Base cible : <code>{{ source.configured_database || 'déclarée dans le groupe' }}</code>.
+                    Toutes ses tables et vues seront supprimées avant de recréer celles de l’archive.
+                  </p>
+                  <p v-else class="text-muted small mb-2">
+                    Base cible : <code>{{ source.configured_database || 'déclarée dans le groupe' }}</code>.
+                    Les tables présentes dans l’archive sont remplacées ; les autres tables sont conservées.
+                  </p>
+                  <div
+                    v-if="databaseSelections[source.id].mode === 'mirror'"
+                    class="alert alert-warning small py-2 mt-2 mb-0"
+                  >
+                    Toutes les tables et vues de la base cible seront supprimées, y compris celles
+                    absentes de l’archive. Une sauvegarde de sécurité récente est exigée si le groupe
+                    la requiert.
+                    <label class="form-check mt-2 mb-0">
+                      <input v-model="databaseSelections[source.id].confirmMirror" class="form-check-input" type="checkbox">
+                      <span class="form-check-label">Je confirme le vidage de la base</span>
+                    </label>
+                  </div>
+                </template>
               </div>
             </div>
           </div>
@@ -240,9 +275,11 @@ const startError = ref('');
 const filesSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'dir'));
 const databaseSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'database'));
 const selectedFileSources = computed(() => filesSources.value.filter((source) => fileSelections.value[source.id]?.selected));
-const selectedDatabaseSources = computed(() => databaseSources.value.filter((source) => databaseSelections.value[source.id]));
+const selectedDatabaseSources = computed(() => databaseSources.value.filter((source) => databaseSelections.value[source.id]?.selected));
 const canStart = computed(() => {
   if (!selectedFileSources.value.length && !selectedDatabaseSources.value.length) return false;
+  if (inspection.value?.complete === false
+    && selectedDatabaseSources.value.some((source) => databaseSelections.value[source.id]?.mode === 'mirror')) return false;
   for (const source of selectedFileSources.value) {
     const selection = fileSelections.value[source.id];
     if (!selection || source.blocked_reason) return false;
@@ -253,6 +290,9 @@ const canStart = computed(() => {
   }
   for (const source of selectedDatabaseSources.value) {
     if (source.blocked_reason) return false;
+    const selection = databaseSelections.value[source.id];
+    if (!selection) return false;
+    if (selection.mode === 'mirror' && !selection.confirmMirror) return false;
   }
   return true;
 });
@@ -297,7 +337,11 @@ function initializeSelections(sources) {
         confirmMirror: false,
       };
     } else if (source.type === 'database') {
-      databases[source.id] = !source.blocked_reason;
+      databases[source.id] = {
+        selected: !source.blocked_reason,
+        mode: 'mirror',
+        confirmMirror: false,
+      };
     }
   }
   fileSelections.value = files;
@@ -308,6 +352,12 @@ function resetFileConfirmations(sourceId) {
   const selection = fileSelections.value[sourceId];
   if (!selection) return;
   selection.confirmTarget = false;
+  selection.confirmMirror = false;
+}
+
+function resetDatabaseConfirmations(sourceId) {
+  const selection = databaseSelections.value[sourceId];
+  if (!selection) return;
   selection.confirmMirror = false;
 }
 
@@ -326,11 +376,15 @@ async function startRestore() {
     }
     if (selectedDatabaseSources.value.length) {
       scope.database = {
-        sources: selectedDatabaseSources.value.map((source) => ({ source_id: source.id })),
+        sources: selectedDatabaseSources.value.map((source) => ({
+          source_id: source.id,
+          mode: databaseSelections.value[source.id].mode,
+        })),
       };
     }
     const targetRequired = selectedFileSources.value.some((source) => fileSelections.value[source.id].mode !== 'alternate');
     const mirrorRequired = selectedFileSources.value.some((source) => fileSelections.value[source.id].mode === 'mirror');
+    const databaseMirrorRequired = selectedDatabaseSources.value.some((source) => databaseSelections.value[source.id].mode === 'mirror');
     const session = await store.start({
       group: inspection.value.manifest.group.id,
       archive: selectedArchive.value,
@@ -338,6 +392,7 @@ async function startRestore() {
       allow_partial: allowPartial.value,
       confirm_target: targetRequired,
       confirm_mirror: mirrorRequired,
+      confirm_database_mirror: databaseMirrorRequired,
     });
     await runSession(session);
   } catch (error) {
