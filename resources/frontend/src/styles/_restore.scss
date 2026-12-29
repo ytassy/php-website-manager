@@ -40,6 +40,41 @@
   gap: 1rem;
 }
 
+.restore-source-option + .restore-source-option {
+  border-top: 1px solid var(--wm-border);
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+.restore-tasks {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.restore-task {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.restore-task__label {
+  font-weight: 600;
+}
+
+.restore-task__detail {
+  color: var(--wm-muted, #6c757d);
+}
+
+.restore-task__percent {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
 // ---------------------------------------------------------------------------
 // Journal et audit
 // ---------------------------------------------------------------------------

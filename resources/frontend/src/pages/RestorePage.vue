@@ -63,65 +63,87 @@
           <div class="card">
             <div class="card-body">
               <h3 class="h6">Base de données</h3>
-              <label v-if="databaseSources.length" class="form-check">
-                <input v-model="includeDatabase" class="form-check-input" type="checkbox">
-                <span class="form-check-label">Restaurer la base</span>
-              </label>
               <p v-if="!databaseSources.length" class="text-muted small mb-0">Aucune source base dans cette archive.</p>
-              <template v-else-if="includeDatabase">
-                <div v-if="databaseSource?.blocked_reason" class="alert alert-danger py-2 mb-0 small mt-2">{{ databaseSource.blocked_reason }}</div>
-                <p v-else class="text-muted small mt-2 mb-0">
-                  <strong>{{ databaseSource.label }}</strong> — la cible est la base déclarée dans le groupe.
+              <div v-for="source in databaseSources" :key="source.id" class="restore-source-option">
+                <label class="form-check">
+                  <input
+                    v-model="databaseSelections[source.id]"
+                    class="form-check-input"
+                    type="checkbox"
+                    :disabled="Boolean(source.blocked_reason)"
+                  >
+                  <span class="form-check-label">
+                    <strong>{{ source.label }}</strong>
+                    <span class="text-muted small">— {{ source.tables }} table(s), {{ source.rows }} ligne(s)</span>
+                  </span>
+                </label>
+                <div v-if="source.blocked_reason" class="alert alert-danger py-2 mb-0 small mt-2">
+                  {{ source.blocked_reason }}
+                </div>
+                <p v-else-if="databaseSelections[source.id]" class="text-muted small mt-1 mb-0">
+                  La cible est la base déclarée dans le groupe.
                 </p>
-              </template>
+              </div>
             </div>
           </div>
           <div class="card">
             <div class="card-body">
               <h3 class="h6">Fichiers</h3>
-              <label v-if="filesSources.length" class="form-check">
-                <input v-model="includeFiles" class="form-check-input" type="checkbox">
-                <span class="form-check-label">Restaurer les fichiers</span>
-              </label>
-              <p v-if="includeFiles && filesSource" class="text-muted small mb-2">
-                <strong>{{ filesSource.label }}</strong> — <code>{{ filesSource.path || 'chemin inconnu' }}</code>
-              </p>
-              <div v-if="includeFiles && filesSource?.blocked_reason" class="alert alert-danger py-2 mb-0 small">
-                {{ filesSource.blocked_reason }} La restauration est bloquée.
-              </div>
-              <template v-else>
-                <select v-if="includeFiles" v-model="fileMode" class="form-select form-select-sm mb-2" @change="confirmTarget = false">
-                  <option value="overwrite">Écraser les fichiers existants</option>
-                  <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
-                  <option value="alternate">Dossier alternatif (inspection)</option>
-                </select>
-                <div v-if="includeFiles && filesSource" class="mt-1">
-                  <p v-if="fileMode === 'alternate'" class="text-muted small mb-2">
+              <p v-if="!filesSources.length" class="text-muted small mb-0">Aucune source fichiers dans cette archive.</p>
+              <div v-for="source in filesSources" :key="source.id" class="restore-source-option">
+                <label class="form-check">
+                  <input
+                    v-model="fileSelections[source.id].selected"
+                    class="form-check-input"
+                    type="checkbox"
+                    :disabled="Boolean(source.blocked_reason)"
+                  >
+                  <span class="form-check-label">
+                    <strong>{{ source.label }}</strong>
+                    <span class="text-muted small">— <code>{{ source.path || 'chemin inconnu' }}</code></span>
+                  </span>
+                </label>
+                <div v-if="source.blocked_reason" class="alert alert-danger py-2 mb-0 small mt-2">
+                  {{ source.blocked_reason }} La restauration est bloquée.
+                </div>
+                <template v-else-if="fileSelections[source.id].selected">
+                  <select
+                    v-model="fileSelections[source.id].mode"
+                    class="form-select form-select-sm mt-2 mb-2"
+                    @change="resetFileConfirmations(source.id)"
+                  >
+                    <option value="overwrite">Écraser les fichiers existants</option>
+                    <option value="mirror">Miroir (supprimer ce qui n’est pas dans l’archive)</option>
+                    <option value="alternate">Dossier alternatif (inspection)</option>
+                  </select>
+                  <p v-if="fileSelections[source.id].mode === 'alternate'" class="text-muted small mb-2">
                     Extraction dans le dossier de restauration, sans écrire dans le site.
                   </p>
                   <template v-else>
                     <p class="text-muted small mb-2">
-                      Dossier cible : <code>{{ filesSource.configured_path }}</code>
-                      <span v-if="filesSource.path && filesSource.path !== filesSource.configured_path">
-                        (sauvegardé depuis <code>{{ filesSource.path }}</code>)
+                      Dossier cible : <code>{{ source.configured_path }}</code>
+                      <span v-if="source.path && source.path !== source.configured_path">
+                        (sauvegardé depuis <code>{{ source.path }}</code>)
                       </span>
                     </p>
                     <label class="form-check">
-                      <input v-model="confirmTarget" class="form-check-input" type="checkbox">
+                      <input v-model="fileSelections[source.id].confirmTarget" class="form-check-input" type="checkbox">
                       <span class="form-check-label">Je confirme restaurer dans ce dossier</span>
                     </label>
                   </template>
-                </div>
-              </template>
-              <div v-if="includeFiles && fileMode === 'mirror'" class="alert alert-warning small py-2 mt-2 mb-0">
-                Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
-                les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
-                <label class="form-check mt-2 mb-0">
-                  <input v-model="confirmMirror" class="form-check-input" type="checkbox">
-                  <span class="form-check-label">Je confirme la suppression des éléments absents de l’archive</span>
-                </label>
+                  <div
+                    v-if="fileSelections[source.id].mode === 'mirror'"
+                    class="alert alert-warning small py-2 mt-2 mb-0"
+                  >
+                    Tout fichier ou dossier de la racine cible absent de l’archive sera supprimé, y compris
+                    les chemins exclus de la sauvegarde. Une sauvegarde de sécurité récente reste exigée.
+                    <label class="form-check mt-2 mb-0">
+                      <input v-model="fileSelections[source.id].confirmMirror" class="form-check-input" type="checkbox">
+                      <span class="form-check-label">Je confirme la suppression des éléments absents de l’archive</span>
+                    </label>
+                  </div>
+                </template>
               </div>
-              <p v-if="!filesSources.length" class="text-muted small mb-0">Aucune source fichiers dans cette archive.</p>
             </div>
           </div>
         </div>
@@ -145,14 +167,25 @@
       </div>
       <div class="card-body">
         <div class="backup-progress">
-          <div class="progress"><div class="progress-bar" :style="{ width: progressPercent + '%' }" /></div>
+          <div class="progress" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar" :style="{ width: progressPercent + '%' }" />
+          </div>
           <span>{{ progressPercent }} %</span>
         </div>
         <p class="text-muted small">
           Phase : {{ store.current.phase }} · fichiers {{ store.current.progress?.files_done || 0 }}/{{ store.current.progress?.files_total || 0 }}
-          · tables {{ store.current.progress?.tables_done || 0 }} · lignes {{ store.current.progress?.rows_done || 0 }}
+          · tables {{ store.current.progress?.tables_done || 0 }}/{{ store.current.progress?.tables_total || 0 }}
+          · lignes {{ store.current.progress?.rows_done || 0 }}/{{ store.current.progress?.rows_total || 0 }}
           <span v-if="store.current.removed"> · supprimés {{ store.current.removed }}</span>
         </p>
+        <ul v-if="store.current.tasks?.length" class="restore-tasks" aria-label="Tâches de restauration">
+          <li v-for="task in store.current.tasks" :key="task.id" class="restore-task">
+            <span class="badge restore-task__status" :class="taskClass(task.status)">{{ taskStatus(task.status) }}</span>
+            <span class="restore-task__label">{{ task.label }}</span>
+            <span v-if="task.detail" class="restore-task__detail">{{ task.detail }}</span>
+            <span class="restore-task__percent">{{ taskPercent(task) }} %</span>
+          </li>
+        </ul>
         <div v-if="store.current.error" class="alert alert-danger py-2">{{ store.current.error }}</div>
         <div class="d-flex gap-2">
           <button v-if="isRunning(store.current)" type="button" class="btn btn-sm btn-primary" :disabled="running" @click="runSession(store.current)">Continuer</button>
@@ -191,36 +224,37 @@ const store = useRestoresStore();
 const ui = useUiStore();
 const selectedArchive = ref('');
 const inspection = ref(null);
-const includeFiles = ref(false);
-const includeDatabase = ref(false);
-const confirmTarget = ref(false);
-const fileMode = ref('overwrite');
-const confirmMirror = ref(false);
+const fileSelections = ref({});
+const databaseSelections = ref({});
 const allowPartial = ref(false);
 const running = ref(false);
 const startError = ref('');
 
 const filesSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'dir'));
 const databaseSources = computed(() => (inspection.value?.sources ?? []).filter((source) => source.type === 'database'));
-const filesSource = computed(() => filesSources.value[0] ?? null);
-const databaseSource = computed(() => databaseSources.value[0] ?? null);
+const selectedFileSources = computed(() => filesSources.value.filter((source) => fileSelections.value[source.id]?.selected));
+const selectedDatabaseSources = computed(() => databaseSources.value.filter((source) => databaseSelections.value[source.id]));
 const canStart = computed(() => {
-  if (!includeFiles.value && !includeDatabase.value) return false;
-  if (includeFiles.value) {
-    if (!filesSource.value || filesSource.value.blocked_reason) return false;
-    if (fileMode.value !== 'alternate' && !confirmTarget.value) return false;
-    if (fileMode.value === 'mirror' && !confirmMirror.value) return false;
+  if (!selectedFileSources.value.length && !selectedDatabaseSources.value.length) return false;
+  for (const source of selectedFileSources.value) {
+    const selection = fileSelections.value[source.id];
+    if (!selection || source.blocked_reason) return false;
+    if (selection.mode !== 'alternate') {
+      if (!selection.confirmTarget) return false;
+      if (selection.mode === 'mirror' && !selection.confirmMirror) return false;
+    }
   }
-  if (includeDatabase.value && databaseSource.value?.blocked_reason) return false;
+  for (const source of selectedDatabaseSources.value) {
+    if (source.blocked_reason) return false;
+  }
   return true;
 });
 const progressPercent = computed(() => {
   const session = store.current;
   if (!session) return 0;
   if (session.phase === 'done') return 100;
-  const total = (session.progress?.files_total || 0) + (session.progress?.tables_done || 1);
-  const done = (session.progress?.files_done || 0) + (session.progress?.tables_done || 0);
-  return total > 0 ? Math.min(99, Math.round((done / total) * 100)) : 10;
+  const percent = Number(session.progress?.percent);
+  return Number.isFinite(percent) ? Math.min(99, Math.max(0, Math.round(percent))) : 0;
 });
 
 onMounted(load);
@@ -236,14 +270,38 @@ async function inspectSelected() {
   if (!selectedArchive.value) return;
   startError.value = '';
   try {
-    inspection.value = await store.inspect(selectedArchive.value);
-    includeFiles.value = filesSources.value.length > 0;
-    includeDatabase.value = databaseSources.value.length > 0;
-    confirmTarget.value = false;
-    confirmMirror.value = false;
+    const inspected = await store.inspect(selectedArchive.value);
+    initializeSelections(inspected.sources ?? []);
+    inspection.value = inspected;
   } catch (error) {
     startError.value = error?.message || 'Archive illisible.';
   }
+}
+
+function initializeSelections(sources) {
+  const files = {};
+  const databases = {};
+  for (const source of sources) {
+    if (source.type === 'dir') {
+      files[source.id] = {
+        selected: !source.blocked_reason,
+        mode: 'overwrite',
+        confirmTarget: false,
+        confirmMirror: false,
+      };
+    } else if (source.type === 'database') {
+      databases[source.id] = !source.blocked_reason;
+    }
+  }
+  fileSelections.value = files;
+  databaseSelections.value = databases;
+}
+
+function resetFileConfirmations(sourceId) {
+  const selection = fileSelections.value[sourceId];
+  if (!selection) return;
+  selection.confirmTarget = false;
+  selection.confirmMirror = false;
 }
 
 async function startRestore() {
@@ -251,15 +309,28 @@ async function startRestore() {
   running.value = true;
   try {
     const scope = {};
-    if (includeFiles.value && filesSource.value) scope.files = { source_id: filesSource.value.id, mode: fileMode.value };
-    if (includeDatabase.value && databaseSource.value) scope.database = { source_id: databaseSource.value.id };
+    if (selectedFileSources.value.length) {
+      scope.files = {
+        sources: selectedFileSources.value.map((source) => ({
+          source_id: source.id,
+          mode: fileSelections.value[source.id].mode,
+        })),
+      };
+    }
+    if (selectedDatabaseSources.value.length) {
+      scope.database = {
+        sources: selectedDatabaseSources.value.map((source) => ({ source_id: source.id })),
+      };
+    }
+    const targetRequired = selectedFileSources.value.some((source) => fileSelections.value[source.id].mode !== 'alternate');
+    const mirrorRequired = selectedFileSources.value.some((source) => fileSelections.value[source.id].mode === 'mirror');
     const session = await store.start({
       group: inspection.value.manifest.group.id,
       archive: selectedArchive.value,
       scope,
       allow_partial: allowPartial.value,
-      confirm_target: includeFiles.value && fileMode.value !== 'alternate' && confirmTarget.value,
-      confirm_mirror: fileMode.value === 'mirror' && confirmMirror.value,
+      confirm_target: targetRequired,
+      confirm_mirror: mirrorRequired,
     });
     await runSession(session);
   } catch (error) {
@@ -304,6 +375,18 @@ function phaseLabel(phase) {
 
 function phaseClass(phase) {
   return { prepared: 'text-bg-secondary', files: 'text-bg-primary', database: 'text-bg-primary', done: 'text-bg-success', failed: 'text-bg-danger', cancelled: 'text-bg-secondary' }[phase] || 'text-bg-secondary';
+}
+
+function taskPercent(task) {
+  return Math.round((Number(task?.progress) || 0) * 100);
+}
+
+function taskStatus(status) {
+  return { pending: 'En attente', running: 'En cours', done: 'Terminé', failed: 'Échec', cancelled: 'Annulé' }[status] || status;
+}
+
+function taskClass(status) {
+  return { pending: 'text-bg-secondary', running: 'text-bg-primary', done: 'text-bg-success', failed: 'text-bg-danger', cancelled: 'text-bg-secondary' }[status] || 'text-bg-secondary';
 }
 
 function sourceType(type) {

@@ -255,8 +255,10 @@ longues. La phase d'analyse précède la collecte dans tous les modes.
   finalisation (95 %). Un heartbeat met à jour la progression pendant une
   longue collecte, même en mode `single_step`. Pour une source `database`,
   la collecte avance par table terminée (`tables_done / tables_total`).
-- Un groupe contient au plus une source `dir` et une source `database` : la
-  restauration ne cible qu'un dossier et une base.
+- Un groupe peut contenir plusieurs sources `dir` et plusieurs sources
+  `database`. Les cibles de restauration doivent rester distinctes : deux
+  dossiers ne peuvent pas se recouvrir, et deux bases ne peuvent pas viser la
+  même base (`host`, `port`, `database`).
 - Les `archive_path` des sources d'un groupe sont validés avant la collecte :
   deux sources ne peuvent pas partager le même chemin, ni l'une préfixer
   l'autre (`files` / `files/site`), sinon des entrées ZIP seraient ignorées

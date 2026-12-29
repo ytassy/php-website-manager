@@ -115,9 +115,13 @@ aucun secret.
     "manifest": "…"
   },
   "scope": {
-    "database": {"source_id": "base", "tables": ["users", "pages"]},
-    "files": {"source_id": "fichiers", "mode": "overwrite"}
+    "database": {"sources": [{"source_id": "base"}]},
+    "files": {"sources": [{"source_id": "fichiers", "mode": "overwrite"}]}
   },
+  "tasks": [
+    {"id": "files:fichiers", "kind": "files", "source_id": "fichiers", "label": "Fichiers", "status": "done", "progress": 1},
+    {"id": "database:base", "kind": "database", "source_id": "base", "label": "Base", "status": "running", "progress": 0.14, "detail": "Table users"}
+  ],
   "target": {"database": "site_principal", "root": "site-principal"},
   "phase": "data",
   "progress": {
@@ -127,6 +131,9 @@ aucun secret.
     "rows_total": 123456,
     "files_done": 0,
     "files_total": 1234,
+    "tasks_total": 2,
+    "tasks_done": 1,
+    "percent": 57,
     "current": "users"
   },
   "tables": {
@@ -137,6 +144,18 @@ aucun secret.
   "error": null
 }
 ```
+
+- `progress.percent` est la moyenne des tâches : une tâche par source
+  sélectionnée (dossiers puis bases), de poids égal. Avec un dossier et une
+  base, la phase fichiers occupe donc 0–50 % et la base 50–100 %.
+- Une tâche base progresse sur les lignes restaurées (`rows_done /
+  rows_total`), avec repli sur les tables si aucun volume de lignes n'est
+  disponible. La préparation (extraction et vérification du JSONL) et les
+  objets SQL sont des sous-étapes visibles, pas des temps morts après une
+  barre déjà pleine.
+- Les tâches sont recalculées à chaque lecture de la session : une session
+  créée avant leur introduction reste lisible et reprenable.
+- Une source `dir` ou `database` sélectionnée deux fois est refusée.
 
 - Taille cible : quelques kilo-octets pour quelques centaines de tables.
 - Écriture atomique sous verrou.
@@ -373,7 +392,11 @@ le dit clairement et renvoie vers la sauvegarde de sécurité.
 
 ### 6.2 Correspondance des dossiers
 
-- Chaque groupe contient au plus une source `dir` et une source `database`.
+- Un groupe peut contenir plusieurs sources `dir` et plusieurs sources
+  `database`. Chaque source est sélectionnable indépendamment lors du
+  lancement ; la cible reste toujours le chemin ou la base déclarés pour la
+  source de même `id`. Deux sources d'un groupe ne peuvent pas cibler des
+  dossiers qui se recouvrent ni la même base.
 - La source `dir` de l'archive porte un `id`, un `archive_path` et le chemin
   absolu `path` du dossier effectivement sauvegardé.
 - La cible de restauration est le `path` de la source `dir` qui porte le même
@@ -509,8 +532,10 @@ Assistant en quatre étapes :
    - mode fichiers : écraser, dossier alternatif, miroir ;
    - confirmation du nom du groupe pour les actions destructives ;
    - état de la sauvegarde de sécurité, avec bouton pour la créer.
-4. **Progresser** : barre, phase, table/fichier courant, lignes, octets,
-   journal, boutons « Pause » (entre deux étapes), « Reprendre », « Annuler ».
+4. **Progresser** : barre globale divisée par le nombre de tâches (une par
+   source), détail de chaque tâche (en attente, en cours, terminée), table ou
+   fichier courant, lignes, phase, journal, boutons « Pause » (entre deux
+   étapes), « Reprendre », « Annuler ».
 
 Après la fin : résumé, liens vers le journal et l'audit, avertissements. En cas
 d'échec : cause, état de la base, marche à suivre, accès à la sauvegarde de

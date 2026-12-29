@@ -231,6 +231,111 @@ final class RestoreServiceTest extends TestCase
         }
     }
 
+    public function testMultipleDirectorySourcesAreRestoredInOneSession(): void
+    {
+        $sourceA = $this->temp->path('src-a');
+        $sourceB = $this->temp->path('src-b');
+        mkdir($sourceA, 0755, true);
+        mkdir($sourceB, 0755, true);
+        file_put_contents($sourceA . DIRECTORY_SEPARATOR . 'a.txt', 'A');
+        file_put_contents($sourceB . DIRECTORY_SEPARATOR . 'b.txt', 'B');
+
+        $config = $this->configurationWithSources([
+            [
+                'type' => 'dir',
+                'id' => 'a',
+                'label' => 'A',
+                'path' => $sourceA,
+                'archive_path' => 'files/a',
+                'exclude' => [],
+                'include' => [],
+                'max_file_bytes' => null,
+            ],
+            [
+                'type' => 'dir',
+                'id' => 'b',
+                'label' => 'B',
+                'path' => $sourceB,
+                'archive_path' => 'files/b',
+                'exclude' => [],
+                'include' => [],
+                'max_file_bytes' => null,
+            ],
+        ], $sourceA, true);
+        $backups = new BackupConfiguration($config);
+        $archive = (new BackupArchiveBuilder($config, $backups, 'demo', $backups->group('demo'), 'test-job'))->build()['archive'];
+
+        unlink($sourceA . DIRECTORY_SEPARATOR . 'a.txt');
+        unlink($sourceB . DIRECTORY_SEPARATOR . 'b.txt');
+
+        $restore = new RestoreService($config, $backups);
+        $session = $restore->start([
+            'group' => 'demo',
+            'archive' => $archive,
+            'scope' => ['files' => ['sources' => [
+                ['source_id' => 'a', 'mode' => 'overwrite'],
+                ['source_id' => 'b', 'mode' => 'overwrite'],
+            ]]],
+            'confirm_target' => true,
+            'skip_safety' => true,
+        ], 'test-user');
+        $guard = 0;
+        while (in_array($session['phase'], ['prepared', 'files', 'database'], true) && $guard++ < 20) {
+            $session = $restore->step($session['id']);
+        }
+
+        self::assertSame('done', $session['phase'], (string) ($session['error'] ?? ''));
+        self::assertSame('A', file_get_contents($sourceA . DIRECTORY_SEPARATOR . 'a.txt'));
+        self::assertSame('B', file_get_contents($sourceB . DIRECTORY_SEPARATOR . 'b.txt'));
+        self::assertSame(100, $session['progress']['percent']);
+        self::assertSame(2, $session['progress']['tasks_total']);
+        self::assertSame(2, $session['progress']['tasks_done']);
+        self::assertCount(2, $session['tasks']);
+        self::assertSame(['done', 'done'], array_column($session['tasks'], 'status'));
+    }
+
+    public function testProgressIsDividedBetweenTasksAndFollowsRows(): void
+    {
+        $config = $this->configuration($this->temp->path('src'), $this->temp->path('target'), true);
+        $restore = new RestoreService($config, new BackupConfiguration($config));
+        $withProgress = new \ReflectionMethod($restore, 'withProgress');
+        $session = [
+            'phase' => 'database',
+            'archive' => ['manifest' => ['sources' => [
+                ['id' => 'fichiers', 'type' => 'dir', 'label' => 'Fichiers'],
+                ['id' => 'base', 'type' => 'database', 'label' => 'Base'],
+            ]]],
+            'scope' => [
+                'files' => ['sources' => [
+                    ['source_id' => 'fichiers', 'mode' => 'overwrite', 'total' => 10, 'done' => 10],
+                ]],
+                'database' => ['sources' => [['source_id' => 'base']]],
+            ],
+            'files_index' => 1,
+            'db' => ['index' => 0, 'sources' => [[
+                'source_id' => 'base',
+                'tables' => [[
+                    'name' => 'users',
+                    'row_count' => 100,
+                    'rows_done' => 50,
+                    'state' => 'loading',
+                ]],
+                'objects' => [],
+                'table_index' => 0,
+                'object_index' => 0,
+            ]]],
+            'progress' => [],
+        ];
+
+        $result = $withProgress->invoke($restore, $session);
+        self::assertSame(76, $result['progress']['percent']);
+        self::assertSame(2, $result['progress']['tasks_total']);
+        self::assertSame(1, $result['progress']['tasks_done']);
+        self::assertSame('done', $result['tasks'][0]['status']);
+        self::assertSame('running', $result['tasks'][1]['status']);
+        self::assertSame('Table users', $result['tasks'][1]['detail']);
+    }
+
     private function rewriteManifest(string $archivePath, string $integrityKey, ?\Closure $mutate = null): void
     {
         $zip = new \ZipArchive();
@@ -311,6 +416,29 @@ final class RestoreServiceTest extends TestCase
 
     private function configuration(string $source, string $target, bool $directoryModes, ?string $archiveDir = null, bool $encrypted = false): Configuration
     {
+        return $this->configurationWithSources([[
+            'type' => 'dir',
+            'id' => 'fichiers',
+            'label' => 'Fichiers',
+            'path' => $source,
+            'archive_path' => 'files/src',
+            'exclude' => [],
+            'include' => [],
+            'max_file_bytes' => null,
+        ]], $target, $directoryModes, $archiveDir, $encrypted);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $sources
+     */
+    private function configurationWithSources(
+        array $sources,
+        string $target,
+        bool $directoryModes,
+        ?string $archiveDir = null,
+        bool $encrypted = false,
+    ): Configuration
+    {
         $values = require dirname(__DIR__, 2) . '/config/Configuration.sample.php';
         self::assertIsArray($values);
         $values['security']['app_key'] = str_repeat('a', 64);
@@ -323,16 +451,7 @@ final class RestoreServiceTest extends TestCase
         $group = [
             'label' => 'Démo',
             'enabled' => true,
-            'sources' => [[
-                'type' => 'dir',
-                'id' => 'fichiers',
-                'label' => 'Fichiers',
-                'path' => $source,
-                'archive_path' => 'files/src',
-                'exclude' => [],
-                'include' => [],
-                'max_file_bytes' => null,
-            ]],
+            'sources' => $sources,
             's3' => ['enabled' => false],
             'notifications' => ['telegram' => false, 'discord' => false, 'slack' => false],
         ];

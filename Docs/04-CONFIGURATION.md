@@ -422,9 +422,16 @@ racines : 1 à 40 caractères, minuscules, chiffres, `-` ou `_`, en commençant
 par une lettre ou un chiffre. Un identifiant de source est unique dans son
 groupe.
 
-Un groupe ne peut déclarer qu'**une seule source `dir`** et **une seule source
-`database`** ; les types IMAP, Drive et Search Console restent multiples. La
-restauration ne cible donc qu'un dossier et une base par session.
+Un groupe peut déclarer **plusieurs sources `dir` et plusieurs sources
+`database`**, comme pour IMAP, Drive et Search Console. La restauration permet
+de choisir les sources à restaurer ; chaque dossier et chaque base cible est
+retrouvé par l'identifiant de sa source.
+
+Deux sources `dir` d'un même groupe ne peuvent pas cibler le même dossier ni
+des dossiers qui se recouvrent (`/srv/site` et `/srv/site/uploads` sont
+refusés) : une restauration ne doit pas écraser deux fois la même cible. De
+même, deux sources `database` ne peuvent pas viser la même base
+(`host`, `port` et `database` identiques).
 
 Les `archive_path` d'un même groupe doivent être distincts et ne pas être
 préfixes l'un de l'autre : `files/site` et `files/site/uploads` sont refusés,

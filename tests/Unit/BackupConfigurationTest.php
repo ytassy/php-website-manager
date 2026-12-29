@@ -191,15 +191,29 @@ final class BackupConfigurationTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    private function dirSource(string $id, string $archivePath): array
+    private function dirSource(string $id, string $archivePath, ?string $path = null): array
     {
-        return ['type' => 'dir', 'id' => $id, 'label' => $id, 'path' => '/srv/' . $id, 'archive_path' => $archivePath];
+        return [
+            'type' => 'dir',
+            'id' => $id,
+            'label' => $id,
+            'path' => $path ?? '/srv/' . $id,
+            'archive_path' => $archivePath,
+        ];
     }
 
     /** @return array<string, mixed> */
-    private function databaseSource(string $id, string $archivePath): array
+    private function databaseSource(string $id, string $archivePath, ?string $database = null): array
     {
-        return ['type' => 'database', 'id' => $id, 'label' => $id, 'archive_path' => $archivePath];
+        return [
+            'type' => 'database',
+            'id' => $id,
+            'label' => $id,
+            'host' => '127.0.0.1',
+            'port' => 3306,
+            'database' => $database ?? $id,
+            'archive_path' => $archivePath,
+        ];
     }
 
     public function testDuplicateArchivePathsAreRejected(): void
@@ -243,25 +257,54 @@ final class BackupConfigurationTest extends TestCase
         self::assertCount(2, $backups->sources($backups->group('site_demo')));
     }
 
-    public function testOnlyOneDirSourcePerGroup(): void
+    public function testMultipleDirSourcesAreAllowed(): void
     {
         $backups = $this->groupWithSources([
             $this->dirSource('un', 'files/un'),
             $this->dirSource('deux', 'files/deux'),
         ]);
-        $this->expectException(BackupException::class);
-        $this->expectExceptionMessage('une seule source de fichiers');
-        $backups->group('site_demo');
+        self::assertCount(2, $backups->sources($backups->group('site_demo')));
     }
 
-    public function testOnlyOneDatabaseSourcePerGroup(): void
+    public function testMultipleDatabaseSourcesAreAllowed(): void
     {
         $backups = $this->groupWithSources([
             $this->databaseSource('base', 'db/base'),
             $this->databaseSource('base2', 'db/base2'),
         ]);
+        self::assertCount(2, $backups->sources($backups->group('site_demo')));
+    }
+
+    public function testOverlappingDirTargetsAreRejected(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('un', 'files/un', '/srv/site'),
+            $this->dirSource('deux', 'files/deux', '/srv/site/uploads'),
+        ]);
         $this->expectException(BackupException::class);
-        $this->expectExceptionMessage('une seule source de base');
+        $this->expectExceptionMessageMatches('/recouvrent/i');
+        $backups->group('site_demo');
+    }
+
+    public function testDuplicateDirTargetsAreRejected(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->dirSource('un', 'files/un', '/srv/site'),
+            $this->dirSource('deux', 'files/deux', '/srv/site'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessageMatches('/recouvrent/i');
+        $backups->group('site_demo');
+    }
+
+    public function testDuplicateDatabaseTargetsAreRejected(): void
+    {
+        $backups = $this->groupWithSources([
+            $this->databaseSource('base', 'db/base', 'shared'),
+            $this->databaseSource('base2', 'db/base2', 'shared'),
+        ]);
+        $this->expectException(BackupException::class);
+        $this->expectExceptionMessageMatches('/même base/i');
         $backups->group('site_demo');
     }
 

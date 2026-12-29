@@ -98,83 +98,32 @@ final class RestoreService
         $this->backups->group($group);
         $archive = $this->verifyArchive($archiveName, $group, (bool) ($options['allow_partial'] ?? false));
         $scope = is_array($options['scope'] ?? null) ? $options['scope'] : [];
-        $files = $scope['files'] ?? null;
-        $database = $scope['database'] ?? null;
-        if (!is_array($files) && !is_array($database)) throw new BackupException('Aucune portée de restauration sélectionnée.');
-        $filesOnlyAlternate = is_array($files) && (($files['mode'] ?? '') === 'alternate') && !is_array($database);
+        $filesInput = $scope['files'] ?? null;
+        $databaseInput = $scope['database'] ?? null;
+        if (!is_array($filesInput) && !is_array($databaseInput)) throw new BackupException('Aucune portée de restauration sélectionnée.');
+        $files = is_array($filesInput)
+            ? $this->prepareFilesScope(
+                $filesInput,
+                $archive,
+                $group,
+                (bool) ($options['confirm_target'] ?? false),
+                (bool) ($options['confirm_mirror'] ?? false),
+            )
+            : null;
+        $database = is_array($databaseInput)
+            ? $this->prepareDatabaseScope($databaseInput, $archive, $group)
+            : null;
+        $filesOnlyAlternate = $files !== null && $database === null;
+        if ($filesOnlyAlternate) {
+            foreach ($files['sources'] as $entry) {
+                if (($entry['mode'] ?? 'overwrite') !== 'alternate') {
+                    $filesOnlyAlternate = false;
+                    break;
+                }
+            }
+        }
         if (!(bool) ($options['skip_safety'] ?? false) && !$filesOnlyAlternate && !$this->hasSafetyBackup($group, $archiveName)) {
             throw new BackupException('SAFETY_BACKUP_REQUIRED');
-        }
-        if (is_array($files)) {
-            $sourceId = $files['source_id'] ?? null;
-            if (!is_string($sourceId) || $sourceId === '') {
-                throw new BackupException('Aucune source fichiers sélectionnée.');
-            }
-            $mode = (string) ($files['mode'] ?? 'overwrite');
-            if (!in_array($mode, ['overwrite', 'alternate', 'mirror'], true)) {
-                throw new BackupException('Mode de restauration fichiers invalide.');
-            }
-            $source = $this->sourceById($archive['manifest'], $sourceId);
-            if ($source === null || (string) ($source['type'] ?? '') !== 'dir') {
-                throw new BackupException('Source fichiers absente de l’archive.');
-            }
-            $entry = ['source_id' => $sourceId];
-            if ($mode !== 'alternate') {
-                // Cible = dossier source déclaré pour ce groupe. On refuse dès
-                // que le dossier réellement sauvegardé ne lui correspond plus.
-                $configured = $this->configuredSource($group, $sourceId);
-                if ($configured === null || (string) ($configured['type'] ?? '') !== 'dir') {
-                    throw new BackupException('Source fichiers absente de la configuration : restauration refusée.');
-                }
-                $savedPath = trim((string) ($source['path'] ?? ''));
-                $configuredPath = trim((string) ($configured['path'] ?? ''));
-                if ($configuredPath === '') {
-                    throw new BackupException('Chemin source absent de la configuration.');
-                }
-                if ($savedPath === '') {
-                    throw new BackupException('Chemin sauvegardé absent du manifeste : archive non supportée, recréez la sauvegarde.');
-                }
-                if (!$this->samePath($savedPath, $configuredPath)) {
-                    throw new BackupException(sprintf(
-                        'Le dossier sauvegardé (%s) diffère du dossier configuré (%s) : restauration refusée.',
-                        $savedPath,
-                        $configuredPath,
-                    ));
-                }
-                $this->assertRestoreTarget($configuredPath);
-                if (!(bool) ($options['confirm_target'] ?? false)) {
-                    throw new BackupException('CONFIRM_TARGET_REQUIRED');
-                }
-                $entry['target_path'] = $configuredPath;
-            }
-            if ($mode === 'mirror') {
-                $archivePath = trim((string) ($source['archive_path'] ?? ''), '/');
-                if ($archivePath === '') {
-                    throw new BackupException('Mode miroir refusé : archive_path absent dans le manifeste.');
-                }
-                if ((bool) ($archive['manifest']['complete'] ?? false) !== true || (bool) ($source['complete'] ?? true) !== true) {
-                    throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
-                }
-                if ((int) ($source['skipped_unreadable'] ?? 0) > 0 || (int) ($source['skipped_symlinks'] ?? 0) > 0) {
-                    throw new BackupException('Mode miroir refusé : la sauvegarde a ignoré des fichiers ou liens.');
-                }
-                if (!(bool) ($options['confirm_mirror'] ?? false)) {
-                    throw new BackupException('MIRROR_CONFIRMATION_REQUIRED');
-                }
-            }
-            $files = ['mode' => $mode, 'sources' => [$entry]];
-        }
-        if (is_array($database)) {
-            $sourceId = $database['source_id'] ?? null;
-            if (!is_string($sourceId) || $sourceId === '') {
-                throw new BackupException('Aucune source base sélectionnée.');
-            }
-            $source = $this->sourceById($archive['manifest'], $sourceId);
-            if ($source === null || (string) ($source['type'] ?? '') !== 'database') {
-                throw new BackupException('Source base absente de l’archive.');
-            }
-            $this->databaseSourceConfig($group, $sourceId);
-            $database = ['sources' => [['source_id' => $sourceId]]];
         }
         $id = $this->uuid();
         $session = [
@@ -185,7 +134,13 @@ final class RestoreService
                 'key_id' => $archive['key_id'], 'encrypted' => $archive['encrypted'], 'manifest' => $archive['manifest'],
             ],
             'scope' => array_filter(['files' => $files, 'database' => $database]), 'phase' => 'prepared',
-            'progress' => ['files_done' => 0, 'files_total' => 0, 'tables_done' => 0, 'rows_done' => 0],
+            'progress' => [
+                'files_done' => 0, 'files_total' => 0,
+                'tables_done' => 0, 'tables_total' => 0,
+                'rows_done' => 0, 'rows_total' => 0,
+                'objects_done' => 0, 'objects_total' => 0,
+            ],
+            'tasks' => $this->buildTasks($archive['manifest'], $files, $database),
             'zip_cursor' => 0, 'files_index' => 0, 'removed' => 0, 'error' => null, 'warnings' => [],
             'workdir' => $this->restoresDir . DIRECTORY_SEPARATOR . $id,
         ];
@@ -254,12 +209,142 @@ final class RestoreService
         return $this->publicSession($this->load($id));
     }
 
+    /**
+     * Normalise la sélection de fichiers : nouvelle forme `sources` (une
+     * entrée par dossier) ou ancienne forme `source_id`/`mode`.
+     *
+     * @param array<string, mixed> $files
+     * @param array<string, mixed> $archive
+     * @return array{sources:list<array<string, mixed>>}
+     */
+    private function prepareFilesScope(array $files, array $archive, string $group, bool $confirmTarget, bool $confirmMirror): array
+    {
+        $rawSources = $files['sources'] ?? null;
+        if ($rawSources === null && isset($files['source_id'])) {
+            $rawSources = [[
+                'source_id' => $files['source_id'],
+                'mode' => $files['mode'] ?? 'overwrite',
+            ]];
+        }
+        if (!is_array($rawSources) || !array_is_list($rawSources) || $rawSources === []) {
+            throw new BackupException('Aucune source fichiers sélectionnée.');
+        }
+        $entries = [];
+        $seen = [];
+        foreach ($rawSources as $raw) {
+            if (!is_array($raw) || array_is_list($raw)) {
+                throw new BackupException('Source fichiers invalide.');
+            }
+            $sourceId = $raw['source_id'] ?? null;
+            if (!is_string($sourceId) || $sourceId === '') {
+                throw new BackupException('Aucune source fichiers sélectionnée.');
+            }
+            if (isset($seen[$sourceId])) {
+                throw new BackupException('Source fichiers sélectionnée plusieurs fois : ' . $sourceId . '.');
+            }
+            $seen[$sourceId] = true;
+            $mode = (string) ($raw['mode'] ?? $files['mode'] ?? 'overwrite');
+            if (!in_array($mode, ['overwrite', 'alternate', 'mirror'], true)) {
+                throw new BackupException('Mode de restauration fichiers invalide.');
+            }
+            $source = $this->sourceById($archive['manifest'], $sourceId);
+            if ($source === null || (string) ($source['type'] ?? '') !== 'dir') {
+                throw new BackupException('Source fichiers absente de l’archive.');
+            }
+            $entry = ['source_id' => $sourceId, 'mode' => $mode];
+            if ($mode !== 'alternate') {
+                // Cible = dossier source déclaré pour ce groupe. On refuse dès
+                // que le dossier réellement sauvegardé ne lui correspond plus.
+                $configured = $this->configuredSource($group, $sourceId);
+                if ($configured === null || (string) ($configured['type'] ?? '') !== 'dir') {
+                    throw new BackupException('Source fichiers absente de la configuration : restauration refusée.');
+                }
+                $savedPath = trim((string) ($source['path'] ?? ''));
+                $configuredPath = trim((string) ($configured['path'] ?? ''));
+                if ($configuredPath === '') {
+                    throw new BackupException('Chemin source absent de la configuration.');
+                }
+                if ($savedPath === '') {
+                    throw new BackupException('Chemin sauvegardé absent du manifeste : archive non supportée, recréez la sauvegarde.');
+                }
+                if (!$this->samePath($savedPath, $configuredPath)) {
+                    throw new BackupException(sprintf(
+                        'Le dossier sauvegardé (%s) diffère du dossier configuré (%s) : restauration refusée.',
+                        $savedPath,
+                        $configuredPath,
+                    ));
+                }
+                $this->assertRestoreTarget($configuredPath);
+                if (!$confirmTarget) {
+                    throw new BackupException('CONFIRM_TARGET_REQUIRED');
+                }
+                $entry['target_path'] = $configuredPath;
+            }
+            if ($mode === 'mirror') {
+                $archivePath = trim((string) ($source['archive_path'] ?? ''), '/');
+                if ($archivePath === '') {
+                    throw new BackupException('Mode miroir refusé : archive_path absent dans le manifeste.');
+                }
+                if ((bool) ($archive['manifest']['complete'] ?? false) !== true || (bool) ($source['complete'] ?? true) !== true) {
+                    throw new BackupException('Mode miroir refusé : archive ou source incomplète.');
+                }
+                if ((int) ($source['skipped_unreadable'] ?? 0) > 0 || (int) ($source['skipped_symlinks'] ?? 0) > 0) {
+                    throw new BackupException('Mode miroir refusé : la sauvegarde a ignoré des fichiers ou liens.');
+                }
+                if (!$confirmMirror) {
+                    throw new BackupException('MIRROR_CONFIRMATION_REQUIRED');
+                }
+            }
+            $entries[] = $entry;
+        }
+        return ['sources' => $entries];
+    }
+
+    /**
+     * Normalise la sélection de bases : nouvelle forme `sources` ou ancienne
+     * forme `source_id`.
+     *
+     * @param array<string, mixed> $database
+     * @param array<string, mixed> $archive
+     * @return array{sources:list<array{source_id:string}>}
+     */
+    private function prepareDatabaseScope(array $database, array $archive, string $group): array
+    {
+        $rawSources = $database['sources'] ?? null;
+        if ($rawSources === null && isset($database['source_id'])) {
+            $rawSources = [['source_id' => $database['source_id']]];
+        }
+        if (!is_array($rawSources) || !array_is_list($rawSources) || $rawSources === []) {
+            throw new BackupException('Aucune source base sélectionnée.');
+        }
+        $entries = [];
+        $seen = [];
+        foreach ($rawSources as $raw) {
+            if (!is_array($raw) || array_is_list($raw)) {
+                throw new BackupException('Source base invalide.');
+            }
+            $sourceId = $raw['source_id'] ?? null;
+            if (!is_string($sourceId) || $sourceId === '') {
+                throw new BackupException('Aucune source base sélectionnée.');
+            }
+            if (isset($seen[$sourceId])) {
+                throw new BackupException('Source base sélectionnée plusieurs fois : ' . $sourceId . '.');
+            }
+            $seen[$sourceId] = true;
+            $source = $this->sourceById($archive['manifest'], $sourceId);
+            if ($source === null || (string) ($source['type'] ?? '') !== 'database') {
+                throw new BackupException('Source base absente de l’archive.');
+            }
+            $this->databaseSourceConfig($group, $sourceId);
+            $entries[] = ['source_id' => $sourceId];
+        }
+        return ['sources' => $entries];
+    }
+
     /** @param array<string, mixed> $session */
     private function stepFiles(array &$session): void
     {
         $files = $session['scope']['files'];
-        $mode = (string) ($files['mode'] ?? 'overwrite');
-        $mirror = $mode === 'mirror';
         $sourcesScope = is_array($files['sources'] ?? null) ? $files['sources'] : [];
         if ($sourcesScope === []) throw new BackupException('Aucune source fichiers sélectionnée.');
         $manifest = $session['archive']['manifest'];
@@ -269,26 +354,48 @@ final class RestoreService
             // Plages d'entrées par source, calculées une seule fois : plusieurs
             // dossiers peuvent ainsi être restaurés dans la même session avec
             // un curseur propre à chaque source.
-            if (!isset($sourcesScope[0]['end'])) {
+            if (!isset($sourcesScope[0]['end'])
+                || !isset($sourcesScope[0]['total'])
+                || !isset($sourcesScope[0]['done'])) {
                 foreach ($sourcesScope as $position => $entry) {
                     $source = $this->sourceById($manifest, (string) $entry['source_id']);
                     if ($source === null) throw new BackupException('Source fichiers absente.');
                     $prefix = rtrim((string) ($source['archive_path'] ?? ''), '/') . '/';
                     $start = null;
                     $end = 0;
+                    $entries = 0;
                     for ($i = 0; $i < $archive->numFiles; ++$i) {
                         $name = $archive->getNameIndex($i);
                         if (!is_string($name) || !str_starts_with($name, $prefix)) continue;
                         if ($start === null) $start = $i;
                         $end = $i + 1;
+                        ++$entries;
                     }
                     $sourcesScope[$position]['start'] = $start ?? 0;
                     $sourcesScope[$position]['end'] = $start === null ? 0 : $end;
+                    $sourcesScope[$position]['total'] = $entries;
                 }
+                // Reprise d'une session antérieure : répartit le compteur
+                // global sur les sources déjà traitées et la source courante.
+                $filesIndex = (int) ($session['files_index'] ?? 0);
+                $filesDone = (int) ($session['progress']['files_done'] ?? 0);
+                $previousTotal = 0;
+                foreach ($sourcesScope as $position => &$entry) {
+                    $total = (int) $entry['total'];
+                    if ($position < $filesIndex) {
+                        $entry['done'] = $total;
+                    } elseif ($position === $filesIndex) {
+                        $entry['done'] = max(0, min($total, $filesDone - $previousTotal));
+                    } else {
+                        $entry['done'] = 0;
+                    }
+                    $previousTotal += $total;
+                }
+                unset($entry);
                 $session['scope']['files']['sources'] = $sourcesScope;
                 $total = 0;
                 foreach ($sourcesScope as $entry) {
-                    $total += max(0, (int) $entry['end'] - (int) $entry['start']);
+                    $total += (int) $entry['total'];
                 }
                 $session['progress']['files_total'] = $total;
             }
@@ -300,6 +407,8 @@ final class RestoreService
 
             while ($index < $count && $processed < $filesPerStep) {
                 $entry = $sourcesScope[$index];
+                $mode = (string) ($entry['mode'] ?? $files['mode'] ?? 'overwrite');
+                $mirror = $mode === 'mirror';
                 $source = $this->sourceById($manifest, (string) $entry['source_id']);
                 if ($source === null) throw new BackupException('Source fichiers absente.');
                 $prefix = rtrim((string) ($source['archive_path'] ?? ''), '/') . '/';
@@ -352,6 +461,7 @@ final class RestoreService
                     $session['zip_cursor'] = $i + 1;
                     ++$processed;
                     ++$session['progress']['files_done'];
+                    ++$sourcesScope[$index]['done'];
                 }
 
                 if ((int) $session['zip_cursor'] >= $end) {
@@ -366,6 +476,7 @@ final class RestoreService
                 }
             }
 
+            $session['scope']['files']['sources'] = $sourcesScope;
             if ($index >= $count) {
                 $session['progress']['files_done'] = (int) ($session['progress']['files_total'] ?? $session['progress']['files_done']);
                 $session['phase'] = isset($session['scope']['database']) ? 'database' : 'done';
@@ -395,7 +506,7 @@ final class RestoreService
             throw new BackupException('La cible de restauration ne correspond plus au dossier source configuré.');
         }
         $this->assertRestoreTarget($targetBase);
-        if ((string) ($session['scope']['files']['mode'] ?? '') === 'mirror') {
+        if ($mode === 'mirror') {
             if ((bool) ($session['archive']['manifest']['complete'] ?? false) !== true
                 || (bool) ($source['complete'] ?? true) !== true
                 || (int) ($source['skipped_unreadable'] ?? 0) > 0
@@ -568,9 +679,18 @@ final class RestoreService
                     unset($dbSource);
                     return; // budget épuisé : reprise à l'étape suivante
                 }
-                foreach (($dbSource['objects'] ?? []) as $object) {
+                $objects = is_array($dbSource['objects'] ?? null) ? $dbSource['objects'] : [];
+                while ((int) ($dbSource['object_index'] ?? 0) < count($objects) && microtime(true) < $deadline) {
+                    $object = $objects[(int) $dbSource['object_index']];
                     $sql = base64_decode((string) ($object['sql'] ?? ''), true);
                     if (is_string($sql) && $sql !== '') $pdo->exec($sql);
+                    ++$dbSource['object_index'];
+                    ++$session['progress']['objects_done'];
+                    $this->save($session);
+                }
+                if ((int) ($dbSource['object_index'] ?? 0) < count($objects)) {
+                    unset($dbSource);
+                    return; // budget épuisé : reprise à l'étape suivante
                 }
             } finally {
                 $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
@@ -592,13 +712,22 @@ final class RestoreService
         try {
             $sources = [];
             $tablesTotal = 0;
+            $rowsTotal = 0;
+            $objectsTotal = 0;
             foreach ($session['scope']['database']['sources'] as $entry) {
                 $state = $this->prepareDatabaseSource($session, $archive, (string) $entry['source_id']);
                 $tablesTotal += count($state['tables']);
+                foreach ($state['tables'] as $table) {
+                    $rowsTotal += max(0, (int) ($table['row_count'] ?? 0));
+                }
+                $objectsTotal += count($state['objects'] ?? []);
                 $sources[] = $state;
             }
             $session['db'] = ['index' => 0, 'sources' => $sources];
             $session['progress']['tables_total'] = $tablesTotal;
+            $session['progress']['rows_total'] = $rowsTotal;
+            $session['progress']['objects_total'] = $objectsTotal;
+            $session['progress']['objects_done'] = 0;
         } finally {
             $archive->close();
         }
@@ -667,6 +796,7 @@ final class RestoreService
             'tables' => $tables,
             'objects' => $objects,
             'table_index' => 0,
+            'object_index' => 0,
         ];
     }
 
@@ -1010,6 +1140,266 @@ final class RestoreService
         return new PDO($dsn, (string) ($source['username'] ?? ''), (string) ($source['password'] ?? ''), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]);
     }
 
+    /**
+     * Tâches de restauration, une par source sélectionnée (fichiers puis
+     * bases). L'ordre correspond à celui des étapes.
+     *
+     * @param array<string, mixed> $manifest
+     * @param array<string, mixed>|null $files
+     * @param array<string, mixed>|null $database
+     * @return list<array<string, mixed>>
+     */
+    private function buildTasks(array $manifest, ?array $files, ?array $database): array
+    {
+        $tasks = [];
+        foreach (($files['sources'] ?? []) as $entry) {
+            $sourceId = (string) ($entry['source_id'] ?? '');
+            if ($sourceId === '') continue;
+            $tasks[] = [
+                'id' => 'files:' . $sourceId,
+                'kind' => 'files',
+                'source_id' => $sourceId,
+                'label' => $this->sourceLabel($manifest, $sourceId),
+            ];
+        }
+        foreach (($database['sources'] ?? []) as $entry) {
+            $sourceId = (string) ($entry['source_id'] ?? '');
+            if ($sourceId === '') continue;
+            $tasks[] = [
+                'id' => 'database:' . $sourceId,
+                'kind' => 'database',
+                'source_id' => $sourceId,
+                'label' => $this->sourceLabel($manifest, $sourceId),
+            ];
+        }
+        return $tasks;
+    }
+
+    /** @param array<string, mixed> $manifest */
+    private function sourceLabel(array $manifest, string $sourceId): string
+    {
+        $source = $this->sourceById($manifest, $sourceId);
+        $label = trim((string) ($source['label'] ?? ''));
+        return $label !== '' ? $label : $sourceId;
+    }
+
+    /**
+     * Calcule un pourcentage global à partir des tâches. Le résultat n'est
+     * pas persisté : il est recalculé à chaque lecture, ce qui permet aussi
+     * de reprendre une session créée avant l'introduction des tâches.
+     *
+     * @param array<string, mixed> $session
+     * @return array<string, mixed>
+     */
+    private function withProgress(array $session): array
+    {
+        $phase = (string) ($session['phase'] ?? 'prepared');
+        $manifest = is_array($session['archive']['manifest'] ?? null) ? $session['archive']['manifest'] : [];
+        $filesSources = is_array($session['scope']['files']['sources'] ?? null)
+            ? array_values($session['scope']['files']['sources'])
+            : [];
+        $databaseSources = is_array($session['scope']['database']['sources'] ?? null)
+            ? array_values($session['scope']['database']['sources'])
+            : [];
+        $tasks = is_array($session['tasks'] ?? null) && array_is_list($session['tasks']) && $session['tasks'] !== []
+            ? $session['tasks']
+            : $this->buildTasks(
+                $manifest,
+                $filesSources === [] ? null : ['sources' => $filesSources],
+                $databaseSources === [] ? null : ['sources' => $databaseSources],
+            );
+        $dbSources = is_array($session['db']['sources'] ?? null)
+            ? array_values($session['db']['sources'])
+            : [];
+        $filesPositions = [];
+        foreach ($filesSources as $position => $entry) {
+            if (is_array($entry)) $filesPositions[(string) ($entry['source_id'] ?? '')] = (int) $position;
+        }
+        $dbPositions = [];
+        foreach ($databaseSources as $position => $entry) {
+            if (is_array($entry)) $dbPositions[(string) ($entry['source_id'] ?? '')] = (int) $position;
+        }
+        $filesIndex = (int) ($session['files_index'] ?? 0);
+        $dbIndex = (int) ($session['db']['index'] ?? 0);
+
+        $sum = 0.0;
+        $doneTasks = 0;
+        foreach ($tasks as $taskKey => &$task) {
+            if (!is_array($task)) {
+                $task = [
+                    'id' => 'task:' . $taskKey,
+                    'kind' => '',
+                    'source_id' => '',
+                    'label' => 'Tâche',
+                ];
+            }
+            $kind = (string) ($task['kind'] ?? '');
+            $sourceId = (string) ($task['source_id'] ?? '');
+            $progress = 0.0;
+            $status = 'pending';
+            $detail = '';
+            if ($kind === 'files' && isset($filesPositions[$sourceId])) {
+                [$progress, $status, $detail] = $this->filesTaskProgress(
+                    $session,
+                    $filesPositions[$sourceId],
+                    $filesSources,
+                    $filesIndex,
+                );
+            } elseif ($kind === 'database' && isset($dbPositions[$sourceId])) {
+                [$progress, $status, $detail] = $this->databaseTaskProgress(
+                    $session,
+                    $dbPositions[$sourceId],
+                    $dbSources,
+                    $dbIndex,
+                );
+            }
+            $progress = max(0.0, min(1.0, $progress));
+            $task['progress'] = round($progress, 4);
+            $task['status'] = $status;
+            if ($detail !== '') {
+                $task['detail'] = $detail;
+            } else {
+                unset($task['detail']);
+            }
+            $sum += $progress;
+            if ($status === 'done') ++$doneTasks;
+        }
+        unset($task);
+
+        $count = count($tasks);
+        $percent = $phase === 'done'
+            ? 100
+            : ($count > 0 ? (int) round(($sum / $count) * 100) : 0);
+        if ($phase !== 'done') $percent = min(99, $percent);
+
+        $session['tasks'] = $tasks;
+        $session['progress']['percent'] = $percent;
+        $session['progress']['tasks_total'] = $count;
+        $session['progress']['tasks_done'] = $doneTasks;
+        return $session;
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param list<array<string, mixed>> $filesSources
+     * @return array{0:float,1:string,2:string}
+     */
+    private function filesTaskProgress(array $session, int $position, array $filesSources, int $filesIndex): array
+    {
+        $phase = (string) ($session['phase'] ?? 'prepared');
+        $entry = is_array($filesSources[$position] ?? null) ? $filesSources[$position] : [];
+        $total = max(0, (int) ($entry['total'] ?? max(0, (int) ($entry['end'] ?? 0) - (int) ($entry['start'] ?? 0))));
+        $done = min($total, max(0, (int) ($entry['done'] ?? 0)));
+        $progress = 0.0;
+        $detail = '';
+
+        if (in_array($phase, ['database', 'done'], true)) {
+            $progress = 1.0;
+        } elseif ($position < $filesIndex) {
+            $progress = 1.0;
+        } elseif ($position === $filesIndex && in_array($phase, ['files', 'failed', 'cancelled'], true)) {
+            if ($total > 0) {
+                $progress = $done / $total;
+                $detail = $done . ' / ' . $total . ' entrées';
+            } else {
+                $detail = 'Analyse de l’archive';
+            }
+        }
+
+        $status = $progress >= 1.0 ? 'done' : 'pending';
+        if ($status !== 'done') {
+            if ($phase === 'files' && $position === $filesIndex) {
+                $status = 'running';
+            } elseif ($phase === 'failed' && $position === $filesIndex) {
+                $status = 'failed';
+            } elseif ($phase === 'cancelled' && $position === $filesIndex) {
+                $status = 'cancelled';
+            }
+        }
+        return [$progress, $status, $detail];
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @param list<array<string, mixed>> $dbSources
+     * @return array{0:float,1:string,2:string}
+     */
+    private function databaseTaskProgress(array $session, int $position, array $dbSources, int $dbIndex): array
+    {
+        $phase = (string) ($session['phase'] ?? 'prepared');
+        $progress = 0.0;
+        $detail = '';
+
+        if ($phase === 'done') {
+            $progress = 1.0;
+        } elseif ($position < $dbIndex) {
+            $progress = 1.0;
+        } elseif ($position === $dbIndex && in_array($phase, ['database', 'failed', 'cancelled'], true)) {
+            $state = is_array($dbSources[$position] ?? null) ? $dbSources[$position] : null;
+            if ($state === null) {
+                $detail = 'Préparation de la base (extraction et vérification)';
+            } else {
+                $tables = is_array($state['tables'] ?? null) ? $state['tables'] : [];
+                $tableCount = count($tables);
+                $rowsTotal = 0;
+                $rowsDone = 0;
+                $tablesDone = 0;
+                foreach ($tables as $table) {
+                    if (!is_array($table)) continue;
+                    $rowCount = max(0, (int) ($table['row_count'] ?? 0));
+                    $rowsTotal += $rowCount;
+                    $rowsDone += min($rowCount, max(0, (int) ($table['rows_done'] ?? 0)));
+                    if (($table['state'] ?? '') === 'done') ++$tablesDone;
+                }
+                if ($rowsTotal > 0) {
+                    $tableProgress = $rowsDone / $rowsTotal;
+                } elseif ($tableCount > 0) {
+                    $tableProgress = $tablesDone / $tableCount;
+                } else {
+                    $tableProgress = 1.0;
+                }
+                $tableIndex = (int) ($state['table_index'] ?? 0);
+                $currentTable = $tableIndex < $tableCount
+                    ? (string) ($tables[$tableIndex]['name'] ?? '')
+                    : '';
+                $objects = is_array($state['objects'] ?? null) ? $state['objects'] : [];
+                $objectsTotal = count($objects);
+                $objectsDone = min($objectsTotal, max(0, (int) ($state['object_index'] ?? 0)));
+
+                if ($objectsTotal > 0) {
+                    $objectProgress = $objectsDone / $objectsTotal;
+                    $progress = 0.05 + (0.9 * $tableProgress) + (0.05 * $objectProgress);
+                    if ($objectsDone >= $objectsTotal) {
+                        $detail = 'Objets SQL terminés';
+                    } elseif ($tableProgress < 1.0) {
+                        $detail = $currentTable !== '' ? 'Table ' . $currentTable : 'Schéma des tables';
+                    } else {
+                        $detail = sprintf('Objets SQL (%d/%d)', $objectsDone, $objectsTotal);
+                    }
+                } else {
+                    $progress = 0.05 + (0.94 * $tableProgress);
+                    $detail = $currentTable !== '' ? 'Table ' . $currentTable : 'Finalisation de la base';
+                }
+                // Tant que la source n'est pas terminée (index avancé), on
+                // ne doit pas afficher 100 % : les objets ou la finalisation
+                // peuvent encore échouer.
+                $progress = min($progress, 0.99);
+            }
+        }
+
+        $status = $progress >= 1.0 ? 'done' : 'pending';
+        if ($status !== 'done') {
+            if ($phase === 'database' && $position === $dbIndex) {
+                $status = 'running';
+            } elseif ($phase === 'failed' && $position === $dbIndex) {
+                $status = 'failed';
+            } elseif ($phase === 'cancelled' && $position === $dbIndex) {
+                $status = 'cancelled';
+            }
+        }
+        return [$progress, $status, $detail];
+    }
+
     /** @param array<string, mixed> $session */
     private function save(array $session): void
     {
@@ -1031,6 +1421,7 @@ final class RestoreService
      */
     private function publicSession(array $session): array
     {
+        $session = $this->withProgress($session);
         unset($session['workdir']);
         if (isset($session['archive']['manifest'])) unset($session['archive']['manifest']);
         return $session;

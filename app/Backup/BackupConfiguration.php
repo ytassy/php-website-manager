@@ -95,7 +95,8 @@ final class BackupConfiguration
         }
         $ids = [];
         $archivePaths = [];
-        $typeCounts = [];
+        $targetPaths = [];
+        $databaseTargets = [];
         foreach ($sources as $source) {
             if (!is_array($source) || array_is_list($source)) {
                 throw new BackupException('Source invalide.');
@@ -108,13 +109,45 @@ final class BackupConfiguration
             if (!in_array($type, ['dir', 'database', 'imap', 'google_drive', 'google_search_console'], true)) {
                 throw new BackupException('Type de source inconnu : ' . (string) $type . '.');
             }
-            // Modèle simple : au plus un dossier et une base par groupe. La
-            // restauration ne manipule donc qu'une cible de chaque nature.
-            $typeCounts[$type] = (int) ($typeCounts[$type] ?? 0) + 1;
-            if (in_array($type, ['dir', 'database'], true) && $typeCounts[$type] > 1) {
-                throw new BackupException($type === 'dir'
-                    ? 'Un groupe ne peut contenir qu’une seule source de fichiers (dir).'
-                    : 'Un groupe ne peut contenir qu’une seule source de base (database).');
+            // Un groupe peut déclarer plusieurs dossiers et plusieurs bases.
+            // La restauration retrouve chaque cible par l'identifiant de la
+            // source ; il faut donc qu'aucune cible ne soit restaurée deux
+            // fois, ni que deux dossiers se recouvrent.
+            if ($type === 'dir') {
+                $targetPath = (string) ($source['path'] ?? '');
+                if ($targetPath !== '') {
+                    $normalized = self::normalizeTargetPath($targetPath);
+                    foreach ($targetPaths as $otherId => $otherPath) {
+                        if ($normalized === $otherPath
+                            || str_starts_with($normalized . DIRECTORY_SEPARATOR, $otherPath . DIRECTORY_SEPARATOR)
+                            || str_starts_with($otherPath . DIRECTORY_SEPARATOR, $normalized . DIRECTORY_SEPARATOR)) {
+                            throw new BackupException(sprintf(
+                                'Les sources « %s » et « %s » ciblent des dossiers qui se recouvrent (« %s » et « %s »).',
+                                $otherId,
+                                (string) $id,
+                                $otherPath,
+                                $normalized,
+                            ));
+                        }
+                    }
+                    $targetPaths[(string) $id] = $normalized;
+                }
+            } elseif ($type === 'database') {
+                $database = (string) ($source['database'] ?? '');
+                if ($database !== '') {
+                    $targetKey = strtolower(trim((string) ($source['host'] ?? '127.0.0.1')))
+                        . ':' . (int) ($source['port'] ?? 3306)
+                        . '/' . $database;
+                    if (isset($databaseTargets[$targetKey])) {
+                        throw new BackupException(sprintf(
+                            'Les sources « %s » et « %s » ciblent la même base de données (%s).',
+                            $databaseTargets[$targetKey],
+                            (string) $id,
+                            $targetKey,
+                        ));
+                    }
+                    $databaseTargets[$targetKey] = (string) $id;
+                }
             }
             $archivePath = $source['archive_path'] ?? '';
             self::assertRelativeArchivePath($archivePath);
@@ -400,5 +433,27 @@ final class BackupConfiguration
                 throw new BackupException('archive_path invalide.');
             }
         }
+    }
+
+    /** Chemin comparable, en résolvant les liens lorsqu'il existe déjà. */
+    private static function normalizeTargetPath(string $path): string
+    {
+        $real = realpath($path);
+        if ($real !== false) {
+            return rtrim($real, DIRECTORY_SEPARATOR) ?: DIRECTORY_SEPARATOR;
+        }
+        $prefix = str_starts_with($path, DIRECTORY_SEPARATOR) ? DIRECTORY_SEPARATOR : '';
+        $parts = [];
+        foreach (explode('/', str_replace('\\', '/', $path)) as $part) {
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                array_pop($parts);
+                continue;
+            }
+            $parts[] = $part;
+        }
+        return $prefix . implode('/', $parts);
     }
 }

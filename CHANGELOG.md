@@ -4,6 +4,22 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.24] — 2026-12-29
+
+### Modifié
+
+- Groupes de sauvegarde : un groupe peut déclarer plusieurs sources `dir` et
+  plusieurs sources `database`. La restauration permet de choisir chaque
+  source ; deux dossiers cibles ne peuvent pas se recouvrir et deux sources
+  `database` ne peuvent pas viser la même base.
+- Restauration : la barre de progression est désormais la moyenne de tâches
+  égales, une par source sélectionnée (dossiers puis bases). Une tâche base
+  suit les lignes restaurées, puis les objets SQL dans une étape bornée ; la
+  préparation, les tables et les objets sont visibles comme sous-étapes.
+- La syntaxe `restore.start` accepte `scope.files.sources` et
+  `scope.database.sources` en listes ; l'ancienne forme `source_id` reste
+  acceptée pour compatibilité.
+
 ## [0.9.23] — 2026-12-29
 
 ### Ajouté
