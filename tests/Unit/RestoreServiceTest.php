@@ -110,12 +110,15 @@ final class RestoreServiceTest extends TestCase
             'confirm_target' => true,
             'skip_safety' => true,
         ], 'test-user');
+        self::assertSame('decrypt', $session['tasks'][0]['kind'] ?? null);
+        self::assertSame('pending', $session['tasks'][0]['status'] ?? null);
         $guard = 0;
-        while (in_array($session['phase'], ['prepared', 'files', 'database'], true) && $guard++ < 20) {
+        while (in_array($session['phase'], ['prepared', 'decrypt', 'files', 'database'], true) && $guard++ < 20) {
             $session = $restore->step($session['id']);
         }
         self::assertSame('done', $session['phase'], (string) ($session['error'] ?? ''));
         self::assertTrue((bool) ($session['archive']['encrypted'] ?? false));
+        self::assertSame('done', $session['tasks'][0]['status'] ?? null);
         self::assertSame(
             $content,
             file_get_contents($source . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'big.bin'),
@@ -163,7 +166,7 @@ final class RestoreServiceTest extends TestCase
         $backups = new BackupConfiguration($config);
         $sessions = new RestoreSessionStore($config);
         $targets = new RestoreTargets($config, $backups);
-        $archive = new RestoreArchive($config, $backups, $targets, $sessions->restoresDir());
+        $archive = new RestoreArchive($config, $backups, $targets);
         $files = new RestoreFiles($config, $archive, $targets);
         $prune = new \ReflectionMethod($files, 'pruneMirror');
         $removed = $prune->invoke($files, $target, ['keep.txt' => 'file']);
@@ -454,7 +457,7 @@ final class RestoreServiceTest extends TestCase
             'skip_safety' => true,
         ], 'test-user');
         $guard = 0;
-        while (in_array($session['phase'], ['prepared', 'files', 'database'], true) && $guard++ < 20) {
+        while (in_array($session['phase'], ['prepared', 'decrypt', 'files', 'database'], true) && $guard++ < 20) {
             $session = $restore->step($session['id']);
         }
 
@@ -786,7 +789,7 @@ final class RestoreServiceTest extends TestCase
             'skip_safety' => true,
         ], 'test-user');
         $guard = 0;
-        while (in_array($session['phase'], ['prepared', 'files', 'database'], true) && $guard++ < 20) {
+        while (in_array($session['phase'], ['prepared', 'decrypt', 'files', 'database'], true) && $guard++ < 20) {
             $session = $restore->step($session['id']);
         }
 

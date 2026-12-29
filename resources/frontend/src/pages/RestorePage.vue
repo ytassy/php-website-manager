@@ -175,12 +175,12 @@
       <div class="card-body">
         <div class="backup-progress">
           <div class="progress" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
-            <div class="progress-bar" :style="{ width: progressPercent + '%' }" />
+            <div class="progress-bar" :class="{ 'progress-bar-animated progress-bar-striped': isRunning(store.current) }" :style="{ width: progressPercent + '%' }" />
           </div>
           <span>{{ progressPercent }} %</span>
         </div>
         <p class="text-muted small">
-          Phase : {{ store.current.phase }} · fichiers {{ store.current.progress?.files_done || 0 }}/{{ store.current.progress?.files_total || 0 }}
+          Phase : {{ phaseLabel(store.current.phase) }} · fichiers {{ store.current.progress?.files_done || 0 }}/{{ store.current.progress?.files_total || 0 }}
           · tables {{ store.current.progress?.tables_done || 0 }}/{{ store.current.progress?.tables_total || 0 }}
           · lignes {{ store.current.progress?.rows_done || 0 }}/{{ store.current.progress?.rows_total || 0 }}
           <span v-if="store.current.removed"> · supprimés {{ store.current.removed }}</span>
@@ -352,7 +352,7 @@ async function runSession(session) {
   running.value = true;
   try {
     let current = session;
-    while (current && ['prepared', 'files', 'database'].includes(current.phase)) {
+    while (current && ['prepared', 'decrypt', 'files', 'database'].includes(current.phase)) {
       current = await store.step(current.id);
       if (current.phase === 'failed') break;
       await new Promise((resolve) => window.setTimeout(resolve, 150));
@@ -373,15 +373,15 @@ async function cancelSession(session) {
 }
 
 function isRunning(session) {
-  return ['prepared', 'files', 'database'].includes(session.phase);
+  return ['prepared', 'decrypt', 'files', 'database'].includes(session.phase);
 }
 
 function phaseLabel(phase) {
-  return { prepared: 'Préparée', files: 'Fichiers', database: 'Base', done: 'Terminée', failed: 'Échec', cancelled: 'Annulée' }[phase] || phase;
+  return { prepared: 'Préparée', decrypt: 'Déchiffrement', files: 'Fichiers', database: 'Base', done: 'Terminée', failed: 'Échec', cancelled: 'Annulée' }[phase] || phase;
 }
 
 function phaseClass(phase) {
-  return { prepared: 'text-bg-secondary', files: 'text-bg-primary', database: 'text-bg-primary', done: 'text-bg-success', failed: 'text-bg-danger', cancelled: 'text-bg-secondary' }[phase] || 'text-bg-secondary';
+  return { prepared: 'text-bg-secondary', decrypt: 'text-bg-primary', files: 'text-bg-primary', database: 'text-bg-primary', done: 'text-bg-success', failed: 'text-bg-danger', cancelled: 'text-bg-secondary' }[phase] || 'text-bg-secondary';
 }
 
 function taskPercent(task) {

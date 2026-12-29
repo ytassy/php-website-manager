@@ -133,7 +133,7 @@ final class RestoreDatabaseTest extends TestCase
         $backups = new BackupConfiguration($config);
         $sessions = new RestoreSessionStore($config);
         $targets = new RestoreTargets($config, $backups);
-        $archive = new RestoreArchive($config, $backups, $targets, $sessions->restoresDir());
+        $archive = new RestoreArchive($config, $backups, $targets);
 
         return [$config, new RestoreDatabase($config, $archive, $targets, $sessions), $sessions];
     }

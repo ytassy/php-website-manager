@@ -292,10 +292,11 @@ refusé (pas de création de lien).
   `archive.zip`, chiffrée en AES-256 au format WinZip AES (AE-2) par
   `ZipAesWriter` : une seule dérivation PBKDF2 pour toute l'archive. L'écriture
   se fait en flux, par étapes reprises, sans recommencer le chiffrement après
-  une interruption. La capacité de lecture AES-256 de `libzip` est testée au
-  démarrage et mise en cache ; si elle est indisponible et que le chiffrement
-  est exigé, la sauvegarde échoue avec un message explicite. Aucun repli vers
-  ZipCrypto.
+  une interruption. La lecture de l'enveloppe utilise `ZipAesReader`, également
+  basé sur OpenSSL et indépendant du support AES de `libzip`. La capacité est
+  testée au démarrage et mise en cache ; si elle est indisponible et que le
+  chiffrement est exigé, la sauvegarde échoue avec un message explicite. Aucun
+  repli vers ZipCrypto.
 - Mot de passe d'au moins 16 caractères, stocké dans la configuration avec un
   `key_id`. Les anciennes clés restent déclarées pour la restauration.
 - Les noms d'entrées sont normalisés (`/`), sans préfixe absolu, sans `..`,
@@ -312,9 +313,11 @@ refusé (pas de création de lien).
 ### 6.2 Lecture et extraction
 
 1. Vérifier le `.meta.json`, la taille et le sha256 avant toute opération.
-2. Si l'archive est chiffrée, déchiffrer l'enveloppe AES vers un ZIP temporaire
-   privé avec le mot de passe correspondant au `key_id` ; l'entrée
-   `archive.zip` contient le ZIP interne.
+2. Si l'archive est chiffrée, déchiffrer l'enveloppe AES par étapes, dans un
+   ZIP temporaire privé du dossier de travail de la session, avec le mot de
+   passe correspondant au `key_id` ; l'entrée `archive.zip` contient le ZIP
+   interne. Le lecteur OpenSSL vérifie le HMAC et le CRC avant d'utiliser ce
+   ZIP ; il ne dépend pas du support AES de `libzip`.
 3. Ouvrir le ZIP interne et valider chaque entrée avant écriture :
    - chemin relatif, pas de `..`, pas de `/` initial, pas de lecteur Windows ;
    - pas de lien symbolique (bits de mode) ;

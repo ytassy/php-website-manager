@@ -70,6 +70,42 @@ final class RestoreProgressTest extends TestCase
         self::assertSame(100, $result['progress']['percent']);
     }
 
+    public function testEncryptedSessionAddsDecryptTaskAndShowsItsProgress(): void
+    {
+        $session = $this->sessionWithRows(0);
+        $session['phase'] = 'decrypt';
+        $session['archive']['encrypted'] = true;
+        $session['archive']['inner_size'] = 1024;
+        $session['decrypt'] = ['offset' => 512, 'size' => 1024, 'done' => false];
+        $session['files_index'] = 0;
+        $session['db']['index'] = 0;
+
+        $result = (new RestoreProgress())->attach($session);
+
+        self::assertSame(3, $result['progress']['tasks_total']);
+        self::assertSame('decrypt', $result['tasks'][0]['kind']);
+        self::assertSame('running', $result['tasks'][0]['status']);
+        self::assertSame(0.5, $result['tasks'][0]['progress']);
+        self::assertStringContainsString('512 o / 1,0 Ko', (string) $result['tasks'][0]['detail']);
+        self::assertSame(17, $result['progress']['percent']);
+    }
+
+    public function testDecryptTaskIsDoneAfterDecryptionPhase(): void
+    {
+        $session = $this->sessionWithRows(0);
+        $session['phase'] = 'files';
+        $session['archive']['encrypted'] = true;
+        $session['archive']['inner_size'] = 1024;
+        $session['decrypt'] = ['offset' => 1024, 'size' => 1024, 'done' => true];
+        $session['files_index'] = 0;
+
+        $result = (new RestoreProgress())->attach($session);
+
+        self::assertSame('done', $result['tasks'][0]['status']);
+        self::assertSame(1.0, $result['tasks'][0]['progress']);
+        self::assertSame(3, $result['progress']['tasks_total']);
+    }
+
     /** @return array<string, mixed> */
     private function sessionWithRows(int $rowsDone): array
     {

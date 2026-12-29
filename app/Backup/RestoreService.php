@@ -29,7 +29,7 @@ final class RestoreService
     ) {
         $this->sessions = new RestoreSessionStore($config);
         $this->targets = new RestoreTargets($config, $backups);
-        $this->archive = new RestoreArchive($config, $backups, $this->targets, $this->sessions->restoresDir());
+        $this->archive = new RestoreArchive($config, $backups, $this->targets);
         $this->progress = new RestoreProgress();
         $this->scope = new RestoreScope($this->archive, $this->targets);
         $this->files = new RestoreFiles($config, $this->archive, $this->targets);
@@ -84,12 +84,22 @@ final class RestoreService
             throw new BackupException('SAFETY_BACKUP_REQUIRED');
         }
         $id = $this->uuid();
+        $tasks = $this->progress->buildTasks($archive['manifest'], $files, $database);
+        if ((bool) $archive['encrypted']) {
+            array_unshift($tasks, [
+                'id' => 'decrypt',
+                'kind' => 'decrypt',
+                'source_id' => '',
+                'label' => 'Déchiffrement de l’archive',
+            ]);
+        }
         $session = [
             'schema' => 1, 'id' => $id, 'user_id' => $userId, 'group' => $group,
             'created_at' => gmdate('c'), 'updated_at' => gmdate('c'),
             'expires_at' => gmdate('c', time() + 86400), 'archive' => [
                 'name' => $archiveName, 'sha256' => $archive['sha256'], 'size' => $archive['size'],
                 'key_id' => $archive['key_id'], 'encrypted' => $archive['encrypted'], 'manifest' => $archive['manifest'],
+                'inner_size' => $archive['inner_size'],
             ],
             'scope' => array_filter(['files' => $files, 'database' => $database]), 'phase' => 'prepared',
             'progress' => [
@@ -98,7 +108,10 @@ final class RestoreService
                 'rows_done' => 0, 'rows_total' => 0,
                 'objects_done' => 0, 'objects_total' => 0,
             ],
-            'tasks' => $this->progress->buildTasks($archive['manifest'], $files, $database),
+            'tasks' => $tasks,
+            'decrypt' => (bool) $archive['encrypted']
+                ? ['offset' => 0, 'size' => (int) $archive['inner_size'], 'done' => false]
+                : null,
             'zip_cursor' => 0, 'files_index' => 0, 'removed' => 0, 'error' => null, 'warnings' => [],
             'workdir' => $this->sessions->workdir($id),
         ];
@@ -116,11 +129,50 @@ final class RestoreService
             if (!flock($handle, LOCK_EX | LOCK_NB)) { fclose($handle); throw new BackupException('Restauration déjà en cours.'); }
         }
         try {
-            $session['phase'] = $session['phase'] === 'prepared' ? 'files' : $session['phase'];
-            if (!isset($session['scope']['files']) && $session['phase'] === 'files') $session['phase'] = 'database';
-            if ($session['phase'] === 'files') $this->files->step($session);
-            elseif ($session['phase'] === 'database') $this->database->step($session);
-            else $session['phase'] = 'done';
+            if (in_array($session['phase'], ['files', 'database'], true)
+                && !$this->archive->innerArchiveReady($session)) {
+                $session['phase'] = 'decrypt';
+            }
+            if ($session['phase'] === 'prepared') {
+                if ((bool) ($session['archive']['encrypted'] ?? false)
+                    && !$this->archive->innerArchiveReady($session)) {
+                    $session['phase'] = 'decrypt';
+                } elseif (isset($session['scope']['files'])) {
+                    $session['phase'] = 'files';
+                } elseif (isset($session['scope']['database'])) {
+                    $session['phase'] = 'database';
+                } else {
+                    $session['phase'] = 'done';
+                }
+            }
+            if ($session['phase'] === 'decrypt') {
+                if (!$this->archive->innerArchiveReady($session)) {
+                    if (!$this->archive->decryptStep($session)) {
+                        $session['updated_at'] = gmdate('c');
+                        $this->sessions->save($session);
+                        return $this->publicSession($session);
+                    }
+                }
+                $session['phase'] = isset($session['scope']['files'])
+                    ? 'files'
+                    : (isset($session['scope']['database']) ? 'database' : 'done');
+                $session['updated_at'] = gmdate('c');
+                $this->sessions->save($session);
+                return $this->publicSession($session);
+            }
+            if (!isset($session['scope']['files']) && $session['phase'] === 'files') {
+                $session['phase'] = isset($session['scope']['database']) ? 'database' : 'done';
+            }
+            if (!isset($session['scope']['database']) && $session['phase'] === 'database') {
+                $session['phase'] = 'done';
+            }
+            if ($session['phase'] === 'files') {
+                $this->files->step($session);
+            } elseif ($session['phase'] === 'database') {
+                $this->database->step($session);
+            } elseif ($session['phase'] !== 'done') {
+                $session['phase'] = 'done';
+            }
             $session['updated_at'] = gmdate('c');
             $this->sessions->save($session);
             return $this->publicSession($session);
@@ -176,6 +228,9 @@ final class RestoreService
         $session = $this->progress->attach($session);
         unset($session['workdir']);
         if (isset($session['archive']['manifest'])) unset($session['archive']['manifest']);
+        if (isset($session['decrypt']) && is_array($session['decrypt'])) {
+            unset($session['decrypt']['crc'], $session['decrypt']['hmac']);
+        }
         return $session;
     }
 
@@ -193,7 +248,7 @@ final class RestoreService
         if ($targets === []) return;
         foreach ($this->sessions->all() as $existing) {
             $phase = (string) ($existing['phase'] ?? '');
-            if (!in_array($phase, ['prepared', 'files', 'database'], true)) continue;
+            if (!in_array($phase, ['prepared', 'decrypt', 'files', 'database'], true)) continue;
             $expiresAt = strtotime((string) ($existing['expires_at'] ?? ''));
             if ($expiresAt !== false && $expiresAt <= time()) continue;
             $scope = is_array($existing['scope'] ?? null) ? $existing['scope'] : [];

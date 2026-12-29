@@ -139,7 +139,7 @@ final class ConfigChecker
     private function checkArchiveEncryption(): void
     {
         if (!ArchivePackage::available()) {
-            $this->add('warning', 'Chiffrement ZIP AES-256', 'extension zip ou AES-256 absente (sauvegardes chiffrées indisponibles)');
+            $this->add('warning', 'Chiffrement ZIP AES-256', 'extension zip, zlib ou OpenSSL AES-256 absente (sauvegardes chiffrées indisponibles)');
             return;
         }
         $inner = tempnam(sys_get_temp_dir(), 'wm-zip-inner-');
@@ -158,9 +158,14 @@ final class ConfigChecker
                 throw new \RuntimeException('open');
             }
             $zip->addFromString('probe.txt', 'ok');
+            $zip->addFromString('manifest.json', '{"format":"wm-backup"}');
             $zip->close();
             ArchivePackage::wrap($inner, $outer, 'mot-de-passe-de-test');
             ArchivePackage::verify($outer, 'mot-de-passe-de-test');
+            $manifest = ArchivePackage::readManifest($outer, 'mot-de-passe-de-test');
+            if ($manifest['manifest'] !== '{"format":"wm-backup"}') {
+                throw new \RuntimeException('manifest');
+            }
             $this->add('ok', 'Chiffrement ZIP AES-256', 'chiffrement global disponible');
         } catch (\Throwable) {
             $this->add('warning', 'Chiffrement ZIP AES-256', 'test de chiffrement en échec');

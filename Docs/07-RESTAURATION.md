@@ -88,7 +88,8 @@ Avant d'écrire :
 
 1. Le `.meta.json` existe, est cohérent, et son HMAC (si présent) est valide.
 2. La taille et le SHA-256 de l'archive correspondent.
-3. Le ZIP s'ouvre avec la clé `key_id`.
+3. L'enveloppe AES est vérifiée avec la clé `key_id` ; le manifeste du ZIP
+   interne est lu par accès aléatoire, sans déchiffrer toute l'archive.
 4. Le manifeste est valide (`wm-backup`, version supportée, groupe).
 5. Les entrées de base et de fichiers sont listées et cohérentes.
 6. Le JSONL et son index de restauration sont extraits et vérifiés
@@ -96,6 +97,10 @@ Avant d'écrire :
 7. Le compte cible possède les privilèges nécessaires.
 
 Tout échec arrête la restauration avant la première écriture.
+
+Pour une archive chiffrée, le déchiffrement complet du ZIP interne n'est pas
+fait pendant la vérification : il constitue la phase `decrypt` de la session,
+découpée en appels `restore.step` bornés et visible dans la progression.
 
 ### 3.4 Archive partielle
 
@@ -162,7 +167,18 @@ aucun secret.
 
 - `progress.percent` est la moyenne des tâches : une tâche par source
   sélectionnée (dossiers puis bases), de poids égal. Avec un dossier et une
-  base, la phase fichiers occupe donc 0–50 % et la base 50–100 %.
+  base, la phase fichiers occupe donc 0–50 % et la base 50–100 %. Pour une
+  archive chiffrée, une tâche `decrypt` est ajoutée en tête : avec un dossier
+  et une base, le déchiffrement occupe 0–33 %, les fichiers 33–67 % et la
+  base 67–100 %.
+- La tâche `decrypt` suit les octets déchiffrés (`offset / size`), affiche par
+  exemple « 72,0 Mo / 200,0 Mo » et s'arrête entre deux appels selon
+  `restore.step_seconds`. La session passe par `phase=decrypt` avant `files`
+  ou `database` ; une session d'une archive non chiffrée n'a pas cette tâche.
+- Le manifeste nécessaire à `inspect` et `start` est lu directement dans le
+  ZIP interne par `ZipAesReader`, sans déchiffrer l'enveloppe complète. Le
+  déchiffrement complet, avec vérification HMAC et CRC, est ensuite fait par
+  morceaux dans `var/restores/<uuid>/archive.zip`.
 - Une tâche base progresse sur les lignes restaurées (`rows_done /
   rows_total`), avec repli sur les tables si aucun volume de lignes n'est
   disponible. La préparation (extraction et vérification du JSONL) et les
@@ -186,6 +202,7 @@ aucun secret.
 var/restores/<uuid>.json       état
 var/restores/<uuid>.lock       verrou
 var/restores/<uuid>/           fichiers extraits, index, temporaires
+var/restores/<uuid>/archive.zip  ZIP interne déchiffré (archive chiffrée)
 ```
 
 Le dossier de travail contient uniquement :
@@ -248,7 +265,8 @@ Chaque phase est découpée en appels `restore.step` de durée bornée.
   `var/restores/<id>/`.
 - Ouverture de la connexion cible ; vérification de `SELECT DATABASE()`,
   version, privilèges, `FOREIGN_KEY_CHECKS`.
-- Création de la session en `phase=prepared`.
+- Création de la session en `phase=prepared`, puis `phase=decrypt` pour une
+  archive chiffrée avant `files`/`database`.
 - Rien n'est encore modifié dans la base.
 
 ### 5.3 Initialisation destructive

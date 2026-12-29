@@ -67,6 +67,23 @@ final class RestoreProgress
                 $filesSources === [] ? null : ['sources' => $filesSources],
                 $databaseSources === [] ? null : ['sources' => $databaseSources],
             );
+        if ((bool) ($session['archive']['encrypted'] ?? false)) {
+            $hasDecrypt = false;
+            foreach ($tasks as $task) {
+                if (is_array($task) && ($task['kind'] ?? '') === 'decrypt') {
+                    $hasDecrypt = true;
+                    break;
+                }
+            }
+            if (!$hasDecrypt) {
+                array_unshift($tasks, [
+                    'id' => 'decrypt',
+                    'kind' => 'decrypt',
+                    'source_id' => '',
+                    'label' => 'Déchiffrement de l’archive',
+                ]);
+            }
+        }
         $dbSources = is_array($session['db']['sources'] ?? null)
             ? array_values($session['db']['sources'])
             : [];
@@ -97,7 +114,9 @@ final class RestoreProgress
             $progress = 0.0;
             $status = 'pending';
             $detail = '';
-            if ($kind === 'files' && isset($filesPositions[$sourceId])) {
+            if ($kind === 'decrypt') {
+                [$progress, $status, $detail] = $this->decryptTaskProgress($session);
+            } elseif ($kind === 'files' && isset($filesPositions[$sourceId])) {
                 [$progress, $status, $detail] = $this->filesTaskProgress(
                     $session,
                     $filesPositions[$sourceId],
@@ -136,6 +155,47 @@ final class RestoreProgress
         $session['progress']['tasks_total'] = $count;
         $session['progress']['tasks_done'] = $doneTasks;
         return $session;
+    }
+
+    /**
+     * @param array<string, mixed> $session
+     * @return array{0:float,1:string,2:string}
+     */
+    private function decryptTaskProgress(array $session): array
+    {
+        $phase = (string) ($session['phase'] ?? 'prepared');
+        $archive = is_array($session['archive'] ?? null) ? $session['archive'] : [];
+        if (!(bool) ($archive['encrypted'] ?? false) || in_array($phase, ['files', 'database', 'done'], true)) {
+            return [1.0, 'done', ''];
+        }
+        $state = is_array($session['decrypt'] ?? null) ? $session['decrypt'] : [];
+        $size = (int) ($state['size'] ?? $archive['inner_size'] ?? 0);
+        $offset = min(max(0, (int) ($state['offset'] ?? 0)), max(0, $size));
+        $detail = $size > 0
+            ? $this->formatBytes($offset) . ' / ' . $this->formatBytes($size)
+            : '';
+        if (in_array($phase, ['failed', 'cancelled'], true)) {
+            return [$size > 0 ? min(0.99, $offset / $size) : 0.0, $phase, $detail];
+        }
+        if ($phase === 'decrypt') {
+            if ((bool) ($state['done'] ?? false)) {
+                return [1.0, 'done', ''];
+            }
+            return $size > 0 ? [min(0.99, $offset / $size), 'running', $detail] : [0.0, 'running', 'Déchiffrement'];
+        }
+        return [0.0, 'pending', 'En attente'];
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        $units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+        $value = (float) max(0, $bytes);
+        $index = 0;
+        while ($value >= 1024 && $index < count($units) - 1) {
+            $value /= 1024;
+            ++$index;
+        }
+        return number_format($value, $index === 0 ? 0 : 1, ',', ' ') . ' ' . $units[$index];
     }
 
     /** @param array<string, mixed> $manifest */

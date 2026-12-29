@@ -957,6 +957,10 @@ absent, vide, `false` ou `0` (cas fréquent en mutualisé), le worker utilise
 `step_seconds`. Sinon il prend `min(step_seconds, max_execution_time -
 time_margin_seconds)`, avec un plancher d'une seconde.
 
+Ce même budget borne chaque étape de la phase `decrypt` d'une archive chiffrée :
+le ZIP interne est déchiffré par morceaux et la progression indique les octets
+traités.
+
 ## 11. Mises à jour intégrées
 
 ```php

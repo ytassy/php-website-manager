@@ -4,6 +4,43 @@ Toutes les évolutions notables du projet sont consignées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le
 projet utilise un versionnement sémantique.
 
+## [0.9.27] — 2026-12-29
+
+### Ajouté
+
+- `ZipAesReader` et `ZipAesCrypto` : lecture autonome des enveloppes ZIP AES-256
+  (WinZip AES, AE-2) avec OpenSSL et PHP. La vérification, l'inspection et la
+  restauration des sauvegardes chiffrées ne dépendent plus du support AES de
+  `libzip` ; `ZipArchive` reste utilisé pour le ZIP interne non chiffré.
+- Le manifeste du ZIP interne est lu par accès aléatoire (répertoire central,
+  entrée `manifest.json`) sans déchiffrer toute l'enveloppe. `restore.inspect`
+  et `restore.start` ne déchiffrent donc plus le fichier complet.
+- Phase `decrypt` dans les sessions de restauration : le ZIP interne est
+  déchiffré par morceaux, entre les appels `restore.step`, avec reprise,
+  vérification HMAC/CRC et progression visible. Elle utilise le budget
+  `restore.step_seconds`.
+- Une tâche « Déchiffrement de l'archive » est ajoutée à la progression des
+  archives chiffrées (octets déchiffrés / taille, pourcentage global).
+
+### Corrigé
+
+- Restauration des grosses archives chiffrées : le déchiffrement n'est plus
+  une opération monolithique sans progression. Il est découpé et repris après
+  interruption ; la vérification ne déchiffre plus toute l'archive.
+- L'extraction vérifie le HMAC et le CRC de l'enveloppe avant d'utiliser le
+  ZIP interne. Une altération du chiffré est refusée.
+- Les sessions de restauration créées avant cette évolution restent lisibles
+  et reprenables ; la tâche de déchiffrement est ajoutée à leur progression.
+
+### Modifié
+
+- `ArchivePackage::available()` ne dépend plus de `ZipArchive::EM_AES_256` :
+  il vérifie `ZipArchive`, zlib et OpenSSL AES-256.
+- Interface de restauration : phase « Déchiffrement » affichée, barre animée
+  pendant les phases actives et détail en octets pour le déchiffrement.
+- Documentation de l'architecture, de la sécurité, des sauvegardes et de la
+  restauration mise à jour.
+
 ## [0.9.26] — 2026-12-29
 
 ### Corrigé

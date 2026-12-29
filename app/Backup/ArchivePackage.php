@@ -12,6 +12,11 @@ namespace WebsiteManager\Backup;
  * donc qu'une seule dérivation de clé par sauvegarde, au lieu d'une par
  * fichier. Le résultat reste un ZIP AES standard, lisible avec 7-Zip ou tout
  * outil supportant WinZip AES (il contient l'archive ZIP interne).
+ *
+ * L'écriture et la lecture de l'enveloppe chiffrée passent par ZipAesWriter et
+ * ZipAesReader, qui n'utilisent que PHP et OpenSSL : une évolution de libzip
+ * ne remet pas en cause le chiffrement AES des sauvegardes. ZipArchive reste
+ * nécessaire pour construire et lire le ZIP interne non chiffré.
  */
 final class ArchivePackage
 {
@@ -20,7 +25,9 @@ final class ArchivePackage
 
     public static function available(): bool
     {
-        return class_exists(\ZipArchive::class) && defined('ZipArchive::EM_AES_256');
+        return class_exists(\ZipArchive::class)
+            && function_exists('gzinflate')
+            && ZipAesCrypto::available();
     }
 
     public static function wrap(string $innerZipPath, string $outputPath, string $password): void
@@ -50,25 +57,9 @@ final class ArchivePackage
 
     public static function verify(string $outerPath, string $password): void
     {
-        $zip = new \ZipArchive();
-        if ($zip->open($outerPath) !== true) {
-            throw new BackupException('Enveloppe chiffrée illisible.');
-        }
-        try {
-            if (!$zip->setPassword($password)) {
-                throw new BackupException('Mot de passe d’archive refusé.');
-            }
-            $stream = $zip->getStream(self::PAYLOAD_ENTRY);
-            if ($stream === false) {
-                throw new BackupException('Archive chiffrée illisible ou clé incorrecte.');
-            }
-            $head = fread($stream, 4);
-            fclose($stream);
-            if ($head !== "PK\x03\x04") {
-                throw new BackupException('Archive chiffrée invalide.');
-            }
-        } finally {
-            $zip->close();
+        $reader = new ZipAesReader($outerPath, $password);
+        if ($reader->readRange(0, 4) !== "PK\x03\x04") {
+            throw new BackupException('Archive chiffrée invalide.');
         }
     }
 
@@ -77,47 +68,34 @@ final class ArchivePackage
      */
     public static function extractPayload(string $outerPath, string $outputZipPath, string $password): void
     {
-        $zip = new \ZipArchive();
-        if ($zip->open($outerPath) !== true) {
-            throw new BackupException('Archive chiffrée illisible.');
-        }
-        $out = null;
-        $stream = null;
         try {
-            if ($password === '' || !$zip->setPassword($password)) {
-                throw new BackupException('Archive chiffrée illisible ou clé incorrecte.');
-            }
-            $stream = $zip->getStream(self::PAYLOAD_ENTRY);
-            if ($stream === false) {
-                throw new BackupException('Archive chiffrée illisible ou clé incorrecte.');
-            }
-            $out = @fopen($outputZipPath, 'wb');
-            if ($out === false) {
-                throw new BackupException('Extraction de l’archive impossible.');
-            }
-            while (!feof($stream)) {
-                $chunk = fread($stream, 1048576);
-                if ($chunk === false) {
-                    throw new BackupException('Lecture de l’archive chiffrée impossible.');
-                }
-                if ($chunk === '') {
-                    continue;
-                }
-                if (fwrite($out, $chunk) !== strlen($chunk)) {
-                    throw new BackupException('Extraction de l’archive impossible.');
+            $reader = new ZipAesReader($outerPath, $password);
+            $state = $reader->initialState();
+            $guard = 0;
+            while (!$reader->extractStep($outputZipPath, $state, PHP_INT_MAX, null)) {
+                if (++$guard > 1000) {
+                    throw new BackupException('Extraction de l’archive inachevée.');
                 }
             }
         } catch (\Throwable $error) {
             @unlink($outputZipPath);
             throw $error;
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
-            if (is_resource($out)) {
-                fclose($out);
-            }
-            $zip->close();
         }
+    }
+
+    /**
+     * Lit le manifeste du ZIP interne et la taille de ce dernier sans
+     * déchiffrer toute l'enveloppe.
+     *
+     * @return array{manifest:string,inner_size:int}
+     */
+    public static function readManifest(string $outerPath, string $password): array
+    {
+        $reader = new ZipAesReader($outerPath, $password);
+        $manifest = $reader->readInnerEntry('manifest.json');
+        if (!is_string($manifest)) {
+            throw new BackupException('Manifeste absent ou illisible.');
+        }
+        return ['manifest' => $manifest, 'inner_size' => $reader->plainSize()];
     }
 }

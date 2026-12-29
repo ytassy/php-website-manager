@@ -15,7 +15,6 @@ final class RestoreArchive
         private readonly Configuration $config,
         private readonly BackupConfiguration $backups,
         private readonly RestoreTargets $targets,
-        private readonly string $restoresDir,
     ) {
     }
 
@@ -41,37 +40,42 @@ final class RestoreArchive
         $keyId = (string) ($meta['key_id'] ?? '');
         $encrypted = (bool) ($meta['encrypted'] ?? false);
         $password = $encrypted ? $this->backups->encryptionKeyById($keyId) : '';
-        $tempZip = null;
-        $openPath = $path;
         if ($encrypted) {
-            $tempZip = $this->restoresDir . DIRECTORY_SEPARATOR . 'verify-' . bin2hex(random_bytes(8)) . '.zip';
             try {
-                ArchivePackage::extractPayload($path, $tempZip, $password);
+                $envelope = ArchivePackage::readManifest($path, $password);
             } catch (\Throwable $error) {
-                @unlink($tempZip);
                 if ($error instanceof BackupException) throw $error;
                 throw new BackupException('Archive chiffrée illisible ou clé incorrecte.');
             }
-            $openPath = $tempZip;
+            $manifestJson = $envelope['manifest'];
+            $innerSize = $envelope['inner_size'];
+        } else {
+            $zip = new \ZipArchive();
+            if ($zip->open($path) !== true) {
+                throw new BackupException('Archive ZIP illisible.');
+            }
+            try {
+                $manifestJson = $zip->getFromName('manifest.json');
+                $innerSize = (int) (filesize($path) ?: 0);
+            } finally {
+                $zip->close();
+            }
         }
-        $zip = new \ZipArchive();
-        if ($zip->open($openPath) !== true) {
-            if ($tempZip !== null) @unlink($tempZip);
-            throw new BackupException('Archive ZIP illisible.');
-        }
-        try {
-            $manifestJson = $zip->getFromName('manifest.json');
-            if (!is_string($manifestJson)) throw new BackupException('Manifeste absent ou illisible.');
-            $manifest = json_decode($manifestJson, true);
-            if (!is_array($manifest) || ($manifest['format'] ?? '') !== 'wm-backup') throw new BackupException('Manifeste invalide.');
-            $groupId = (string) ($manifest['group']['id'] ?? '');
-            if ($group !== null && $groupId !== $group) throw new BackupException('L’archive appartient à un autre groupe.');
-            if (!(bool) ($manifest['complete'] ?? false) && !$allowPartial) throw new BackupException('Archive partielle : confirmation explicite requise.');
-        } finally {
-            $zip->close();
-            if ($tempZip !== null) @unlink($tempZip);
-        }
-        return ['path' => $path, 'sha256' => $sha, 'size' => (int) filesize($path), 'key_id' => $keyId, 'encrypted' => $encrypted, 'manifest' => $manifest];
+        if (!is_string($manifestJson)) throw new BackupException('Manifeste absent ou illisible.');
+        $manifest = json_decode($manifestJson, true);
+        if (!is_array($manifest) || ($manifest['format'] ?? '') !== 'wm-backup') throw new BackupException('Manifeste invalide.');
+        $groupId = (string) ($manifest['group']['id'] ?? '');
+        if ($group !== null && $groupId !== $group) throw new BackupException('L’archive appartient à un autre groupe.');
+        if (!(bool) ($manifest['complete'] ?? false) && !$allowPartial) throw new BackupException('Archive partielle : confirmation explicite requise.');
+        return [
+            'path' => $path,
+            'sha256' => $sha,
+            'size' => (int) filesize($path),
+            'key_id' => $keyId,
+            'encrypted' => $encrypted,
+            'manifest' => $manifest,
+            'inner_size' => $innerSize,
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -128,6 +132,7 @@ final class RestoreArchive
             'encrypted' => $archive['encrypted'],
             'sha256' => $archive['sha256'],
             'size' => $archive['size'],
+            'inner_size' => $archive['inner_size'],
         ];
     }
 
@@ -138,6 +143,81 @@ final class RestoreArchive
             if (is_file($path) && filemtime($path) >= time() - 86400) return true;
         }
         return false;
+    }
+
+    /**
+     * Vrai si le ZIP interne est prêt à être ouvert pour cette session.
+     *
+     * @param array<string, mixed> $session
+     */
+    public function innerArchiveReady(array $session): bool
+    {
+        $archive = is_array($session['archive'] ?? null) ? $session['archive'] : [];
+        if (!(bool) ($archive['encrypted'] ?? false)) {
+            return true;
+        }
+        $workdir = (string) ($session['workdir'] ?? '');
+        if ($workdir === '') {
+            return false;
+        }
+        $local = $workdir . DIRECTORY_SEPARATOR . 'archive.zip';
+        $state = is_array($session['decrypt'] ?? null) ? $session['decrypt'] : [];
+        if ($state === []) {
+            // Sessions antérieures à la phase de déchiffrement : l'ancien code
+            // déchiffrait déjà dans le dossier de travail.
+            return is_file($local);
+        }
+        return (bool) ($state['done'] ?? false) && is_file($local);
+    }
+
+    /**
+     * Effectue une étape bornée de déchiffrement de l'enveloppe vers le ZIP
+     * interne de la session.
+     *
+     * @param array<string, mixed> $session
+     */
+    public function decryptStep(array &$session): bool
+    {
+        $archive = is_array($session['archive'] ?? null) ? $session['archive'] : [];
+        if (!(bool) ($archive['encrypted'] ?? false)) {
+            return true;
+        }
+        $name = (string) ($archive['name'] ?? '');
+        $keyId = (string) ($archive['key_id'] ?? '');
+        $workdir = (string) ($session['workdir'] ?? '');
+        if ($name === '' || $workdir === '') {
+            throw new BackupException('Session de restauration invalide.');
+        }
+        $password = $this->backups->encryptionKeyById($keyId);
+        $path = $this->config->archiveDir() . DIRECTORY_SEPARATOR . $name;
+        Paths::directory($workdir);
+        $local = $workdir . DIRECTORY_SEPARATOR . 'archive.zip';
+        $reader = new ZipAesReader($path, $password);
+
+        if (is_array($session['decrypt'] ?? null)
+            && (bool) ($session['decrypt']['done'] ?? false)
+            && !is_file($local)) {
+            $session['decrypt'] = $reader->initialState();
+        }
+        if (!is_array($session['decrypt'] ?? null)) {
+            $session['decrypt'] = $reader->initialState();
+        } elseif (!isset($session['decrypt']['crc'], $session['decrypt']['hmac'])) {
+            $offset = (int) ($session['decrypt']['offset'] ?? 0);
+            if ($offset !== 0) {
+                throw new BackupException('État de déchiffrement incomplet.');
+            }
+            $initial = $reader->initialState();
+            if (isset($archive['inner_size'])) {
+                $initial['size'] = (int) $archive['inner_size'];
+            }
+            $session['decrypt'] = $initial;
+        }
+        $state = &$session['decrypt'];
+        $done = $reader->extractStep($local, $state, PHP_INT_MAX, $this->decryptDeadline());
+        if ($done && !is_file($local)) {
+            throw new BackupException('ZIP interne déchiffré introuvable.');
+        }
+        return $done;
     }
 
     /** @param array<string, mixed> $session */
@@ -190,5 +270,21 @@ final class RestoreArchive
         }
         if ($zip->open($path) !== true) throw new BackupException('Archive illisible.');
         return $zip;
+    }
+
+    private function decryptDeadline(): float
+    {
+        $all = $this->config->all();
+        $restore = is_array($all['restore'] ?? null) ? $all['restore'] : [];
+        $step = (int) ($restore['step_seconds'] ?? 8);
+        $step = max(1, min(30, $step));
+        $margin = (int) ($restore['time_margin_seconds'] ?? 20);
+        $margin = max(0, min(120, $margin));
+        $max = (int) ini_get('max_execution_time');
+        if ($max < 0) $max = 0;
+        if ($max > 0) {
+            $step = min($step, max(1, $max - $margin));
+        }
+        return microtime(true) + $step;
     }
 }

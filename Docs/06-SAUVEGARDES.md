@@ -488,13 +488,15 @@ par défaut de `addEmptyDir()` avec un vrai mode `0777`.
   outil WinZip AES) en saisissant le mot de passe, puis en extrayant et
   ouvrant `archive.zip`. Les noms de fichiers internes ne sont pas visibles
   avant déchiffrement.
-- Si `ZipArchive`/`libzip` ne fournit pas AES-256 : échec explicite, aucune
-  sauvegarde non chiffrée si `encryption.enabled=true`.
+- Si OpenSSL AES-256-ECB, zlib ou `ZipArchive` est indisponible : échec
+  explicite, aucune sauvegarde non chiffrée si `encryption.enabled=true`.
 - La clé est celle du groupe : `backups.groups.<id>.encryption_key` pointe
   vers une entrée de `backups.encryption.keys`. Le `key_id` est inscrit dans
   le sidecar pour la restauration.
-- La restauration déchiffre l'enveloppe une fois par session dans son dossier
-  de travail, puis utilise l'archive ZIP interne.
+- La restauration déchiffre l'enveloppe par étapes dans le dossier de travail
+  de la session, avec progression, puis utilise l'archive ZIP interne. Le
+  lecteur (`ZipAesReader`) vérifie le HMAC et le CRC en fin d'extraction et ne
+  dépend pas du support AES de `libzip`.
 - Le chiffrement de l'enveloppe s'effectue par blocs bornés par
   `bytes_per_step` (défaut 1 Gio) et l'échéance de l'étape ; la progression
   affiche les octets chiffrés. Une reprise tronque le fichier au dernier

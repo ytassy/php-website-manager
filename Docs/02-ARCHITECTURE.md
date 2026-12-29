@@ -299,11 +299,12 @@ Cette séparation permet de tester le moteur en CLI sans navigateur.
 - L'enveloppe ZIP AES-256 à une entrée masque le contenu et les noms des
   entrées internes ; seul `archive.zip` est visible. Une fois extrait, le ZIP
   interne n'est plus chiffré.
-- L'écriture de l'enveloppe AES-256 utilise OpenSSL (`AES-256-CTR` et
-  HMAC-SHA1 du format WinZip AES) via `ZipAesWriter` ; la lecture et la
-  vérification dépendent de `libzip` compilé avec le support cryptographique.
-  L'application teste la capacité au démarrage et refuse une sauvegarde
-  chiffrée si elle n'est pas disponible.
+- L'écriture et la lecture de l'enveloppe AES-256 utilisent OpenSSL
+  (`AES-256-CTR` et HMAC-SHA1 du format WinZip AES) via `ZipAesWriter` et
+  `ZipAesReader`. Elles ne dépendent pas du support AES de `libzip` ; celui-ci
+  reste utilisé pour le ZIP interne non chiffré et le gestionnaire de fichiers.
+  L'application teste la capacité de l'enveloppe au démarrage et refuse une
+  sauvegarde chiffrée si elle n'est pas disponible.
 - Sans base applicative, les listes de tâches sont des fichiers : un très grand
   nombre de tâches ralentit le listage. La rétention et la purge sont
   configurables.

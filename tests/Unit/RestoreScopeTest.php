@@ -182,7 +182,7 @@ final class RestoreScopeTest extends TestCase
         $backups = new BackupConfiguration($config);
         $sessions = new RestoreSessionStore($config);
         $targets = new RestoreTargets($config, $backups);
-        $archive = new RestoreArchive($config, $backups, $targets, $sessions->restoresDir());
+        $archive = new RestoreArchive($config, $backups, $targets);
         $manifest = ['manifest' => [
             'complete' => true,
             'sources' => [

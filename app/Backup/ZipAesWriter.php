@@ -22,11 +22,9 @@ final class ZipAesWriter
 {
     public const SCHEMA = 1;
 
-    private const SALT_BYTES = 16;
     private const CHUNK_BYTES = 8 * 1024 * 1024;
     private const AES_EXTRA_ID = 0x9901;
     private const ZIP64_LIMIT = 0xFFFFFFFF;
-    private const PBKDF2_ITERATIONS = 1000;
     private const ENTRY_NAME = ArchivePackage::PAYLOAD_ENTRY;
 
     /**
@@ -42,8 +40,8 @@ final class ZipAesWriter
             throw new BackupException('Mot de passe d’archive vide.');
         }
 
-        $salt = random_bytes(self::SALT_BYTES);
-        $material = self::derive($password, $salt);
+        $salt = random_bytes(ZipAesCrypto::SALT_BYTES);
+        $material = ZipAesCrypto::derive($password, $salt);
         $compressed = self::compressedSize($size);
         $zip64Sizes = $size >= self::ZIP64_LIMIT || $compressed >= self::ZIP64_LIMIT;
         [$dosTime, $dosDate] = self::dosTimestamp();
@@ -55,8 +53,8 @@ final class ZipAesWriter
             'salt' => base64_encode($salt),
             'verifier' => base64_encode($material['verifier']),
             'offset' => 0,
-            'crc' => self::encodeContext(hash_init('crc32b')),
-            'hmac' => self::encodeContext(self::hmacContext($material['auth'])),
+            'crc' => ZipAesCrypto::encodeContext(hash_init('crc32b')),
+            'hmac' => ZipAesCrypto::encodeContext(ZipAesCrypto::hmacInit($material['auth'])),
             'dos_time' => $dosTime,
             'dos_date' => $dosDate,
             'zip64_sizes' => $zip64Sizes,
@@ -106,13 +104,13 @@ final class ZipAesWriter
         $size = (int) $this->state['size'];
         $offset = (int) ($this->state['offset'] ?? 0);
         $salt = $this->salt();
-        $material = self::derive($this->password, $salt);
+        $material = ZipAesCrypto::derive($this->password, $salt);
         if (!hash_equals((string) ($this->state['verifier'] ?? ''), base64_encode($material['verifier']))) {
             throw new BackupException('Clé de chiffrement incohérente avec l’état de la tâche.');
         }
 
-        $crc = self::decodeContext((string) ($this->state['crc'] ?? ''), 'CRC32');
-        $hmac = self::decodeContext((string) ($this->state['hmac'] ?? ''), 'HMAC');
+        $crc = ZipAesCrypto::decodeContext((string) ($this->state['crc'] ?? ''), 'CRC32');
+        $hmac = ZipAesCrypto::decodeContext((string) ($this->state['hmac'] ?? ''), 'HMAC');
 
         $out = @fopen($this->outputPath, 'c+b');
         if ($out === false) {
@@ -126,7 +124,7 @@ final class ZipAesWriter
 
         try {
             $local = $this->localHeader(0);
-            $dataOffset = strlen($local) + self::SALT_BYTES + 2;
+            $dataOffset = strlen($local) + ZipAesCrypto::SALT_BYTES + 2;
             if ($offset === 0) {
                 if (!ftruncate($out, 0)) {
                     throw new BackupException('Préparation de l’enveloppe chiffrée impossible.');
@@ -173,20 +171,8 @@ final class ZipAesWriter
                     throw new BackupException('Lecture incomplète de l’archive interne.');
                 }
 
-                $blocks = intdiv($chunk + 15, 16);
                 $startBlock = intdiv($offset, 16) + 1;
-                $counters = self::counterBlocks($startBlock, $blocks);
-                $keystream = openssl_encrypt(
-                    $counters,
-                    'aes-256-ecb',
-                    $material['key'],
-                    OPENSSL_RAW_DATA | OPENSSL_ZERO_PADDING,
-                );
-                if (!is_string($keystream) || strlen($keystream) !== $blocks * 16) {
-                    throw new BackupException('Chiffrement AES-256 impossible.');
-                }
-
-                $cipher = substr($plain ^ $keystream, 0, $chunk);
+                $cipher = ZipAesCrypto::streamXor($plain, $startBlock, $material['key']);
                 self::writeAll($out, $cipher);
                 hash_update($crc, $plain);
                 hash_update($hmac, $cipher);
@@ -203,8 +189,8 @@ final class ZipAesWriter
                 $this->state['done'] = true;
                 $this->state['offset'] = $size;
             } else {
-                $this->state['crc'] = self::encodeContext($crc);
-                $this->state['hmac'] = self::encodeContext($hmac);
+                $this->state['crc'] = ZipAesCrypto::encodeContext($crc);
+                $this->state['hmac'] = ZipAesCrypto::encodeContext($hmac);
             }
         } finally {
             fclose($in);
@@ -226,7 +212,7 @@ final class ZipAesWriter
         $crcRaw = hash_final($crc, true);
         $crcValue = unpack('N', $crcRaw)[1] ?? 0;
         $crcLe = pack('V', $crcValue);
-        $auth = self::hmacTail(hash_final($hmac, true), $authKey);
+        $auth = ZipAesCrypto::hmacTail(hash_final($hmac, true), $authKey);
 
         $cdOffset = self::centralDirectoryOffset($this->state);
         if (!ftruncate($out, $cdOffset - 10) || fseek($out, 14) !== 0) {
@@ -355,65 +341,16 @@ final class ZipAesWriter
 
     private static function compressedSize(int $plainSize): int
     {
-        return $plainSize + self::SALT_BYTES + 2 + 10;
-    }
-
-    /** @return array{key:string,auth:string,verifier:string} */
-    private static function derive(string $password, string $salt): array
-    {
-        $material = hash_pbkdf2('sha1', $password, $salt, self::PBKDF2_ITERATIONS, 66, true);
-        if (strlen($material) !== 66) {
-            throw new BackupException('Dérivation de la clé d’archive impossible.');
-        }
-        return [
-            'key' => substr($material, 0, 32),
-            'auth' => substr($material, 32, 32),
-            'verifier' => substr($material, 64, 2),
-        ];
+        return $plainSize + ZipAesCrypto::SALT_BYTES + 2 + 10;
     }
 
     private function salt(): string
     {
         $salt = base64_decode((string) ($this->state['salt'] ?? ''), true);
-        if (!is_string($salt) || strlen($salt) !== self::SALT_BYTES) {
+        if (!is_string($salt) || strlen($salt) !== ZipAesCrypto::SALT_BYTES) {
             throw new BackupException('Sel de chiffrement invalide.');
         }
         return $salt;
-    }
-
-    private static function hmacContext(string $authKey): \HashContext
-    {
-        $key = self::hmacKey($authKey);
-        $context = hash_init('sha1');
-        hash_update($context, str_repeat("\x36", 64) ^ $key);
-        return $context;
-    }
-
-    private static function hmacTail(string $innerDigest, string $authKey): string
-    {
-        $key = self::hmacKey($authKey);
-        return substr(hash('sha1', (str_repeat("\x5c", 64) ^ $key) . $innerDigest, true), 0, 10);
-    }
-
-    private static function hmacKey(string $authKey): string
-    {
-        $key = strlen($authKey) > 64 ? hash('sha1', $authKey, true) : $authKey;
-        return str_pad($key, 64, "\0");
-    }
-
-    private static function encodeContext(\HashContext $context): string
-    {
-        return base64_encode(serialize($context));
-    }
-
-    private static function decodeContext(string $encoded, string $label): \HashContext
-    {
-        $raw = base64_decode($encoded, true);
-        $context = $raw === false ? false : @unserialize($raw, ['allowed_classes' => [\HashContext::class]]);
-        if (!$context instanceof \HashContext) {
-            throw new BackupException('Contexte ' . $label . ' de l’enveloppe chiffrée invalide.');
-        }
-        return $context;
     }
 
     /** @return array{0:int,1:int} */
@@ -426,34 +363,6 @@ final class ZipAesWriter
         return [$time, $date];
     }
 
-    /**
-     * Blocs compteurs AES-CTR du format WinZip AES : compteur 128 bits
-     * little-endian démarrant à 1. OpenSSL ne propose pas ce sens de
-     * comptage ; on génère les blocs et on utilise AES-ECB en mode CTR.
-     */
-    private static function counterBlocks(int $startBlock, int $blocks): string
-    {
-        $buffer = '';
-        $zero12 = str_repeat("\0", 12);
-        $zero8 = str_repeat("\0", 8);
-        if ($startBlock + $blocks <= 0x100000000) {
-            for ($index = 0; $index < $blocks; ++$index) {
-                $buffer .= pack('V', $startBlock + $index) . $zero12;
-            }
-            return $buffer;
-        }
-        for ($index = 0; $index < $blocks; ++$index) {
-            $value = $startBlock + $index;
-            if ($value < 0x100000000) {
-                $buffer .= pack('V', $value) . $zero12;
-            } else {
-                $buffer .= pack('V', $value & 0xFFFFFFFF)
-                    . pack('V', intdiv($value, 0x100000000))
-                    . $zero8;
-            }
-        }
-        return $buffer;
-    }
 
     /** @param resource $handle */
     private static function readExact($handle, int $length): string
