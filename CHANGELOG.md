@@ -27,6 +27,10 @@ projet utilise un versionnement sémantique.
 
 ### Corrigé
 
+- Envoi S3 : le SDK AWS n'explore plus les fichiers de configuration partagés
+  (`~/.aws/config`, `~/.aws/credentials`) lorsque les identifiants du disque
+  sont fournis explicitement. Les alertes d'accès non autorisé des hébergements
+  mutualisés ne sont plus déclenchées.
 - Une étape de sauvegarde reprise affichait « Préparation » (préflight) pendant
   la collecte ou la vérification, et journalisait un nouveau préflight à chaque
   étape. La phase sauvegardée est désormais conservée au redémarrage.

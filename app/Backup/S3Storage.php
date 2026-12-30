@@ -24,6 +24,11 @@ final class S3Storage
                 'key' => (string) $disk['access_key'],
                 'secret' => (string) $disk['secret_key'],
             ],
+            // Les identifiants sont fournis explicitement : inutile de laisser
+            // le SDK parcourir ~/.aws/config et ~/.aws/credentials. Sur un
+            // hébergement mutualisé, cette lecture déclenche des alertes
+            // d'accès non autorisé.
+            'use_aws_shared_config_files' => false,
             'http' => ['timeout' => (int) ($disk['timeout'] ?? 30), 'connect_timeout' => min(10, (int) ($disk['timeout'] ?? 30))],
             'retries' => 2,
             // Certains fournisseurs S3 compatibles refusent le CRC32
